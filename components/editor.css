@@ -1,6 +1,6 @@
 .lore-editor {
   min-height: 100dvh;
-  color: var(--lore-ink, #182b25);
+  color: var(--lore-ink, #172554);
   background: var(--lore-canvas, #f6f2e9);
 }
 
@@ -9,7 +9,7 @@
   top: 0;
   z-index: 40;
   color: #fffdf8;
-  background: #182b25;
+  background: #172554;
   padding-top: env(safe-area-inset-top, 0px);
 }
 
@@ -28,7 +28,7 @@
   color: #f0e8d8;
   font-size: .84rem;
 }
-.editor-top-button:hover { background: #2b4237; }
+.editor-top-button:hover { background: #1e40af; }
 .editor-model-button { border: 1px solid #54675b; }
 .editor-back-label, .editor-model-button span, .editor-title-icon { display: none; }
 .editor-title-field { display: flex; align-items: center; min-width: 0; flex: 1; }
@@ -46,7 +46,7 @@
   font-size: clamp(1.25rem, 3vw, 1.65rem);
   line-height: 1.1;
 }
-.editor-title-field input:hover { background: #2b4237; }
+.editor-title-field input:hover { background: #1e40af; }
 .editor-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 12px 9px; }
 .editor-stages button {
   display: flex;
@@ -64,9 +64,9 @@
   white-space: nowrap;
 }
 .editor-stages button svg { flex: none; }
-.editor-stages button[aria-current="step"] { background: #f3e9d5; color: #182b25; }
+.editor-stages button[aria-current="step"] { background: #e2e8f0; color: #172554; }
 .editor-stages button:disabled { color: #b0bcb1; }
-.editor-stages button:not(:disabled):not([aria-current="step"]):hover { background: #2b4237; }
+.editor-stages button:not(:disabled):not([aria-current="step"]):hover { background: #1e40af; }
 .editor-stage-full { display: none; }
 .editor-chrome :focus-visible { outline: 2px solid #e2bd7a; outline-offset: 2px; }
 
@@ -80,7 +80,7 @@
   font-weight: 400;
   letter-spacing: -.025em;
   margin: 0;
-  color: var(--lore-ink, #182b25);
+  color: var(--lore-ink, #172554);
 }
 .editor-heading p { margin-top: 10px; font-size: .97rem; line-height: 1.48; color: var(--lore-muted, #59645c); }
 .editor-source-stage { display: grid; gap: 24px; }
@@ -98,23 +98,23 @@
   border: 1px solid var(--lore-line, #ddd7c9);
   border-radius: 7px;
   background: var(--lore-paper, #fffdf8);
-  color: var(--lore-ink, #182b25);
+  color: var(--lore-ink, #172554);
   font-size: .79rem;
   font-weight: 700;
 }
 .editor-source-actions button svg { flex: none; }
 .editor-source-actions button:hover { border-color: #728775; }
 .editor-source-actions button:disabled { opacity: .55; }
-.editor-source-actions .editor-source-add { border-color: #234637; background: #234637; color: #fffdf8; }
+.editor-source-actions .editor-source-add { border-color: #1e40af; background: #1e40af; color: #fffdf8; }
 .editor-source-list-heading { display: flex; justify-content: space-between; gap: 12px; font-size: .88rem; font-weight: 700; padding: 4px 1px 9px; }
 .editor-source-list-heading span { color: var(--lore-muted, #59645c); font-variant-numeric: tabular-nums; }
 .editor-source-empty { padding: 16px; border: 1px dashed #c5c4b8; border-radius: 8px; color: var(--lore-muted, #59645c); font-size: .875rem; line-height: 1.45; }
 .editor-outline-cover { padding: clamp(16px, 4vw, 36px); background: var(--lore-paper, #fffdf8); border: 1px solid var(--lore-line, #ddd7c9); border-radius: 12px; }
-.editor-outline-title { margin-block: 8px 12px; color: var(--lore-ink, #182b25); font-family: var(--lore-display, Georgia, serif); font-size: clamp(2.2rem, 6vw, 4.25rem); line-height: 1; overflow-wrap: anywhere; }
+.editor-outline-title { margin-block: 8px 12px; color: var(--lore-ink, #172554); font-family: var(--lore-display, Georgia, serif); font-size: clamp(2.2rem, 6vw, 4.25rem); line-height: 1; overflow-wrap: anywhere; }
 .editor-outline button { min-height: 40px; }
-.editor-input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #b9beb2; border-radius: 6px; background: #fff; color: var(--lore-ink, #182b25); font-size: 1rem; }
+.editor-input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #b9beb2; border-radius: 6px; background: #fff; color: var(--lore-ink, #172554); font-size: 1rem; }
 .editor-field-help { margin-top: 8px; font-size: .8rem; color: var(--lore-muted, #59645c); }
-.editor-link { min-height: 40px; text-align: left; color: #255b45; font-size: .8rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.editor-link { min-height: 40px; text-align: left; color: #2563eb; font-size: .8rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .editor-alert { position: sticky; top: calc(113px + env(safe-area-inset-top, 0px)); z-index: 39; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #fae7e2; color: #7e2f2c; font-size: .875rem; }
 .editor-alert span { flex: 1; overflow-wrap: anywhere; }
 .editor-alert button { padding-block: 8px; font-weight: 700; }
@@ -135,12 +135,12 @@
   align-items: center;
   gap: 10px;
   border-radius: 8px;
-  background: #234637;
+  background: #1e40af;
   color: #fffdf8;
   font-size: .9rem;
   font-weight: 700;
 }
-.editor-primary:hover:not(:disabled) { background: #315c48; }
+.editor-primary:hover:not(:disabled) { background: #2563eb; }
 .editor-primary:disabled { background: #e1dfd4; color: #525b53; cursor: not-allowed; }
 .editor-stage-action { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 20px; }
 .editor-stage-action p { font-size: .78rem; line-height: 1.35; text-align: center; color: var(--lore-muted, #59645c); }
@@ -159,7 +159,7 @@
   gap: 5px;
   border: 1px solid var(--lore-line, #ddd7c9);
   border-radius: 7px;
-  color: var(--lore-ink, #182b25);
+  color: var(--lore-ink, #172554);
   background: var(--lore-paper, #fffdf8);
   font-size: .78rem;
   font-weight: 700;
@@ -178,7 +178,7 @@
   border: 1px solid var(--lore-line, #ddd7c9);
   border-radius: 8px;
   background: var(--lore-paper, #fffdf8);
-  box-shadow: 0 10px 24px #182b251e;
+  box-shadow: 0 10px 24px #1725541e;
 }
 .editor-export-actions button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 5px; text-align: left; font-size: .85rem; }
 .editor-export-actions button:hover { background: #e8ebdd; }

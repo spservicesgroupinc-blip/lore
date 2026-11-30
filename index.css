@@ -3,12 +3,12 @@
 @tailwind utilities;
 
 :root {
-  --lore-ink: #182b25;
+  --lore-ink: #172554;
   --lore-paper: #fffdf8;
-  --lore-canvas: #f6f2e9;
+  --lore-canvas: #f1f5f9;
   --lore-accent: #a98750;
-  --lore-muted: #59645c;
-  --lore-line: #dfd9cb;
+  --lore-muted: #64748b;
+  --lore-line: #e2e8f0;
   --lore-display: 'Instrument Serif', Georgia, serif;
   color-scheme: light;
   font-family: Inter, system-ui, sans-serif;
@@ -20,8 +20,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { min-height: 100dvh; overscroll-behavior-x: none; -webkit-tap-highlight-color: transparent; }
 button, a, [role='button'] { touch-action: manipulation; }
 button, a, input, textarea, select, summary { scroll-margin-block: 6rem; }
-:where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid #4a7e63; outline-offset: 3px; }
-::selection { background: #dce8d9; color: #182b25; }
+:where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+::selection { background: #dbeafe; color: #172554; }
 button:disabled { cursor: not-allowed; }
 
 .font-serif, .font-storybook-serif { font-family: Merriweather, Georgia, serif; }

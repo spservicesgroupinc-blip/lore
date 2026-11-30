@@ -25,8 +25,8 @@ export default defineConfig({
         short_name: 'Lore',
         description:
           'Turn your voice notes, ideas, and research into finished books, cover art, audiobooks, and print-ready PDFs.',
-        theme_color: '#182b25',
-        background_color: '#f6f2e9',
+        theme_color: '#172554',
+        background_color: '#f1f5f9',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',

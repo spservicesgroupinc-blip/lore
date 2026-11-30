@@ -12,7 +12,7 @@
   overflow: hidden;
   border: 0;
   background: var(--lore-paper, #fffdf8);
-  color: var(--lore-ink, #182b25);
+  color: var(--lore-ink, #172554);
 }
 
 .lore-model-dialog[open] {
@@ -21,7 +21,7 @@
 }
 
 .lore-model-dialog::backdrop {
-  background: rgb(19 30 25 / 55%);
+  background: rgb(23 37 84 / 55%);
 }
 
 .lore-model-header {
@@ -50,7 +50,7 @@
 .lore-model-dialog button:focus-visible,
 .lore-model-dialog summary:focus-visible,
 .lore-model-option:has(input:focus-visible) {
-  outline: 2px solid #6b7f69;
+  outline: 2px solid #64748b;
   outline-offset: 2px;
 }
 
@@ -104,9 +104,9 @@
 
 .lore-model-tasks button:hover,
 .lore-model-tasks button[aria-pressed='true'] {
-  border-color: #bac5b7;
-  background: #e9eee5;
-  color: var(--lore-ink, #182b25);
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+  color: var(--lore-ink, #172554);
 }
 
 .lore-model-tasks strong {
@@ -189,8 +189,8 @@
 
 .lore-model-bundle-grid button:hover,
 .lore-model-bundle-grid button[aria-pressed='true'] {
-  border-color: #a8b8a2;
-  background: #e9eee5;
+  border-color: #cbd5e1;
+  background: #f1f5f9;
 }
 
 .lore-model-bundle-grid small {
@@ -238,12 +238,12 @@
 }
 
 .lore-model-option[data-selected='true'] {
-  border-color: #758f74;
-  background: #f0f4ed;
+  border-color: #64748b;
+  background: #f1f5f9;
 }
 
 .lore-model-option:hover {
-  border-color: #809481;
+  border-color: #94a3b8;
 }
 
 .lore-model-option input {
@@ -251,7 +251,7 @@
   width: 18px;
   height: 18px;
   margin: 2px 0 0;
-  accent-color: #355946;
+  accent-color: #475569;
 }
 
 .lore-model-option-text,
@@ -283,8 +283,8 @@
 }
 
 .lore-model-option-heading small[data-free='true'] {
-  background: #e4ede0;
-  color: #2c553c;
+  background: #f1f5f9;
+  color: #334155;
 }
 
 .lore-model-option-detail {
@@ -295,7 +295,7 @@
 }
 
 .lore-model-option-pricing {
-  color: var(--lore-ink, #182b25);
+  color: var(--lore-ink, #172554);
   font-weight: 600;
 }
 
@@ -336,12 +336,12 @@
 
 .lore-model-footer .lore-model-done {
   min-width: 67px;
-  background: var(--lore-ink, #182b25);
+  background: var(--lore-ink, #172554);
   color: #fffdf8;
 }
 
 .lore-model-done:hover {
-  background: #2c453b;
+  background: #1e40af;
 }
 
 @media (min-width: 480px) {
@@ -356,7 +356,7 @@
     height: min(715px, calc(100dvh - 40px));
     border: 1px solid var(--lore-line, #dcd5c7);
     border-radius: 16px;
-    box-shadow: 0 16px 64px rgb(23 36 29 / 20%);
+    box-shadow: 0 16px 64px rgb(30 41 59 / 20%);
   }
 
   .lore-model-header,
