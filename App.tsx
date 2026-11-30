@@ -1,0 +1,1141 @@
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { BookProject, AppView, Source, SourceType, WritingStyle, ChapterContent, CloudExportRecord, User, MarketTrendIdea, VaultCharacter } from './types';
+import { Dashboard } from './components/Dashboard';
+import { ProjectEditor } from './components/ProjectEditor';
+import { KidsProjectEditor } from './components/KidsProjectEditor';
+import { AuthScreen } from './components/AuthScreen';
+import { writeChapter } from './services/ai';
+import { StorageService, getUserStorageKey } from './services/storage';
+import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/cloud';
+import { ModelPreferencesService } from './services/models';
+import { createDefaultChildrensConfig } from './services/kidsPresets';
+import { Loader2 } from 'lucide-react';
+import { CostTracker } from './components/CostTracker';
+import { ModelSelectorModal } from './components/ModelSelectorModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+
+const App: React.FC = () => {
+  const [view, setView] = useState<AppView>(AppView.AUTH);
+  const [projects, setProjects] = useState<BookProject[]>([]);
+  const [vaultCharacters, setVaultCharacters] = useState<VaultCharacter[]>([]);
+  const [cloudExports, setCloudExports] = useState<CloudExportRecord[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [user, setUser] = useState<User | undefined>(undefined);
+  
+  // Background Generation State
+  const [generatingProjectId, setGeneratingProjectId] = useState<string | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+
+  // Sync State
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // Tracks which account's library is currently loaded in React state so
+  // local/cloud persistence can NEVER write one user's books into another user's store.
+  const loadedUserKeyRef = useRef<string | null>(null);
+  const projectsRef = useRef<BookProject[]>(projects);
+  projectsRef.current = projects;
+  const userRef = useRef<User | undefined>(user);
+  userRef.current = user;
+  const dirtyProjectIdsRef = useRef<Set<string>>(new Set());
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressSettingsSyncRef = useRef<boolean>(false);
+  const settingsSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Model Selector Modal State
+  const [isModelModalOpen, setIsModelModalOpen] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view, activeProjectId]);
+
+  const flushDirtyProjects = useCallback(async (overrideUser?: User) => {
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const targetUser = overrideUser || userRef.current;
+    const targetUserKey = getUserStorageKey(targetUser);
+    if (!targetUser || !targetUserKey) return;
+    if (!overrideUser && loadedUserKeyRef.current !== targetUserKey) return;
+
+    const idsToSync = Array.from(dirtyProjectIdsRef.current);
+    if (idsToSync.length === 0) return;
+    dirtyProjectIdsRef.current.clear();
+
+    const snapshot = projectsRef.current;
+    for (const id of idsToSync) {
+      if (!overrideUser && loadedUserKeyRef.current !== targetUserKey) break;
+      const proj = snapshot.find((p) => p.id === id);
+      if (!proj) continue;
+      try {
+        await CloudService.syncUp(targetUser, proj);
+      } catch (err) {
+        console.warn(`Background cloud sync failed for "${proj.title}", will retry:`, err);
+        if (loadedUserKeyRef.current === targetUserKey) {
+          dirtyProjectIdsRef.current.add(id);
+        }
+      }
+    }
+  }, []);
+
+  const markProjectDirty = useCallback(
+    (projectId: string) => {
+      if (!projectId) return;
+      dirtyProjectIdsRef.current.add(projectId);
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+      }
+      flushTimerRef.current = setTimeout(() => {
+        void flushDirtyProjects();
+      }, 3000);
+    },
+    [flushDirtyProjects]
+  );
+
+  const resolveDefaultAuthorName = (currentUser?: User): string => {
+    const accountName = getUserDefaultAuthorName(currentUser);
+    if (accountName) return accountName;
+    return (localStorage.getItem('lore_author_name') || '').trim();
+  };
+
+  const backfillBlankAuthorNames = (
+    list: BookProject[],
+    defaultAuthor: string
+  ): BookProject[] => {
+    const cleanDefault = defaultAuthor.trim();
+    if (!cleanDefault) return list;
+    return list.map((p) =>
+      p.authorName && p.authorName.trim()
+        ? p
+        : { ...p, authorName: cleanDefault }
+    );
+  };
+
+  const mergeProjectLists = (
+    localList: BookProject[],
+    cloudList: BookProject[]
+  ): BookProject[] => {
+    const merged = [...localList];
+    cloudList.forEach((cp) => {
+      const existingIdx = merged.findIndex((p) => p.id === cp.id);
+      if (existingIdx !== -1) {
+        if ((cp.lastModified || 0) > (merged[existingIdx].lastModified || 0)) {
+          merged[existingIdx] = cp;
+        }
+      } else {
+        merged.push(cp);
+      }
+    });
+    return merged;
+  };
+
+  const mergeCharacterLists = (
+    localList: VaultCharacter[],
+    cloudList: VaultCharacter[]
+  ): VaultCharacter[] => {
+    const merged = [...localList];
+    cloudList.forEach((cc) => {
+      const existingIdx = merged.findIndex((c) => c.id === cc.id);
+      if (existingIdx !== -1) {
+        if ((cc.lastModified || 0) > (merged[existingIdx].lastModified || 0)) {
+          merged[existingIdx] = cc;
+        }
+      } else {
+        merged.push(cc);
+      }
+    });
+    return merged;
+  };
+
+  // Initial Load from User-Scoped Storage (+ Cloud Hydration)
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const savedUserRaw = localStorage.getItem('lore_user');
+        if (!savedUserRaw) {
+          loadedUserKeyRef.current = null;
+          setProjects([]);
+          setVaultCharacters([]);
+          setActiveProjectId(null);
+          setView(AppView.AUTH);
+          return;
+        }
+
+        const restored = JSON.parse(savedUserRaw) as User;
+        const parsedUser = BACKEND_URL
+          ? { ...restored, backendUrl: BACKEND_URL }
+          : restored;
+        if (BACKEND_URL && restored.backendUrl !== BACKEND_URL) {
+          localStorage.setItem('lore_user', JSON.stringify(parsedUser));
+        }
+
+        const userKey = getUserStorageKey(parsedUser);
+        if (!userKey) {
+          localStorage.removeItem('lore_user');
+          loadedUserKeyRef.current = null;
+          setUser(undefined);
+          setProjects([]);
+          setVaultCharacters([]);
+          setActiveProjectId(null);
+          setView(AppView.AUTH);
+          return;
+        }
+
+        setUser(parsedUser);
+        const accountAuthor = getUserDefaultAuthorName(parsedUser);
+        if (accountAuthor) {
+          localStorage.setItem('lore_author_name', accountAuthor);
+        }
+
+        const [localProjects, localCharacters, localExports] = await Promise.all([
+          StorageService.getAllProjects(userKey),
+          StorageService.getAllCharacters(userKey),
+          StorageService.getCloudExports(userKey),
+        ]);
+        const defaultAuthor = resolveDefaultAuthorName(parsedUser);
+        let hydratedProjects = backfillBlankAuthorNames(localProjects, defaultAuthor);
+        let hydratedCharacters = localCharacters;
+        let hydratedExports = localExports;
+
+        // If this user's new scoped local store is empty on reload, pull their own Drive folder
+        if (hydratedProjects.length === 0) {
+          try {
+            const cloudProjects = await CloudService.syncDown(parsedUser);
+            hydratedProjects = backfillBlankAuthorNames(cloudProjects, defaultAuthor);
+            await StorageService.saveAllProjects(userKey, hydratedProjects);
+          } catch (syncErr) {
+            console.warn('Initial cloud hydration skipped:', syncErr);
+          }
+        }
+
+        if (hydratedCharacters.length === 0) {
+          try {
+            const cloudCharacters = await CloudService.syncCharactersDown(parsedUser);
+            if (cloudCharacters.length > 0) {
+              hydratedCharacters = cloudCharacters;
+              await StorageService.saveAllCharacters(userKey, hydratedCharacters);
+            }
+          } catch (charSyncErr) {
+            console.warn('Initial character vault hydration skipped:', charSyncErr);
+          }
+        }
+
+        // Refresh Drive exports & user settings in the background without blocking startup
+        Promise.all([
+          CloudService.listExports(parsedUser).catch(() => null),
+          CloudService.loadUserSettings(parsedUser).catch(() => null),
+        ]).then(([remoteExports, remoteSettings]) => {
+          if (loadedUserKeyRef.current !== userKey) return;
+          if (Array.isArray(remoteExports)) {
+            setCloudExports(remoteExports);
+            StorageService.saveCloudExports(userKey, remoteExports).catch(() => {});
+          }
+          if (remoteSettings?.modelPreferences) {
+            suppressSettingsSyncRef.current = true;
+            ModelPreferencesService.savePreferences(remoteSettings.modelPreferences);
+            setTimeout(() => {
+              suppressSettingsSyncRef.current = false;
+            }, 300);
+          }
+        });
+
+        loadedUserKeyRef.current = userKey;
+        setProjects(hydratedProjects);
+        setVaultCharacters(hydratedCharacters);
+        setCloudExports(hydratedExports);
+
+        const lastActiveId = await StorageService.getActiveProjectId(userKey);
+        if (lastActiveId && hydratedProjects.find((p) => p.id === lastActiveId)) {
+          setActiveProjectId(lastActiveId);
+          setView(AppView.EDITOR);
+          window.history.replaceState({ view: AppView.EDITOR, projectId: lastActiveId }, '');
+        } else {
+          setActiveProjectId(null);
+          setView(AppView.DASHBOARD);
+        }
+      } catch (e) {
+        console.error('Failed to load data', e);
+      } finally {
+        setIsLoaded(true);
+      }
+    };
+    loadData();
+  }, []);
+
+  // Save changes to User-Scoped Local Storage (ONLY when state matches the loaded user)
+  useEffect(() => {
+    const currentUserKey = getUserStorageKey(user);
+    if (!isLoaded || isLoggingIn || !currentUserKey) return;
+    if (loadedUserKeyRef.current !== currentUserKey) return;
+
+    const saveData = async () => {
+      try {
+        if (loadedUserKeyRef.current !== currentUserKey) return;
+        await StorageService.saveAllProjects(currentUserKey, projects);
+        await StorageService.saveActiveProjectId(currentUserKey, activeProjectId);
+      } catch (e: any) {
+        if (e.name === 'QuotaExceededError') {
+          console.error('Device storage quota exceeded while saving projects.');
+        } else {
+          console.error('Failed to save project', e);
+        }
+      }
+    };
+
+    const timeout = setTimeout(saveData, 500);
+    return () => clearTimeout(timeout);
+  }, [projects, activeProjectId, isLoaded, isLoggingIn, user]);
+
+  // Save Character Vault changes to User-Scoped Local Storage (strictly isolated per author)
+  useEffect(() => {
+    const currentUserKey = getUserStorageKey(user);
+    if (!isLoaded || isLoggingIn || !currentUserKey) return;
+    if (loadedUserKeyRef.current !== currentUserKey) return;
+
+    const saveCharacters = async () => {
+      try {
+        if (loadedUserKeyRef.current !== currentUserKey) return;
+        await StorageService.saveAllCharacters(currentUserKey, vaultCharacters);
+      } catch (e) {
+        console.error('Failed to save Character Vault', e);
+      }
+    };
+
+    const timeout = setTimeout(saveCharacters, 400);
+    return () => clearTimeout(timeout);
+  }, [vaultCharacters, isLoaded, isLoggingIn, user]);
+
+  // Persist per-user Cloud Exports cache in IndexedDB
+  useEffect(() => {
+    const currentUserKey = getUserStorageKey(user);
+    if (!isLoaded || isLoggingIn || !currentUserKey) return;
+    if (loadedUserKeyRef.current !== currentUserKey) return;
+    StorageService.saveCloudExports(currentUserKey, cloudExports).catch(() => {});
+  }, [cloudExports, isLoaded, isLoggingIn, user]);
+
+  // Auto-sync AI Model Preferences & Author Defaults to the signed-in user's Drive Settings/ folder
+  useEffect(() => {
+    const currentUserKey = getUserStorageKey(user);
+    if (!user || !currentUserKey || !isLoaded || isLoggingIn) return;
+
+    let isFirstEmission = true;
+    const unsubscribe = ModelPreferencesService.subscribe((prefs) => {
+      if (isFirstEmission) {
+        isFirstEmission = false;
+        return;
+      }
+      if (suppressSettingsSyncRef.current) return;
+      if (loadedUserKeyRef.current !== currentUserKey) return;
+
+      if (settingsSyncTimerRef.current) {
+        clearTimeout(settingsSyncTimerRef.current);
+      }
+      settingsSyncTimerRef.current = setTimeout(() => {
+        if (loadedUserKeyRef.current !== currentUserKey) return;
+        CloudService.saveUserSettings(user, {
+          modelPreferences: prefs,
+          defaultAuthorName: resolveDefaultAuthorName(user),
+          updatedAt: Date.now(),
+        }).catch(() => {});
+      }, 1500);
+    });
+
+    return () => {
+      unsubscribe();
+      if (settingsSyncTimerRef.current) {
+        clearTimeout(settingsSyncTimerRef.current);
+        settingsSyncTimerRef.current = null;
+      }
+    };
+  }, [user, isLoaded, isLoggingIn]);
+
+  // Flush any pending dirty project uploads if the user switches tabs or hides the browser
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushDirtyProjects();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [flushDirtyProjects]);
+
+  // Handle Browser Back Button
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (!user) {
+        setView(AppView.AUTH);
+        return;
+      }
+      if (event.state && event.state.view === AppView.EDITOR) {
+        setActiveProjectId(event.state.projectId);
+        setView(AppView.EDITOR);
+      } else {
+        setActiveProjectId(null);
+        setView(AppView.DASHBOARD);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [user]);
+
+  // --- Background Generator Logic ---
+
+  const requestWakeLock = async () => {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLockRef.current = await navigator.wakeLock.request('screen');
+      }
+    } catch (err: any) {
+      if (err.name !== 'NotAllowedError') {
+        console.warn(`Wake Lock failed: ${err}`);
+      }
+    }
+  };
+
+  const releaseWakeLock = async () => {
+    if (wakeLockRef.current) {
+      try {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+      } catch (err) {
+        console.error(`Wake Lock release failed: ${err}`);
+      }
+    }
+  };
+
+  const startBookGeneration = async (projectId: string, style: WritingStyle) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project || !project.outline) return;
+    
+    setGeneratingProjectId(projectId);
+    await requestWakeLock();
+
+    const currentChapters: ChapterContent[] = project.outline.chapters.map(outlineChap => {
+      const existing = project.chapters.find(c => c.chapterNumber === outlineChap.chapterNumber);
+      if (existing) {
+        return { ...existing, title: outlineChap.title };
+      }
+      return {
+        chapterNumber: outlineChap.chapterNumber,
+        title: outlineChap.title,
+        content: '',
+        isGenerating: true
+      };
+    });
+
+    handleUpdateProject({ ...project, chapters: currentChapters });
+
+    let hasFatalError = false;
+
+    for (const chapOutline of project.outline.chapters) {
+      const chapterToGen = currentChapters.find(c => c.chapterNumber === chapOutline.chapterNumber);
+      
+      if (chapterToGen && chapterToGen.content && !chapterToGen.isGenerating) {
+        continue;
+      }
+      
+      if (hasFatalError) break;
+
+      try {
+        const content = await writeChapter(chapOutline, project.outline, project.sources, style);
+        
+        setProjects(prevProjects => prevProjects.map(p => {
+          if (p.id !== projectId) return p;
+          
+          const updatedChapters = p.chapters.map(c => 
+            c.chapterNumber === chapOutline.chapterNumber 
+              ? { ...c, content, isGenerating: false }
+              : c
+          );
+          
+          return { ...p, chapters: updatedChapters, lastModified: Date.now() };
+        }));
+
+        const idx = currentChapters.findIndex(c => c.chapterNumber === chapOutline.chapterNumber);
+        if (idx !== -1) {
+            currentChapters[idx] = { ...currentChapters[idx], content, isGenerating: false };
+        }
+        markProjectDirty(projectId);
+
+      } catch (e: any) {
+         console.error(`Error generating chapter ${chapOutline.chapterNumber}`, e);
+         const isFatal = e.status === 401 || e.status === 402 || e.status === 403 || e.message?.includes('OPENROUTER_API_KEY');
+         
+         if (isFatal) {
+             hasFatalError = true;
+             alert(`Generation Stopped: ${e.message}`);
+         }
+
+         setProjects(prevProjects => prevProjects.map(p => {
+            if (p.id !== projectId) return p;
+            const updatedChapters = p.chapters.map(c => 
+              c.chapterNumber === chapOutline.chapterNumber 
+                ? { ...c, isGenerating: false, content: isFatal ? "Stopped due to API error." : "Generation failed. Please retry." }
+                : c
+            );
+            return { ...p, chapters: updatedChapters };
+         }));
+      }
+    }
+
+    setGeneratingProjectId(null);
+    await releaseWakeLock();
+    markProjectDirty(projectId);
+  };
+
+  // --- End Generator Logic ---
+
+  const handleCreateProject = () => {
+    const savedAuthorName = resolveDefaultAuthorName(user);
+    const newProject: BookProject = {
+      id: crypto.randomUUID(),
+      title: 'Untitled Manuscript',
+      lastModified: Date.now(),
+      sources: [],
+      outline: null,
+      chapters: [],
+      currentStep: 0,
+      writingStyle: 'standard',
+      authorName: savedAuthorName,
+      bookType: 'standard',
+    };
+    
+    setProjects(prev => [newProject, ...prev]);
+    markProjectDirty(newProject.id);
+    setActiveProjectId(newProject.id);
+    setView(AppView.EDITOR);
+    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+  };
+
+  const handleCreateChildrensProject = () => {
+    const savedAuthorName = resolveDefaultAuthorName(user);
+    const newProject: BookProject = {
+      id: crypto.randomUUID(),
+      title: "Untitled Children's Book",
+      lastModified: Date.now(),
+      sources: [],
+      outline: null,
+      chapters: [],
+      currentStep: 0,
+      writingStyle: 'simple',
+      authorName: savedAuthorName,
+      bookType: 'childrens',
+      childrensConfig: createDefaultChildrensConfig(),
+      characterBible: [],
+      picturePages: [],
+    };
+
+    setProjects(prev => [newProject, ...prev]);
+    markProjectDirty(newProject.id);
+    setActiveProjectId(newProject.id);
+    setView(AppView.EDITOR);
+    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+  };
+
+  const handleImportProject = (imported: BookProject) => {
+    const exists = projects.some(p => p.id === imported.id);
+    const isKids = imported.bookType === 'childrens';
+    const normalized: BookProject = {
+      id: exists || typeof imported.id !== 'string' || !imported.id.trim()
+        ? crypto.randomUUID()
+        : imported.id,
+      title: typeof imported.title === 'string' && imported.title.trim()
+        ? imported.title.trim().slice(0, 300)
+        : 'Imported Project',
+      lastModified: Date.now(),
+      sources: Array.isArray(imported.sources) ? imported.sources : [],
+      outline: imported.outline && typeof imported.outline === 'object' ? imported.outline : null,
+      chapters: Array.isArray(imported.chapters) ? imported.chapters : [],
+      currentStep: typeof imported.currentStep === 'number' && imported.currentStep >= 0 && imported.currentStep <= 2
+        ? imported.currentStep
+        : 0,
+      customInstruction: typeof imported.customInstruction === 'string' ? imported.customInstruction : undefined,
+      writingStyle: imported.writingStyle,
+      seriesId: typeof imported.seriesId === 'string' ? imported.seriesId : undefined,
+      seriesIndex: typeof imported.seriesIndex === 'number' ? imported.seriesIndex : undefined,
+      audioVoice: typeof imported.audioVoice === 'string' ? imported.audioVoice : undefined,
+      authorName:
+        typeof imported.authorName === 'string' && imported.authorName.trim()
+          ? imported.authorName
+          : resolveDefaultAuthorName(user),
+      bookType: isKids ? 'childrens' : 'standard',
+      childrensConfig: isKids
+        ? createDefaultChildrensConfig(imported.childrensConfig)
+        : undefined,
+      characterBible: isKids
+        ? Array.isArray(imported.characterBible)
+          ? imported.characterBible
+          : []
+        : undefined,
+      picturePages: isKids
+        ? Array.isArray(imported.picturePages)
+          ? imported.picturePages
+          : []
+        : undefined,
+    };
+
+    setProjects(prev => [normalized, ...prev]);
+    markProjectDirty(normalized.id);
+  };
+
+  const handleCreateProjectFromTrend = (trend: MarketTrendIdea) => {
+    const savedAuthorName = resolveDefaultAuthorName(user);
+    const ideaTitle = (trend.bookTitle || trend.genre || 'Untitled Book Idea').trim();
+    const isChildrensTrend = trend.category === 'childrens';
+
+    const briefLines = [
+      `BOOK TITLE: ${ideaTitle}`,
+      `GENRE / TREND: ${trend.genre}`,
+      '',
+      'CORE BOOK CONCEPT & PREMISE:',
+      trend.bookIdeaPrompt,
+    ];
+
+    if (trend.targetAudience) {
+      briefLines.push('', `TARGET AUDIENCE:\n${trend.targetAudience}`);
+    }
+    if (trend.whyTrending) {
+      briefLines.push('', `MARKET MOMENTUM (WHY IT IS TRENDING):\n${trend.whyTrending}`);
+    }
+    if (trend.salesPotential) {
+      briefLines.push('', `SALES & DEMAND SIGNAL:\n${trend.salesPotential}`);
+    }
+
+    const conceptSource: Source = {
+      id: crypto.randomUUID(),
+      type: SourceType.TEXT,
+      name: `Market Concept: ${trend.genre}`,
+      content: briefLines.join('\n'),
+      isProcessing: false,
+    };
+
+    const newProject: BookProject = isChildrensTrend
+      ? {
+          id: crypto.randomUUID(),
+          title: ideaTitle,
+          lastModified: Date.now(),
+          sources: [conceptSource],
+          outline: null,
+          chapters: [],
+          currentStep: 0,
+          customInstruction: trend.specialInstructions || '',
+          writingStyle: trend.recommendedStyle || 'simple',
+          authorName: savedAuthorName,
+          bookType: 'childrens',
+          childrensConfig: createDefaultChildrensConfig({
+            ageGroup: trend.ageGroup || '3-5',
+            trimSize: trend.trimSize || '8.5x8.5',
+            artStylePreset: trend.artStylePreset || 'watercolor',
+            storyStyle: trend.storyStyle || 'rhyming',
+          }),
+          characterBible: [],
+          picturePages: [],
+        }
+      : {
+          id: crypto.randomUUID(),
+          title: ideaTitle,
+          lastModified: Date.now(),
+          sources: [conceptSource],
+          outline: null,
+          chapters: [],
+          currentStep: 0,
+          customInstruction: trend.specialInstructions || '',
+          writingStyle: trend.recommendedStyle || 'standard',
+          authorName: savedAuthorName,
+          bookType: 'standard',
+        };
+
+    setProjects(prev => [newProject, ...prev]);
+    markProjectDirty(newProject.id);
+    setActiveProjectId(newProject.id);
+    setView(AppView.EDITOR);
+    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+  };
+
+  const handleCreateSequel = (originalProject: BookProject) => {
+     const seriesId = originalProject.seriesId || crypto.randomUUID();
+     const nextIndex = (originalProject.seriesIndex || 1) + 1;
+
+     if (!originalProject.seriesId) {
+        const updatedOriginal = { ...originalProject, seriesId, seriesIndex: 1 };
+        handleUpdateProject(updatedOriginal);
+     }
+
+     if (originalProject.bookType === 'childrens') {
+       const priorBeats =
+         originalProject.picturePages && originalProject.picturePages.length > 0
+           ? originalProject.picturePages
+               .map(p => `Page ${p.pageNumber}: ${p.storyText}`)
+               .join('\n')
+           : originalProject.outline?.chapters
+               .map(c => `Page ${c.chapterNumber}: ${c.summary}`)
+               .join('\n') || 'No previous story beats available.';
+
+       const contextContent = `PREVIOUS CHILDREN'S BOOK CONTEXT (Book ${originalProject.seriesIndex || 1} in Series):
+Title: ${originalProject.outline?.title || originalProject.title}
+Synopsis: ${originalProject.outline?.description || 'No description available.'}
+
+PREVIOUS STORY BEATS:
+${priorBeats}
+`;
+
+       const contextSource: Source = {
+         id: crypto.randomUUID(),
+         type: SourceType.TEXT,
+         name: `Series Context: ${originalProject.title}`,
+         content: contextContent,
+         isProcessing: false,
+       };
+
+       // Carry over entire Character Bible (including turnaround sheets, Visual DNA & outfits) as independent snapshots
+       const carriedCharacters = (originalProject.characterBible || []).map(c => ({
+         ...c,
+         visualDNA: c.visualDNA ? { ...c.visualDNA } : undefined,
+         outfits: Array.isArray(c.outfits) ? c.outfits.map(o => ({ ...o })) : undefined,
+       }));
+       const carriedConfig = createDefaultChildrensConfig({
+         ...originalProject.childrensConfig,
+         dedication: '',
+         typography: originalProject.childrensConfig?.typography
+           ? { ...originalProject.childrensConfig.typography }
+           : undefined,
+       });
+
+       const newKidsSequel: BookProject = {
+         id: crypto.randomUUID(),
+         title: `Sequel to ${originalProject.title}`,
+         lastModified: Date.now(),
+         sources: [contextSource],
+         outline: null,
+         chapters: [],
+         currentStep: 0,
+         seriesId,
+         seriesIndex: nextIndex,
+         authorName: originalProject.authorName || resolveDefaultAuthorName(user),
+         audioVoice: originalProject.audioVoice,
+         bookType: 'childrens',
+         childrensConfig: carriedConfig,
+         characterBible: carriedCharacters,
+         picturePages: [],
+       };
+
+       setProjects(prev => [newKidsSequel, ...prev]);
+       markProjectDirty(newKidsSequel.id);
+       setActiveProjectId(newKidsSequel.id);
+       setView(AppView.EDITOR);
+       window.history.pushState({ view: AppView.EDITOR, projectId: newKidsSequel.id }, '');
+       return;
+     }
+
+     const contextContent = `PREVIOUS BOOK CONTEXT:
+Title: ${originalProject.title}
+Description: ${originalProject.outline?.description || 'No description available.'}
+
+CHAPTER SUMMARIES:
+${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.title}\n${c.summary}`).join('\n\n') || 'No chapters available.'}
+`;
+
+    const contextSource: Source = {
+      id: crypto.randomUUID(),
+      type: SourceType.TEXT,
+      name: `Context: ${originalProject.title}`,
+      content: contextContent,
+      isProcessing: false
+    };
+
+    const newProject: BookProject = {
+      id: crypto.randomUUID(),
+      title: `Sequel to ${originalProject.title}`,
+      lastModified: Date.now(),
+      sources: [contextSource],
+      outline: null,
+      chapters: [],
+      currentStep: 0,
+      seriesId: seriesId,
+      seriesIndex: nextIndex,
+      authorName: originalProject.authorName || resolveDefaultAuthorName(user),
+      bookType: 'standard',
+    };
+
+    setProjects(prev => [newProject, ...prev]);
+    markProjectDirty(newProject.id);
+    setActiveProjectId(newProject.id);
+    setView(AppView.EDITOR);
+    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+  };
+
+  const handleUpdateProject = (updatedProject: BookProject) => {
+    setProjects(prev => prev.map(p => p.id === updatedProject.id ? updatedProject : p));
+    markProjectDirty(updatedProject.id);
+  };
+
+  const handleDeleteProject = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (window.confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
+      dirtyProjectIdsRef.current.delete(id);
+      setProjects(prev => prev.filter(p => p.id !== id));
+      if (activeProjectId === id) {
+        setActiveProjectId(null);
+        setView(AppView.DASHBOARD);
+        window.history.replaceState({ view: AppView.DASHBOARD }, '');
+      }
+      if (user) {
+        CloudService.deleteProject(user, id).catch((err) =>
+          console.warn('Cloud delete skipped:', err)
+        );
+      }
+    }
+  };
+
+  const handleSelectProject = (project: BookProject) => {
+    setActiveProjectId(project.id);
+    setView(AppView.EDITOR);
+    window.history.pushState({ view: AppView.EDITOR, projectId: project.id }, '');
+  };
+
+  const handleBackToDashboard = () => {
+    // Immediately flush any pending project changes to Drive when leaving the editor
+    void flushDirtyProjects();
+    setActiveProjectId(null);
+    setView(AppView.DASHBOARD);
+    window.history.pushState({ view: AppView.DASHBOARD }, '');
+  };
+
+  const handleLogin = async (
+    loggedInUser: User,
+    options?: { isNewAccount?: boolean }
+  ) => {
+    // Immediately detach any previous account's projects, characters & exports BEFORE switching users
+    loadedUserKeyRef.current = null;
+    dirtyProjectIdsRef.current.clear();
+    setIsLoggingIn(true);
+    setProjects([]);
+    setVaultCharacters([]);
+    setCloudExports([]);
+    setActiveProjectId(null);
+
+    const normalizedUser = BACKEND_URL
+      ? { ...loggedInUser, backendUrl: BACKEND_URL }
+      : loggedInUser;
+    const userKey = getUserStorageKey(normalizedUser);
+
+    setUser(normalizedUser);
+    localStorage.setItem('lore_user', JSON.stringify(normalizedUser));
+
+    const accountAuthor = getUserDefaultAuthorName(normalizedUser);
+    if (accountAuthor) {
+      localStorage.setItem('lore_author_name', accountAuthor);
+    } else {
+      localStorage.removeItem('lore_author_name');
+    }
+
+    try {
+      if (options?.isNewAccount) {
+        // Brand-new account ALWAYS starts with a completely clean, empty library, vault & exports
+        if (userKey) {
+          await StorageService.saveAllProjects(userKey, []);
+          await StorageService.saveAllCharacters(userKey, []);
+          await StorageService.saveCloudExports(userKey, []);
+          await StorageService.saveActiveProjectId(userKey, null);
+          loadedUserKeyRef.current = userKey;
+        }
+        setProjects([]);
+        setVaultCharacters([]);
+        setCloudExports([]);
+        // Save initial settings for the new account in the background
+        CloudService.saveUserSettings(normalizedUser, {
+          modelPreferences: ModelPreferencesService.getPreferences(),
+          defaultAuthorName: accountAuthor,
+          updatedAt: Date.now(),
+        }).catch(() => {});
+      } else {
+        // Returning account: load ONLY this account's own local store + this account's own Drive folder
+        const [ownLocalProjects, ownLocalCharacters, ownLocalExports] = userKey
+          ? await Promise.all([
+              StorageService.getAllProjects(userKey),
+              StorageService.getAllCharacters(userKey),
+              StorageService.getCloudExports(userKey),
+            ])
+          : [[], [], []];
+
+        const [
+          ownCloudProjects,
+          ownCloudCharacters,
+          ownCloudExports,
+          remoteSettings,
+        ] = await Promise.all([
+          CloudService.syncDown(normalizedUser).catch((syncErr) => {
+            console.error('Auto-sync on login failed', syncErr);
+            return [] as BookProject[];
+          }),
+          CloudService.syncCharactersDown(normalizedUser).catch((charSyncErr) => {
+            console.warn('Character vault cloud sync on login skipped:', charSyncErr);
+            return [] as VaultCharacter[];
+          }),
+          CloudService.listExports(normalizedUser).catch((expErr) => {
+            console.warn('Drive exports list on login skipped:', expErr);
+            return null as CloudExportRecord[] | null;
+          }),
+          CloudService.loadUserSettings(normalizedUser).catch(() => null),
+        ]);
+
+        if (remoteSettings?.modelPreferences) {
+          suppressSettingsSyncRef.current = true;
+          ModelPreferencesService.savePreferences(remoteSettings.modelPreferences);
+          setTimeout(() => {
+            suppressSettingsSyncRef.current = false;
+          }, 300);
+        }
+
+        const mergedOwn = mergeProjectLists(ownLocalProjects, ownCloudProjects);
+        const hydrated = backfillBlankAuthorNames(
+          mergedOwn,
+          accountAuthor || (localStorage.getItem('lore_author_name') || '')
+        );
+        const mergedCharacters = mergeCharacterLists(
+          ownLocalCharacters,
+          ownCloudCharacters
+        );
+        const resolvedExports = Array.isArray(ownCloudExports)
+          ? ownCloudExports
+          : ownLocalExports;
+
+        if (userKey) {
+          await StorageService.saveAllProjects(userKey, hydrated);
+          await StorageService.saveAllCharacters(userKey, mergedCharacters);
+          await StorageService.saveCloudExports(userKey, resolvedExports);
+          loadedUserKeyRef.current = userKey;
+        }
+        setProjects(hydrated);
+        setVaultCharacters(mergedCharacters);
+        setCloudExports(resolvedExports);
+      }
+    } finally {
+      setIsLoggingIn(false);
+      setView(AppView.DASHBOARD);
+      window.history.replaceState({ view: AppView.DASHBOARD }, '');
+    }
+  };
+
+  const handleLogout = () => {
+    // Best-effort flush of any unsaved dirty projects for the departing user before detaching state
+    const departingUser = userRef.current;
+    if (departingUser && dirtyProjectIdsRef.current.size > 0) {
+      void flushDirtyProjects(departingUser);
+    }
+    // Detach persistence guard FIRST so clearing state never overwrites the signed-out user's IndexedDB
+    loadedUserKeyRef.current = null;
+    dirtyProjectIdsRef.current.clear();
+    setUser(undefined);
+    setProjects([]);
+    setVaultCharacters([]);
+    setCloudExports([]);
+    setActiveProjectId(null);
+    localStorage.removeItem('lore_user');
+    localStorage.removeItem('lore_author_name');
+    setView(AppView.AUTH);
+    window.history.replaceState({ view: AppView.AUTH }, '');
+  };
+
+  const handleSyncProjects = (cloudProjects: BookProject[]) => {
+    setProjects((prev) =>
+      backfillBlankAuthorNames(
+        mergeProjectLists(prev, cloudProjects),
+        resolveDefaultAuthorName(user)
+      )
+    );
+  };
+
+  const handleSyncCharacters = (cloudCharacters: VaultCharacter[]) => {
+    setVaultCharacters((prev) => mergeCharacterLists(prev, cloudCharacters));
+  };
+
+  const handleExportSaved = (record: CloudExportRecord) => {
+    setCloudExports((prev) => {
+      const filtered = prev.filter(
+        (item) =>
+          item.id !== record.id &&
+          !(
+            item.fileName === record.fileName &&
+            (item.projectTitle || '') === (record.projectTitle || '')
+          )
+      );
+      return [record, ...filtered];
+    });
+  };
+
+  const handleSyncExports = (exportsList: CloudExportRecord[]) => {
+    setCloudExports(exportsList);
+  };
+
+  const handleDeleteExport = async (fileId: string) => {
+    if (!user) return;
+    const target = cloudExports.find((e) => e.id === fileId);
+    const label = target?.fileName ? `"${target.fileName}"` : 'this export file';
+    if (!window.confirm(`Remove ${label} from your Google Drive Exports folder?`)) {
+      return;
+    }
+    setCloudExports((prev) => prev.filter((item) => item.id !== fileId));
+    try {
+      await CloudService.deleteExport(user, fileId);
+    } catch (err) {
+      console.warn('Could not delete Drive export:', err);
+    }
+  };
+
+  const handleSaveVaultCharacter = (character: VaultCharacter) => {
+    const stamped: VaultCharacter = {
+      ...character,
+      lastModified: Date.now(),
+    };
+    setVaultCharacters((prev) => {
+      const exists = prev.some((c) => c.id === stamped.id);
+      if (exists) {
+        return prev.map((c) => (c.id === stamped.id ? stamped : c));
+      }
+      return [stamped, ...prev];
+    });
+    if (user) {
+      CloudService.syncCharacterUp(user, stamped).catch((err) =>
+        console.warn('Character cloud sync skipped:', err)
+      );
+    }
+  };
+
+  const handleDeleteVaultCharacter = (id: string) => {
+    const target = vaultCharacters.find((c) => c.id === id);
+    const label = target?.name ? `"${target.name}"` : 'this character';
+    if (
+      !window.confirm(
+        `Delete ${label} from your Character Vault? Books that already use this character keep their own saved snapshot and will not break.`
+      )
+    ) {
+      return;
+    }
+    setVaultCharacters((prev) => prev.filter((c) => c.id !== id));
+    if (user) {
+      CloudService.deleteCharacter(user, id).catch((err) =>
+        console.warn('Character cloud delete skipped:', err)
+      );
+    }
+  };
+
+  const handleDuplicateVaultCharacter = (character: VaultCharacter) => {
+    const copy: VaultCharacter = {
+      ...character,
+      id: crypto.randomUUID(),
+      name: `${character.name || 'Character'} (Copy)`,
+      status: 'draft',
+      visualDNA: { ...character.visualDNA },
+      outfits: (character.outfits || []).map((o) => ({
+        ...o,
+        id: crypto.randomUUID(),
+      })),
+      sourcePhotos: Array.isArray(character.sourcePhotos)
+        ? [...character.sourcePhotos]
+        : character.sourcePhotoData
+          ? [character.sourcePhotoData]
+          : [],
+      previousTurnaroundSheetUrl: undefined,
+      lastModified: Date.now(),
+    };
+    handleSaveVaultCharacter(copy);
+  };
+
+  const handleToggleLockVaultCharacter = (character: VaultCharacter) => {
+    const nextStatus = character.status === 'locked' ? 'draft' : 'locked';
+    if (nextStatus === 'locked' && !character.turnaroundSheetUrl) return;
+    handleSaveVaultCharacter({
+      ...character,
+      status: nextStatus,
+      lastModified: Date.now(),
+    });
+  };
+
+  const activeProject = projects.find(p => p.id === activeProjectId);
+
+  if (!isLoaded || isLoggingIn) {
+    return (
+      <main className="lore-loading" role="status">
+        <Loader2 size={28} className="animate-spin motion-reduce:animate-none" />
+        <p>{isLoggingIn ? 'Syncing your library…' : 'Opening Lore…'}</p>
+      </main>
+    );
+  }
+
+  return (
+    <>
+      <OfflineIndicator />
+      {user && view === AppView.EDITOR && activeProject && <CostTracker />}
+      <ModelSelectorModal
+        isOpen={isModelModalOpen}
+        onClose={() => setIsModelModalOpen(false)}
+      />
+      {/* Auth Screen (Priority 2) */}
+      {(!user || view === AppView.AUTH) ? (
+        <AuthScreen onLogin={handleLogin} />
+      ) : (
+        /* Main App */
+        (view === AppView.EDITOR && activeProject) ? (
+          activeProject.bookType === 'childrens' ? (
+            <KidsProjectEditor
+              project={activeProject}
+              onUpdateProject={handleUpdateProject}
+              onBack={handleBackToDashboard}
+              user={user}
+              onOpenModels={() => setIsModelModalOpen(true)}
+              vaultCharacters={vaultCharacters}
+              onSaveVaultCharacter={handleSaveVaultCharacter}
+              onExportSaved={handleExportSaved}
+            />
+          ) : (
+            <ProjectEditor 
+              project={activeProject} 
+              onUpdateProject={handleUpdateProject}
+              onBack={handleBackToDashboard}
+              onStartGeneration={(style) => startBookGeneration(activeProject.id, style)}
+              isGeneratingGlobal={generatingProjectId === activeProject.id}
+              user={user}
+              onOpenModels={() => setIsModelModalOpen(true)}
+              onExportSaved={handleExportSaved}
+            />
+          )
+        ) : (
+          <Dashboard 
+            projects={projects} 
+            vaultCharacters={vaultCharacters}
+            cloudExports={cloudExports}
+            user={user}
+            onCreateProject={handleCreateProject}
+            onCreateChildrensProject={handleCreateChildrensProject}
+            onCreateFromTrend={handleCreateProjectFromTrend}
+            onImportProject={handleImportProject}
+            onSelectProject={handleSelectProject}
+            onDeleteProject={handleDeleteProject}
+            onCreateSequel={handleCreateSequel}
+            onSyncProjects={handleSyncProjects}
+            onSyncCharacters={handleSyncCharacters}
+            onSyncExports={handleSyncExports}
+            onExportSaved={handleExportSaved}
+            onDeleteExport={handleDeleteExport}
+            onSaveVaultCharacter={handleSaveVaultCharacter}
+            onDeleteVaultCharacter={handleDeleteVaultCharacter}
+            onDuplicateVaultCharacter={handleDuplicateVaultCharacter}
+            onToggleLockVaultCharacter={handleToggleLockVaultCharacter}
+            onLogout={handleLogout}
+            onOpenModels={() => setIsModelModalOpen(true)}
+            generatingProjectId={generatingProjectId}
+          />
+        )
+      )}
+    </>
+  );
+};
+
+export default App;

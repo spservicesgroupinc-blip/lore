@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --lore-ink: #182b25;
+  --lore-paper: #fffdf8;
+  --lore-canvas: #f6f2e9;
+  --lore-accent: #a98750;
+  --lore-muted: #59645c;
+  --lore-line: #dfd9cb;
+  --lore-display: 'Instrument Serif', Georgia, serif;
+  color-scheme: light;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--lore-canvas);
+  color: var(--lore-ink);
+}
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { min-height: 100dvh; overscroll-behavior-x: none; -webkit-tap-highlight-color: transparent; }
+button, a, [role='button'] { touch-action: manipulation; }
+button, a, input, textarea, select, summary { scroll-margin-block: 6rem; }
+:where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid #4a7e63; outline-offset: 3px; }
+::selection { background: #dce8d9; color: #182b25; }
+button:disabled { cursor: not-allowed; }
+
+.font-serif, .font-storybook-serif { font-family: Merriweather, Georgia, serif; }
+.font-rounded-sans { font-family: Nunito, Inter, sans-serif; }
+.font-playful-display { font-family: Fredoka, Nunito, sans-serif; }
+.pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.pb-mobile-nav { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
+.px-safe { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+.scroll-touch { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.lore-loading { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 13px; padding: 20px; }
+.lore-loading p { font: 400 34px/1 var(--lore-display); }
+
+@media (max-width: 767px) {
+  input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select { font-size: max(16px, 1em); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
