@@ -1,5 +1,7 @@
-import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { Archive, BookOpen, Feather, Plus, Settings2, TrendingUp, Users, X } from 'lucide-react';
+import { useModalDialog } from '../hooks/useModalDialog';
+import './library.css';
 
 export type LibrarySection = 'library' | 'characters' | 'exports';
 
@@ -26,11 +28,8 @@ export function LibraryChrome({ section, onSelect, onCreate, onTools, onResearch
           <span className="library-brand-mark"><Feather size={18} /></span>
           <span>Lore</span>
         </button>
-        <button type="button" className="library-compact-tools" onClick={onTools} aria-label="Open account and settings">
-          <Settings2 size={20} />
-        </button>
         <button type="button" className="library-rail-create" onClick={onCreate}>
-          <Plus size={18} /> New project
+          <Plus size={18} aria-hidden="true" /> New book
         </button>
       </header>
       <nav aria-label="Primary navigation" className="library-nav">
@@ -40,8 +39,8 @@ export function LibraryChrome({ section, onSelect, onCreate, onTools, onResearch
               <Icon size={19} strokeWidth={1.8} /> <span>{label}</span>
             </button>
             {id === 'characters' && (
-              <button type="button" className="library-nav-create" onClick={onCreate} aria-label="Create new project">
-                <span><Plus size={22} /></span><small>New</small>
+              <button type="button" className="library-nav-create" onClick={onCreate}>
+                <span><Plus size={22} aria-hidden="true" /></span><small>New book</small>
               </button>
             )}
           </Fragment>
@@ -70,14 +69,8 @@ interface DialogProps {
 }
 
 export function LibraryDialog({ children, title, onClose, wide = false }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog();
   const titleId = useId();
-
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
 
   return (
     <dialog
@@ -108,7 +101,7 @@ export function LibraryAction({ icon, children, description, onClick, disabled, 
 }) {
   return (
     <button type="button" className={`library-action${danger ? ' library-action-danger' : ''}`} onClick={onClick} disabled={disabled}>
-      <span className="library-action-icon">{icon}</span>
+      <span className="library-action-icon" aria-hidden="true">{icon}</span>
       <span><strong>{children}</strong>{description && <small>{description}</small>}</span>
     </button>
   );

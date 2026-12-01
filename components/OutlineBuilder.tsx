@@ -1,43 +1,33 @@
 
 import React, { useState } from 'react';
 import { BookOutline, ChapterOutline } from '../types';
-import { Sparkles, RefreshCw, Pencil, Check, X, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react';
+import { RefreshCw, Pencil, Check, X, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react';
 
 interface OutlineBuilderProps {
   outline: BookOutline;
-  isGenerating: boolean;
+  pendingAction: 'outline' | 'cover' | null;
+  isWriting: boolean;
+  canRegenerate: boolean;
   onRegenerate: () => void;
   onGenerateCover: () => void;
-  onUpdateOutline: (outline: BookOutline) => void;
-  authorName?: string;
-  onAuthorNameChange?: (name: string) => void;
+  onUpdateOutline: (outline: BookOutline, deletedChapter?: number) => void;
+  authorName: string;
+  onSaveDetails: (title: string, description: string, authorName: string) => void;
 }
 
 export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({ 
   outline, 
-  isGenerating, 
+  pendingAction,
+  isWriting,
+  canRegenerate,
   onRegenerate,
   onGenerateCover,
   onUpdateOutline,
-  authorName = '',
-  onAuthorNameChange
+  authorName,
+  onSaveDetails,
 }) => {
   const [editingIndex, setEditingIndex] = useState<number | 'HEADER' | null>(null);
   const [editData, setEditData] = useState<{title: string, summary: string, author?: string} | null>(null);
-
-  if (isGenerating) {
-    return (
-      <div className="flex flex-col items-center justify-center py-32 text-center space-y-8">
-        <LoaderSpinner />
-        <div>
-           <h3 className="text-2xl font-serif font-bold text-blue-950">Structuring Manuscript...</h3>
-           <p className="text-slate-500 mt-2 max-w-md mx-auto font-medium">
-             Analyzing themes, narrative arcs, and key events from your materials.
-           </p>
-        </div>
-      </div>
-    );
-  }
 
   const startEditing = (index: number | 'HEADER', currentTitle: string, currentSummary: string) => {
     setEditingIndex(index);
@@ -55,15 +45,10 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
 
   const saveHeader = () => {
     if (!editData) return;
-    onUpdateOutline({
-      ...outline,
-      title: editData.title,
-      description: editData.summary
-    });
-    if (onAuthorNameChange && editData.author !== undefined) {
-      onAuthorNameChange(editData.author);
-    }
-    setEditingIndex(null);
+    const title = editData.title.trim();
+    if (!title) return;
+    onSaveDetails(title, editData.summary, editData.author ?? authorName);
+    cancelEditing();
   };
 
   const saveChapter = (index: number) => {
@@ -99,24 +84,17 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
   };
 
   const deleteChapter = (index: number) => {
-    if(!window.confirm("Delete this chapter?")) return;
+    if (!window.confirm('Delete this chapter and any manuscript text or art for it?')) return;
     
     const newChapters = outline.chapters.filter((_, i) => i !== index);
-    // Re-index chapter numbers, but preserve Intro as 0 if it exists
-    // We assume the first item might be 0. If we delete 0, we just have chapters starting at 1.
-    // If we delete a middle chapter, we shift subsequent numbers down.
-    
-    // Simple re-index logic: Keep 0 if it exists, re-number others sequentially from 1.
-    // However, if the user deletes a specific chapter, we should just shift down.
-    // Since this is a simple builder, let's just re-map everything > 0 to be sequential.
-    
     let currentNum = 1;
     const reindexed = newChapters.map((c) => {
         if (c.chapterNumber === 0) return c; // Keep intro as 0
         return { ...c, chapterNumber: currentNum++ };
     });
     
-    onUpdateOutline({ ...outline, chapters: reindexed });
+    onUpdateOutline({ ...outline, chapters: reindexed }, outline.chapters[index].chapterNumber);
+    cancelEditing();
   };
 
   return (
@@ -124,41 +102,40 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
       {/* Header */}
       <div className="editor-outline-cover relative">
         <div className="mb-4 flex flex-wrap justify-between items-center gap-2">
-           <span className="text-sm font-semibold text-blue-800">Outline Draft</span>
+           <span className="text-sm font-semibold text-slate-700">Outline</span>
            <button 
              onClick={onGenerateCover}
+             disabled={Boolean(pendingAction)}
              className="editor-link flex items-center gap-1.5"
              title="Generate Cover Art"
            >
-             <ImageIcon size={14} />
-             {outline.coverImage ? 'Regenerate Cover' : 'Create Cover Art'}
+             {pendingAction === 'cover' ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ImageIcon size={14} aria-hidden="true" />}
+             {pendingAction === 'cover' ? 'Creating cover…' : outline.coverImage ? 'Regenerate cover' : 'Create cover art'}
            </button>
         </div>
 
         {editingIndex === 'HEADER' && editData ? (
            <div className="max-w-2xl mx-auto text-left space-y-4 bg-slate-50 p-3 sm:p-5 rounded-xl border border-blue-200 shadow-inner">
               <div>
-                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 block">Book Title</label>
-                <input 
+                <label htmlFor="outline-book-title" className="text-sm font-semibold text-slate-700 mb-1 block">Book title</label>
+                <input id="outline-book-title"
                   value={editData.title}
                   onChange={(e) => setEditData({...editData, title: e.target.value})}
                   className="w-full text-3xl font-serif font-bold text-slate-900 bg-white border border-slate-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
                 />
               </div>
-              {onAuthorNameChange && (
                 <div>
-                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 block">Author / Creator Name (Printed on Cover)</label>
-                  <input 
+                  <label htmlFor="outline-author" className="text-sm font-semibold text-slate-700 mb-1 block">Author byline</label>
+                  <input id="outline-author"
                     value={editData.author ?? ''}
                     onChange={(e) => setEditData({...editData, author: e.target.value})}
                     placeholder="e.g., Jane Doe"
                     className="w-full text-base font-medium text-slate-800 bg-white border border-slate-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
                   />
                 </div>
-              )}
               <div>
-                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 block">Synopsis</label>
-                <textarea 
+                <label htmlFor="outline-synopsis" className="text-sm font-semibold text-slate-700 mb-1 block">Synopsis</label>
+                <textarea id="outline-synopsis"
                   value={editData.summary}
                   onChange={(e) => setEditData({...editData, summary: e.target.value})}
                   rows={4}
@@ -167,25 +144,13 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button onClick={cancelEditing} className="px-4 py-2 text-slate-600 font-bold text-sm hover:bg-slate-200 rounded-lg transition-colors">Cancel</button>
-                <button onClick={saveHeader} className="px-4 py-2 bg-blue-600 text-white font-bold text-sm rounded-lg hover:bg-blue-700 transition-colors shadow-sm">Save Changes</button>
+                <button onClick={saveHeader} disabled={!editData.title.trim() || pendingAction === 'outline'} className="px-4 py-2 bg-blue-700 text-white font-semibold text-sm rounded-lg hover:bg-blue-800 disabled:opacity-50">Save changes</button>
               </div>
            </div>
         ) : (
           <div className="relative">
              <h1 className="editor-outline-title">{outline.title}</h1>
-             {onAuthorNameChange && (
-               <div className="mb-4 flex items-center gap-2">
-                 <span className="text-sm text-slate-400 font-serif italic">by</span>
-                 <input
-                   type="text"
-                   aria-label="Author byline"
-                   value={authorName}
-                   onChange={(e) => onAuthorNameChange(e.target.value)}
-                   placeholder="Add author name for cover..."
-                   className="text-base font-medium text-slate-700 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none px-2 py-0.5 w-full max-w-[16rem] placeholder:text-slate-400"
-                 />
-               </div>
-             )}
+             {authorName.trim() && <p className="mb-4 text-sm text-slate-600">By {authorName}</p>}
              <p className="text-base sm:text-lg text-slate-700 max-w-2xl leading-relaxed">
                {outline.description}
              </p>
@@ -211,13 +176,14 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
       {/* Chapters */}
       <div className="space-y-5 px-3 sm:px-0">
         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 pb-3">
-          <h3 className="font-sans text-lg font-bold text-slate-800">Table of Contents</h3>
+          <h2 className="font-sans text-lg font-semibold text-slate-800">Chapters</h2>
           <button 
             onClick={onRegenerate}
-            className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition-all"
+            disabled={Boolean(pendingAction) || isWriting || !canRegenerate}
+            className="text-sm text-blue-700 hover:text-blue-800 font-semibold flex items-center gap-1 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-md disabled:opacity-50"
           >
-            <RefreshCw size={12} />
-            Regenerate outline
+            {pendingAction === 'outline' ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}
+            {pendingAction === 'outline' ? 'Regenerating outline…' : 'Regenerate outline'}
           </button>
         </div>
 
@@ -231,16 +197,16 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
               {editingIndex === idx && editData ? (
                  <div className="space-y-4 bg-white p-3 sm:p-5 rounded-xl border border-blue-200 animate-in fade-in zoom-in-95 duration-200">
                     <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 block">Chapter Title</label>
-                      <input 
+                      <label htmlFor="outline-chapter-title" className="text-sm font-semibold text-slate-700 mb-1 block">Chapter title</label>
+                      <input id="outline-chapter-title"
                         value={editData.title}
                         onChange={(e) => setEditData({...editData, title: e.target.value})}
                         className="w-full text-xl font-serif font-bold text-slate-900 bg-white border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 block">Chapter Summary / Plot Points</label>
-                      <textarea 
+                      <label htmlFor="outline-chapter-summary" className="text-sm font-semibold text-slate-700 mb-1 block">Chapter summary</label>
+                      <textarea id="outline-chapter-summary"
                         value={editData.summary}
                         onChange={(e) => setEditData({...editData, summary: e.target.value})}
                         rows={5}
@@ -251,16 +217,16 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
                       <button onClick={cancelEditing} className="px-4 py-2 text-slate-600 font-bold text-xs hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1">
                         <X size={14} /> Cancel
                       </button>
-                      <button onClick={() => saveChapter(idx)} className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-lg hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-1">
-                        <Check size={14} /> Save Changes
+                      <button onClick={() => saveChapter(idx)} disabled={isWriting || pendingAction === 'outline'} className="px-4 py-2 bg-blue-700 text-white font-semibold text-sm rounded-lg hover:bg-blue-800 flex items-center gap-1 disabled:opacity-50">
+                        <Check size={14} aria-hidden="true" /> Save changes
                       </button>
                     </div>
                  </div>
               ) : (
                 <div className="relative pr-10">
-                  <h4 className="text-xl sm:text-2xl font-bold text-slate-800 font-serif mb-2 sm:mb-3 group-hover:text-blue-800 transition-colors">
+                  <h3 className="text-xl sm:text-2xl font-bold text-slate-800 font-serif mb-2 sm:mb-3 group-hover:text-blue-800 transition-colors">
                     {chapter.title}
-                  </h4>
+                  </h3>
                   <p className="text-slate-600 leading-relaxed text-base sm:text-lg">
                     {chapter.summary}
                   </p>
@@ -268,14 +234,18 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
                   <div className="absolute top-0 right-0 flex flex-col gap-1">
                     <button 
                         onClick={() => startEditing(idx, chapter.title, chapter.summary)}
-                        className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
+                        disabled={isWriting || pendingAction === 'outline'}
+                        className="min-w-11 p-2 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg"
+                        aria-label={`Edit ${chapter.title}`}
                         title="Edit Chapter"
                     >
                         <Pencil size={17} />
                     </button>
                     <button 
                         onClick={() => deleteChapter(idx)}
-                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
+                        disabled={isWriting || pendingAction === 'outline'}
+                        className="min-w-11 p-2 text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg"
+                        aria-label={`Delete ${chapter.title}`}
                         title="Delete Chapter"
                     >
                         <Trash2 size={17} />
@@ -291,20 +261,14 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
         <div className="pt-4 flex justify-center">
             <button 
                 onClick={addChapter}
+                disabled={isWriting || pendingAction === 'outline'}
                 className="flex items-center gap-2 text-slate-500 hover:text-blue-600 font-bold border-2 border-dashed border-slate-200 hover:border-blue-300 px-6 py-3 rounded-xl transition-all hover:bg-blue-50"
             >
                 <Plus size={18} />
-                Add Chapter
+                Add chapter
             </button>
         </div>
       </div>
     </div>
   );
 };
-
-const LoaderSpinner = () => (
-  <div className="relative">
-     <div className="w-16 h-16 border-4 border-blue-100 rounded-full"></div>
-     <div className="w-16 h-16 border-4 border-blue-600 rounded-full border-t-transparent absolute top-0 left-0 animate-spin"></div>
-  </div>
-);

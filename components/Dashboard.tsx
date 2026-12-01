@@ -43,15 +43,14 @@ import { CloudService, getUserDefaultAuthorName } from '../services/cloud';
 import { ModelPreferencesService } from '../services/models';
 import { PricingService, CostSummary } from '../services/pricing';
 import { exportBookToDocx } from '../services/docxExporter';
-import { exportKidsBookToDocx } from '../services/kidsExport';
+import { exportKidsBookToDocx, getKidsExportReadiness } from '../services/kidsExport';
 import { getTrimSpec } from '../services/kidsPresets';
+import { getManuscriptExportOutline, getManuscriptReadiness } from '../services/manuscript';
 import ReactMarkdown from 'react-markdown';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CharacterVaultView } from './CharacterVaultView';
 import { CharacterBuilderModal } from './CharacterBuilderModal';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { LibraryAction, LibraryChrome, LibraryDialog } from './LibraryChrome';
-import './library.css';
 
 interface DashboardProps {
   projects: BookProject[];
@@ -90,10 +89,25 @@ function getProjectStage(project: BookProject) {
   return chapterCount ? `${chapterCount} ${chapterCount === 1 ? 'chapter' : 'chapters'}` : 'Gathering sources';
 }
 
-function canExportProjectDocx(project: BookProject) {
-  return project.bookType === 'childrens'
-    ? Boolean(project.picturePages?.length)
-    : Boolean(project.outline && project.chapters.some((chapter) => chapter.content && !chapter.isGenerating));
+function getProjectDocxAction(project: BookProject) {
+  if (project.bookType === 'childrens') {
+    if (!project.picturePages?.length) return null;
+    const { isInteriorComplete, missingArtwork, missingStoryText, hasCover } = getKidsExportReadiness(project);
+    return {
+      draft: !isInteriorComplete,
+      description: [
+        missingArtwork ? `${missingArtwork} missing illustrations` : '',
+        missingStoryText ? `${missingStoryText} pages missing story text` : '',
+        hasCover ? '' : 'No front cover',
+      ].filter(Boolean).join('. '),
+    };
+  }
+  const readiness = getManuscriptReadiness(project);
+  if (!project.outline || !readiness.chapters.length) return null;
+  return {
+    draft: !readiness.ready,
+    description: readiness.ready ? '' : `${readiness.missingCount} unfinished ${readiness.missingCount === 1 ? 'chapter' : 'chapters'}`,
+  };
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -131,6 +145,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [trendCategory, setTrendCategory] = useState<'standard' | 'childrens'>('standard');
   const [isResearching, setIsResearching] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isRefreshingExports, setIsRefreshingExports] = useState(false);
   const [trendData, setTrendData] = useState<TrendResult | null>(null);
   const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
   const [showCreateSheet, setShowCreateSheet] = useState(false);
@@ -147,7 +162,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const projectActions = projects.find(({ id }) => id === projectActionsId);
-  useBodyScrollLock(showCreateSheet || showMenuSheet || showTrends || Boolean(projectActions));
+  const docxAction = projectActions && getProjectDocxAction(projectActions);
 
   useEffect(() => {
     const unsubscribe = PricingService.subscribe((summary) => {
@@ -213,40 +228,36 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const handleDownloadDocx = async (e: React.MouseEvent, project: BookProject) => {
     e.stopPropagation();
-    if (exportingDocxId) return;
+    const action = getProjectDocxAction(project);
+    if (exportingDocxId || !action) return;
     setExportingDocxId(project.id);
     try {
+      let driveExport: CloudExportRecord | null | undefined;
       if (project.bookType === 'childrens') {
         const effectiveKidsProject =
           project.authorName && project.authorName.trim()
             ? project
             : { ...project, authorName: getUserDefaultAuthorName(user) };
-        const { driveExport } = await exportKidsBookToDocx(effectiveKidsProject, user);
-        if (driveExport) {
-          onExportSaved?.(driveExport);
-          setImportFeedback({
-            type: 'success',
-            message: `"${project.title}" DOCX downloaded & backed up to Google Drive.`,
-          });
-        }
+        ({ driveExport } = await exportKidsBookToDocx(effectiveKidsProject, user));
       } else if (project.outline) {
-        const { driveExport } = await exportBookToDocx(
-          project.outline,
-          project.chapters,
+        const readiness = getManuscriptReadiness(project);
+        ({ driveExport } = await exportBookToDocx(
+          getManuscriptExportOutline(project.outline, readiness.ready),
+          readiness.chapters,
           project.authorName || getUserDefaultAuthorName(user),
           { user, projectId: project.id }
-        );
-        if (driveExport) {
-          onExportSaved?.(driveExport);
-          setImportFeedback({
-            type: 'success',
-            message: `"${project.title}" DOCX downloaded & backed up to Google Drive.`,
-          });
-        }
+        ));
       }
+      if (driveExport) onExportSaved?.(driveExport);
+      setImportFeedback({
+        type: 'success',
+        message: `${action.draft ? 'Draft DOCX' : 'DOCX'} downloaded.${driveExport ? ' Backed up to Google Drive.' : ''}`,
+      });
     } catch (err) {
       console.error('DOCX export failed:', err);
+      setImportFeedback({ type: 'error', message: 'Could not download the DOCX. Try again.' });
     } finally {
+      setProjectActionsId((current) => current === project.id ? null : current);
       setExportingDocxId(null);
     }
   };
@@ -296,7 +307,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleCloudSync = async () => {
-    if (!user || !onSyncProjects) return;
+    if (!user || !onSyncProjects || isSyncing || isRefreshingExports) return;
     setIsSyncing(true);
     setImportFeedback(null);
     try {
@@ -324,7 +335,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       });
 
       // 4. Refresh complete list of Drive-backed PDFs, Covers, DOCX, Docs & Videos
-      const latestExports = await CloudService.listExports(user).catch(() => cloudExports);
+      const latestExports = await CloudService.listExports(user);
       onSyncExports?.(latestExports);
 
       const totalBooks = Math.max(cloudProjects.length, projects.length);
@@ -333,15 +344,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       setImportFeedback({
         type: 'success',
-        message: `Full Drive sync complete: ${totalBooks} ${totalBooks === 1 ? 'book' : 'books'}, ${totalChars} ${totalChars === 1 ? 'character' : 'characters'}, ${totalExports} saved ${totalExports === 1 ? 'export' : 'exports'} & settings.`,
+        message: `Workspace synced to Google Drive. ${totalBooks} ${totalBooks === 1 ? 'book' : 'books'}, ${totalChars} ${totalChars === 1 ? 'character' : 'characters'}, and ${totalExports} ${totalExports === 1 ? 'export' : 'exports'}.`,
       });
     } catch (e: any) {
       setImportFeedback({
         type: 'error',
-        message: 'Sync failed: ' + (e?.message || 'Unable to reach Drive backend.'),
+        message: 'Workspace sync could not finish. ' + (e?.message || 'Try again when Google Drive is available.'),
       });
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleRefreshExports = async () => {
+    if (!user || isSyncing || isRefreshingExports) return;
+    setIsRefreshingExports(true);
+    setImportFeedback(null);
+    try {
+      const exports = await CloudService.listExports(user);
+      onSyncExports?.(exports);
+      setImportFeedback({
+        type: 'success',
+        message: exports.length ? 'Exports refreshed from Google Drive.' : 'No exports found in Google Drive.',
+      });
+    } catch {
+      setImportFeedback({ type: 'error', message: 'Could not refresh exports. Check your connection and try again.' });
+    } finally {
+      setIsRefreshingExports(false);
     }
   };
 
@@ -428,74 +457,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <main className="library-main" id="content">
         <div className="library-page-title">
           <div>
-            <span className="library-page-eyebrow">Workspace</span>
             <h1>{isLibraryTab ? 'Library' : libraryFilter === 'characters' ? 'Character vault' : 'Exports'}</h1>
-            <p>{isLibraryTab
-              ? 'Plan, write, illustrate, and export your books from one place.'
-              : libraryFilter === 'characters'
-                ? 'Build consistent characters to reuse across illustrated books.'
-                : 'Open the files you’ve backed up to Google Drive.'}</p>
+            {!isLibraryTab && <p>{libraryFilter === 'characters'
+              ? 'Reuse characters across your picture books.'
+              : 'Files backed up to Google Drive.'}</p>}
           </div>
-          <div className="library-page-actions">
-            {isLibraryTab && (
-              <button className="library-primary" type="button" onClick={() => setShowCreateSheet(true)}>
-                <Plus size={18} /> New book
-              </button>
-            )}
-            {libraryFilter === 'characters' && (
-              <button className="library-primary" type="button" onClick={handleOpenNewCharacter}>
-                <Plus size={18} /> New character
-              </button>
-            )}
-            {user && libraryFilter === 'exports' && (
-              <button className="library-sync" type="button" onClick={handleCloudSync} disabled={isSyncing} aria-label="Sync exports with Google Drive">
-                {isSyncing ? <Loader2 size={17} className="animate-spin" /> : <Cloud size={18} />}
-                <span>{isSyncing ? 'Syncing…' : 'Sync exports'}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {libraryFilter === 'all' && !recentProject && (
-          <section className="library-welcome" aria-labelledby="library-welcome-title">
-            <div className="library-welcome-intro">
-              <span className="library-page-eyebrow">Start a new book</span>
-              <h2 id="library-welcome-title">What would you like to create?</h2>
-              <p>Choose a format. Lore will guide you through the essentials first and keep advanced settings out of the way.</p>
-            </div>
-            <div className="library-create-grid">
-              <button type="button" className="library-create-choice" onClick={onCreateProject}>
-                <span className="library-create-icon"><Feather size={21} /></span>
-                <span className="library-create-copy">
-                  <strong>Manuscript</strong>
-                  <span>Novels, nonfiction, and other chapter-based books</span>
-                </span>
-                <ArrowRight size={18} aria-hidden="true" />
-              </button>
-              <button type="button" className="library-create-choice" onClick={onCreateChildrensProject}>
-                <span className="library-create-icon"><Palette size={21} /></span>
-                <span className="library-create-copy">
-                  <strong>Illustrated children’s book</strong>
-                  <span>Guided story, character, and picture-book creation</span>
-                </span>
-                <ArrowRight size={18} aria-hidden="true" />
-              </button>
-            </div>
-          </section>
-        )}
-
-        {libraryFilter === 'all' && recentProject && (
-          <section className="library-continue" aria-label="Continue your recent project">
-            <div className="library-continue-copy">
-              <span className="library-page-eyebrow">Continue where you left off</span>
-              <h2>{recentProject.title}</h2>
-              <p>{getProjectStage(recentProject)} · Edited {formatDate(recentProject.lastModified)}</p>
-            </div>
-            <button type="button" className="library-primary" onClick={() => onSelectProject(recentProject)}>
-              Continue <ArrowRight size={17} />
+          {libraryFilter === 'characters' && (
+            <button className="library-primary" type="button" onClick={handleOpenNewCharacter}>
+              <Plus size={18} aria-hidden="true" /> New character
             </button>
-          </section>
-        )}
+          )}
+          {user && libraryFilter === 'exports' && (
+            <button className="library-secondary" type="button" onClick={handleRefreshExports} disabled={isSyncing || isRefreshingExports}>
+              {isRefreshingExports ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <Cloud size={18} aria-hidden="true" />}
+              {isRefreshingExports ? 'Refreshing…' : 'Refresh exports'}
+            </button>
+          )}
+        </div>
 
         {isLibraryTab && (projects.length > 0 || libraryFilter !== 'all') && (
           <section className="library-shelf-tools" aria-labelledby="library-shelf-title">
@@ -579,15 +557,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={handleCloudSync}
-                disabled={isSyncing}
-                className="library-secondary"
-              >
-                <Cloud size={13} className={isSyncing ? 'animate-spin' : ''} />
-                {isSyncing ? 'Refreshing...' : 'Refresh from Drive'}
-              </button>
             </div>
 
             {filteredExports.length === 0 ? (
@@ -596,10 +565,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <FolderArchive size={26} />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900 mb-2">
-                  No synced exports yet
+                  {cloudExports.length ? 'No exports of this type' : 'No backed-up exports'}
                 </h3>
                 <p className="text-slate-500 text-sm max-w-md mx-auto leading-relaxed">
-                  Every KDP PDF, standard PDF, front cover, DOCX, Google Doc, and cartoon video you export is automatically backed up to your private Google Drive Exports folder so nothing is ever lost.
+                  {cloudExports.length ? 'Choose another file type to see more exports.' : 'Files appear here after Lore backs them up to Google Drive.'}
                 </p>
               </div>
             ) : (
@@ -700,20 +669,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
           </div>
         ) : filteredProjects.length === 0 ? (
-          libraryFilter === 'all' && projects.length === 0 ? null : (
-            <div className="library-empty">
-              <span className="library-empty-icon">{query ? <Search size={23} /> : <BookOpen size={24} />}</span>
-              <div>
-                <h3>{query ? 'No matching projects' : libraryFilter === 'childrens' ? 'No picture books yet' : 'No manuscripts yet'}</h3>
-                <p>{query ? 'Try a title or author name.' : 'Choose a format above to start your first project in this collection.'}</p>
-              </div>
-              {query ? (
-                <button className="library-secondary" type="button" onClick={() => setQuery('')}>Clear search</button>
-              ) : (
-                <button className="library-secondary" type="button" onClick={libraryFilter === 'childrens' ? onCreateChildrensProject : onCreateProject}><Plus size={17} /> New project</button>
-              )}
+          <div className="library-empty">
+            <span className="library-empty-icon" aria-hidden="true">{search ? <Search size={23} /> : <BookOpen size={24} />}</span>
+            <div>
+              <h2>{search ? 'No matching projects' : libraryFilter === 'childrens' ? 'No picture books yet' : libraryFilter === 'standard' ? 'No manuscripts yet' : 'No books yet'}</h2>
+              <p>{search ? 'Try a title or author name.' : 'Choose New book to start a manuscript or picture book.'}</p>
             </div>
-          )
+            {search && <button className="library-secondary" type="button" onClick={() => setQuery('')}>Clear search</button>}
+          </div>
         ) : (
           <div className="library-project-list">
             {filteredProjects.map((project) => {
@@ -723,10 +686,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
               const illustrated = pages.filter((page) => Boolean(page.imageBase64)).length;
               const trim = isKids ? getTrimSpec(project.childrensConfig?.trimSize) : null;
               const cover = project.outline?.coverImage;
+              const canContinue = project.id === recentProject?.id && libraryFilter === 'all' && !search;
 
               return (
                 <article key={project.id} className="library-project">
-                  <button type="button" className="library-project-open" onClick={() => onSelectProject(project)} aria-label={`Open ${project.title}`}>
+                  <button type="button" className="library-project-open" onClick={() => onSelectProject(project)} aria-label={`${canContinue ? 'Continue' : 'Open'} ${project.title}`}>
                     <span className={`library-cover ${isKids ? 'library-cover-picture' : ''}`} aria-hidden="true">
                       {cover
                         ? <img alt="" loading="lazy" src={cover.startsWith('data:image/') ? cover : `data:image/jpeg;base64,${cover}`} />
@@ -749,6 +713,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       )}
                     </span>
                     <span className="library-project-date">{formatDate(project.lastModified)}</span>
+                    {canContinue && <span className="library-row-continue" aria-hidden="true">Continue <ArrowRight size={15} /></span>}
                   </button>
                   <button type="button" className="lore-icon-button library-project-menu" aria-label={`Actions for ${project.title}`} onClick={() => setProjectActionsId(project.id)}>
                     <MoreHorizontal size={21} />
@@ -795,8 +760,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="library-action-list">
             <PWAInstallButton variant="menu-row" onActionComplete={() => setShowMenuSheet(false)} />
             {user && (
-              <LibraryAction icon={<Cloud size={20} />} description="Books, characters, exports and settings" disabled={isSyncing} onClick={() => { setShowMenuSheet(false); void handleCloudSync(); }}>
-                {isSyncing ? 'Syncing…' : 'Sync to Google Drive'}
+              <LibraryAction icon={<Cloud size={20} />} description="Books, characters, exports, and settings in Google Drive" disabled={isSyncing || isRefreshingExports} onClick={() => { setShowMenuSheet(false); void handleCloudSync(); }}>
+                {isSyncing ? 'Syncing…' : 'Sync workspace'}
               </LibraryAction>
             )}
             {onOpenModels && (
@@ -829,9 +794,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <LibraryDialog title={projectActions.title} onClose={() => setProjectActionsId(null)}>
           <div className="library-action-list">
             <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectActionsId(null); onSelectProject(projectActions); }}>Open project</LibraryAction>
-            {canExportProjectDocx(projectActions) && (
-              <LibraryAction icon={exportingDocxId === projectActions.id ? <Loader2 size={20} className="animate-spin" /> : <FileDown size={20} />} onClick={(event) => void handleDownloadDocx(event, projectActions)} disabled={Boolean(exportingDocxId)}>
-                {exportingDocxId === projectActions.id ? 'Preparing DOCX…' : 'Download DOCX'}
+            {docxAction && (
+              <LibraryAction icon={exportingDocxId === projectActions.id ? <Loader2 size={20} className="animate-spin" /> : <FileDown size={20} />} description={docxAction.description} onClick={(event) => void handleDownloadDocx(event, projectActions)} disabled={Boolean(exportingDocxId)}>
+                {exportingDocxId === projectActions.id ? 'Preparing DOCX…' : docxAction.draft ? 'Download draft DOCX' : 'Download DOCX'}
               </LibraryAction>
             )}
             {onCreateSequel && (projectActions.outline || (projectActions.bookType === 'childrens' && projectActions.picturePages?.length)) && (

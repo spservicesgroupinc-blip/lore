@@ -31,7 +31,7 @@ import {
 } from '../services/bookVideoEngine';
 import { generateSpeech } from '../services/ai';
 import { toDataUri } from '../services/kidsPresets';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useModalDialog } from '../hooks/useModalDialog';
 import {
   CheckCircle2,
   Download,
@@ -93,10 +93,9 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
   onClose,
   onVoiceChange,
 }) => {
-  useBodyScrollLock(true);
+  const dialogRef = useModalDialog();
 
-  const initialScenes = useMemo(() => buildMovieScenesFromProject(project), [project]);
-
+  const [initialScenes] = useState(() => buildMovieScenesFromProject(project));
   const [scenes, setScenes] = useState<MovieScene[]>(initialScenes);
   const [selectedSceneIndex, setSelectedSceneIndex] = useState(0);
   const [aspect, setAspect] = useState<VideoAspectPreset>(
@@ -113,6 +112,8 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
   );
   const [showSubtitles, setShowSubtitles] = useState(true);
   const [voice, setVoice] = useState<string>(() => resolveVoice(project.audioVoice));
+  const voiceRef = useRef(voice);
+  const customDurationIds = useRef(new Set<string>());
   const [muted, setMuted] = useState(false);
 
   // Playback state
@@ -201,40 +202,30 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
       if (cancelled) return;
       imagesRef.current = imgMap;
 
-      const enriched = initialScenes.map((scene) => {
-        const cacheKey = `${voice}::${scene.text.trim()}`;
+      setScenes((latest) => latest.map((scene) => {
+        const cacheKey = `${voiceRef.current}::${scene.text.trim()}`;
         const cachedAudio = narrationAudioCache.get(cacheKey);
         return {
           ...scene,
           palette: palettes[scene.id] || scene.palette,
           audioBuffer: cachedAudio || scene.audioBuffer,
           audioVoiceKey: cachedAudio ? cacheKey : scene.audioVoiceKey,
-          durationSec: cachedAudio
+          durationSec: cachedAudio && !customDurationIds.current.has(scene.id)
             ? Number(Math.max(2.6, cachedAudio.duration + 0.85).toFixed(1))
             : scene.durationSec,
         };
-      });
+      }));
 
-      setScenes(enriched);
       setIsAssetsLoading(false);
     };
-    init();
+    void init().catch(() => {
+      if (!cancelled) setIsAssetsLoading(false);
+    });
 
     return () => {
       cancelled = true;
     };
   }, [initialScenes]);
-
-  // Escape key closes modal (when not actively recording)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isExporting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isExporting, onClose]);
 
   // Clean up audio, RAF, and exported blob URLs on unmount
   useEffect(() => {
@@ -479,14 +470,25 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
 
     const cacheKey = `${selectedVoice}::${trimmed}`;
     const audioCtx = await getAudioContext();
+    const attachNarration = (buffer: AudioBuffer) => {
+      setScenes((latest) => latest.map((current) => {
+        if (current.id !== scene.id || current.text.trim() !== trimmed || voiceRef.current !== selectedVoice) {
+          return current;
+        }
+        return {
+          ...current,
+          audioBuffer: buffer,
+          audioVoiceKey: cacheKey,
+          durationSec: customDurationIds.current.has(current.id)
+            ? current.durationSec
+            : Number(Math.max(2.6, buffer.duration + 0.85).toFixed(1)),
+        };
+      }));
+    };
 
-    if (narrationAudioCache.has(cacheKey)) {
-      const buf = narrationAudioCache.get(cacheKey)!;
-      updateScene(scene.id, {
-        audioBuffer: buf,
-        audioVoiceKey: cacheKey,
-        durationSec: Number(Math.max(2.6, buf.duration + 0.85).toFixed(1)),
-      });
+    const cached = narrationAudioCache.get(cacheKey);
+    if (cached) {
+      attachNarration(cached);
       return true;
     }
 
@@ -496,11 +498,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
       if (!base64) throw new Error('Voice synthesis returned empty audio.');
       const buffer = await decodeSpeechBase64ToAudioBuffer(base64, audioCtx, 24000);
       narrationAudioCache.set(cacheKey, buffer);
-      updateScene(scene.id, {
-        audioBuffer: buffer,
-        audioVoiceKey: cacheKey,
-        durationSec: Number(Math.max(2.6, buffer.duration + 0.85).toFixed(1)),
-      });
+      attachNarration(buffer);
       return true;
     } finally {
       setVoicingSceneId(null);
@@ -533,10 +531,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
         setVoiceProgress({ done: completed, total: targets.length });
       }
       if (!cancelVoiceRef.current) {
-        notify(
-          `Narrated all ${completed} scenes with ${voice} and synced scene timing!`,
-          'success'
-        );
+        notify(`Narrated ${completed} scenes with ${voice}.`, 'success');
       } else {
         notify(`Paused narration after ${completed} scene(s).`, 'info');
       }
@@ -679,6 +674,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
   };
 
   const handleVoiceSelect = (nextVoice: string) => {
+    voiceRef.current = nextVoice;
     setVoice(nextVoice);
     if (onVoiceChange) onVoiceChange(nextVoice);
     // Re-attach any cached buffers for the newly selected voice
@@ -691,7 +687,9 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
             ...scene,
             audioBuffer: cached,
             audioVoiceKey: key,
-            durationSec: Number(Math.max(2.6, cached.duration + 0.85).toFixed(1)),
+            durationSec: customDurationIds.current.has(scene.id)
+              ? scene.durationSec
+              : Number(Math.max(2.6, cached.duration + 0.85).toFixed(1)),
           };
         }
         return {
@@ -711,11 +709,14 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
   const spec = VIDEO_ASPECT_SPECS[aspect];
 
   return (
-    <div
-      className="fixed inset-0 z-[100] bg-slate-950/80 sm:backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 animate-in fade-in"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      className="fixed inset-0 m-auto h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-slate-950/80 sm:h-[92dvh] sm:w-[calc(100%_-_2rem)] sm:max-w-[1380px]"
       aria-label="Animated Cartoon Movie Studio"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!isExporting) onClose();
+      }}
     >
       <div className="bg-white w-full h-full sm:h-[92dvh] sm:max-w-[1380px] sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Top Studio Bar */}
@@ -766,8 +767,9 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                   onClose();
                 }
               }}
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-              aria-label="Close Cartoon Movie Studio"
+              className="inline-grid size-11 place-items-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              aria-label={isExporting ? 'Cancel video export' : 'Close Cartoon Movie Studio'}
+              autoFocus
             >
               <X size={20} />
             </button>
@@ -777,6 +779,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
         {/* Status Feedback Banner */}
         {statusMessage && (
           <div
+            role={statusMessage.tone === 'error' ? 'alert' : 'status'}
             className={`px-6 py-2.5 text-xs font-medium flex items-center justify-between gap-3 border-b shrink-0 ${
               statusMessage.tone === 'error'
                 ? 'bg-red-50 text-red-800 border-red-200'
@@ -803,7 +806,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
         )}
 
         {/* Main 2-Column Workspace: Cinema Preview Stage (Left) + Director Controls (Right) */}
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
           {/* Left Cinema Viewport & Transport */}
           <div className="flex-1 flex flex-col min-w-0 bg-slate-950 text-white min-h-[300px]">
             {/* Canvas / Rendered Video Stage */}
@@ -1014,8 +1017,8 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
           </div>
 
           {/* Right Director Controls Panel */}
-          <aside className="w-full lg:w-[360px] xl:w-[390px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 max-h-[42dvh] lg:max-h-none">
-            <div className="flex-1 min-h-0 overflow-y-auto scroll-touch p-5 space-y-6 pb-safe">
+          <aside className="w-full lg:w-[360px] xl:w-[390px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0">
+            <div className="flex-1 min-h-0 lg:overflow-y-auto scroll-touch p-5 space-y-6 pb-safe">
               {/* 1. Video Format */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1239,6 +1242,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                         Camera Motion
                       </label>
                       <select
+                        aria-label="Camera motion"
                         value={activeScene.motion}
                         disabled={isExporting}
                         onChange={(e) =>
@@ -1262,16 +1266,18 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                       </label>
                       <input
                         type="range"
+                        aria-label="Scene duration"
                         min={2}
                         max={16}
                         step={0.5}
                         value={activeScene.durationSec}
                         disabled={isExporting}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          customDurationIds.current.add(activeScene.id);
                           updateScene(activeScene.id, {
                             durationSec: Number(e.target.value),
-                          })
-                        }
+                          });
+                        }}
                         className="w-full accent-blue-600 mt-1.5"
                       />
                     </div>
@@ -1283,6 +1289,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                         Narration &amp; Read-Along Caption
                       </label>
                       <textarea
+                        aria-label="Scene narration and caption"
                         rows={3}
                         value={activeScene.text}
                         disabled={isExporting}
@@ -1301,35 +1308,32 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
               )}
             </div>
 
-            {/* Pinned Primary Export Action */}
-            <div className="p-4 border-t border-slate-200 bg-slate-50/80 shrink-0 space-y-2">
-              <button
-                type="button"
-                onClick={handleExportMovie}
-                disabled={isExporting || isVoicingAll || isAssetsLoading || scenes.length === 0}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 whitespace-nowrap"
-              >
-                {isExporting ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    Rendering Movie ({exportProgress?.percent ?? 0}%)...
-                  </>
-                ) : (
-                  <>
-                    <Download size={16} />
-                    Export Cartoon Video ({formatTimeClock(totalDurationSec)})
-                  </>
-                )}
-              </button>
-              <p className="text-[11px] text-center text-slate-500">
-                Renders locally in your browser with animation, subtitles &amp; audio.
-              </p>
-            </div>
           </aside>
         </div>
 
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-2 sm:flex sm:justify-end">
+          <button
+            type="button"
+            onClick={handleExportMovie}
+            disabled={isExporting || isVoicingAll || isAssetsLoading || scenes.length === 0}
+            className="min-h-11 w-full px-4 py-2.5 sm:w-auto rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 whitespace-nowrap"
+          >
+            {isExporting ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                Rendering Movie ({exportProgress?.percent ?? 0}%)...
+              </>
+            ) : (
+              <>
+                <Download size={16} />
+                Export Cartoon Video ({formatTimeClock(totalDurationSec)})
+              </>
+            )}
+          </button>
+        </div>
+
         {/* Bottom Scene Storyboard Strip */}
-        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 shrink-0">
+        <div className="px-4 pt-2 pb-safe border-t border-slate-200 bg-slate-50 shrink-0">
           <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
             {scenes.map((scene, idx) => {
               const isSelected = idx === safeSceneIdx;
@@ -1339,6 +1343,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                   type="button"
                   disabled={isExporting}
                   onClick={() => jumpToScene(idx)}
+                  aria-current={isSelected ? 'true' : undefined}
                   className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-left transition-all shrink-0 w-44 ${
                     isSelected
                       ? 'bg-white border-blue-500 ring-1 ring-blue-500/20 shadow-xs'
@@ -1382,6 +1387,6 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

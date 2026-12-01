@@ -162,7 +162,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
       <div className="editor-heading">
         <span className="editor-step-eyebrow">Step 2 of 3</span>
         <h1>Review your story</h1>
-        <p>Polish the read-aloud text first. Art direction and character controls are available on each page when you need them.</p>
+        <p>Review each page’s text and illustration prompt before generating artwork.</p>
       </div>
 
       <div className="editor-outline-cover">
@@ -180,17 +180,17 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="text-center p-4 text-slate-400">
-                  <ImageIcon size={32} className="mx-auto mb-2 opacity-60" />
+                <div className="text-center p-4 text-slate-500">
+                  <ImageIcon size={32} className="mx-auto mb-2" aria-hidden="true" />
                   <p className="text-xs font-semibold">
-                    {trim.shortLabel} Front Cover
+                    No front cover
                   </p>
                 </div>
               )}
               {isGeneratingCover && (
                 <div className="absolute inset-0 bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center text-blue-600">
                   <Loader2 size={28} className="animate-spin mb-2" />
-                  <span className="text-xs font-bold">Painting Cover...</span>
+                  <span className="text-xs font-bold">Generating cover…</span>
                 </div>
               )}
             </div>
@@ -199,47 +199,42 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
               type="button"
               onClick={onGenerateCover}
               disabled={isGeneratingCover}
-              className="mt-3 w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
+              className="editor-tool-button mt-3 w-full"
             >
               {isGeneratingCover ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : (
                 <Wand2 size={14} />
               )}
-              {outline.coverImage ? 'Regenerate Cover Art' : 'Generate Cover Art'}
+              {outline.coverImage ? 'Regenerate cover' : 'Generate cover art'}
             </button>
-            <span className="text-[11px] text-slate-400 mt-1.5 text-center">
-              Flat 2D print cover ({trim.aspectRatio}) with character refs
-            </span>
           </div>
 
           {/* Book Metadata Fields */}
           <div className="flex-1 w-full space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
-                Storyboard Draft · Ages {config.ageGroup} · {trim.shortLabel}
-              </span>
+              <span className="text-sm text-slate-600">Ages {config.ageGroup}, {trim.shortLabel}</span>
               <button
                 type="button"
                 onClick={onRegenerateStoryboard}
                 disabled={isRegenerating}
-                className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="editor-tool-button"
               >
                 <RefreshCw
                   size={13}
                   className={isRegenerating ? 'animate-spin' : ''}
                 />
-                {isRegenerating ? 'Regenerating...' : 'Regenerate Storyboard'}
+                {isRegenerating ? 'Regenerating…' : 'Regenerate storyboard'}
               </button>
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                Book Title
+              <label htmlFor="storyboard-title" className="mb-1 block text-sm font-semibold text-slate-700">
+                Book title
               </label>
               <input
                 type="text"
-                aria-label="Storyboard book title"
+                id="storyboard-title"
                 value={outline.title}
                 onChange={(e) =>
                   onUpdateOutline({ ...outline, title: e.target.value })
@@ -250,12 +245,12 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                  Author Credit (Cover &amp; Title Page)
+                <label htmlFor="storyboard-byline" className="mb-1 block text-sm font-semibold text-slate-700">
+                  Author credit
                 </label>
                 <input
                   type="text"
-                  aria-label="Author credit"
+                  id="storyboard-byline"
                   value={authorName}
                   onChange={(e) => onAuthorNameChange(e.target.value)}
                   placeholder="Author / Creator name"
@@ -263,12 +258,12 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                  Dedication Line
+                <label htmlFor="storyboard-dedication" className="mb-1 block text-sm font-semibold text-slate-700">
+                  Dedication
                 </label>
                 <input
                   type="text"
-                  aria-label="Dedication line"
+                  id="storyboard-dedication"
                   value={config.dedication || ''}
                   onChange={(e) => onUpdateConfig({ dedication: e.target.value })}
                   placeholder="For every curious little explorer..."
@@ -278,11 +273,11 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                Back-Cover Synopsis
+              <label htmlFor="storyboard-synopsis" className="mb-1 block text-sm font-semibold text-slate-700">
+                Back-cover synopsis
               </label>
               <textarea
-                aria-label="Back-cover synopsis"
+                id="storyboard-synopsis"
                 value={outline.description}
                 onChange={(e) =>
                   onUpdateOutline({ ...outline, description: e.target.value })
@@ -327,9 +322,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
       {/* Page-by-Page Storyboard List */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">
-            Page-by-Page Storyboard ({pages.length})
-          </h3>
+          <h2 className="text-base font-semibold text-slate-800">Story pages ({pages.length})</h2>
           <div className="flex flex-wrap items-center gap-2">
             {hasFacingPages && (
               <button
@@ -408,11 +401,11 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                <label htmlFor={`story-text-${page.id}`} className="mb-1.5 block text-sm font-semibold text-slate-700">
                   Read-aloud text
                 </label>
                 <textarea
-                  aria-label={`Story text for page ${page.pageNumber}`}
+                  id={`story-text-${page.id}`}
                   value={page.storyText}
                   onChange={(e) =>
                     updatePage(page.id, { storyText: e.target.value })
@@ -450,11 +443,11 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    <label htmlFor={`illustration-prompt-${page.id}`} className="mb-1.5 block text-sm font-semibold text-slate-700">
                       Illustration prompt
                     </label>
                     <textarea
-                      aria-label={`Illustration prompt for page ${page.pageNumber}`}
+                      id={`illustration-prompt-${page.id}`}
                       value={page.illustrationPrompt}
                       onChange={(e) =>
                         updatePage(page.id, {

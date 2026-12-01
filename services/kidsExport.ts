@@ -758,7 +758,8 @@ export async function exportKidsBookToKdpPdf(
   const totalPages = doc.getNumberOfPages();
   const config = createDefaultChildrensConfig(project.childrensConfig);
   const bleedTag = config.includeBleed ? 'kdp_bleed' : 'kdp_nobleed';
-  const fileName = `${sanitizeFileName(project.outline?.title || project.title, bleedTag)}.pdf`;
+  const tag = getKidsExportReadiness(project).isInteriorComplete ? bleedTag : `draft_${bleedTag}`;
+  const fileName = `${sanitizeFileName(project.outline?.title || project.title, tag)}.pdf`;
   doc.save(fileName);
 
   let driveExport: CloudExportRecord | null = null;
@@ -1069,7 +1070,8 @@ export async function exportKidsBookToDocx(
 ): Promise<{ fileName: string; driveExport: CloudExportRecord | null }> {
   const doc = await buildKidsDocxDocument(project);
   const blob = await Packer.toBlob(doc);
-  const fileName = `${sanitizeFileName(project.outline?.title || project.title, 'illustrated')}.docx`;
+  const tag = getKidsExportReadiness(project).isInteriorComplete ? 'illustrated' : 'draft_illustrated';
+  const fileName = `${sanitizeFileName(project.outline?.title || project.title, tag)}.docx`;
   triggerBlobDownload(blob, fileName);
 
   let driveExport: CloudExportRecord | null = null;
@@ -1097,7 +1099,10 @@ export async function exportKidsBookToGoogleDocs(
   user: User,
   project: BookProject
 ): Promise<{ url: string; exportRecord: CloudExportRecord | null }> {
-  const title = project.outline?.title || project.title || 'Untitled Storybook';
+  const bookTitle = project.outline?.title || project.title || 'Untitled Storybook';
+  const title = getKidsExportReadiness(project).missingStoryText > 0
+    ? `${bookTitle} (Draft)`
+    : bookTitle;
   const description = project.outline?.description || '';
   const pages = project.picturePages || [];
 
@@ -1119,4 +1124,17 @@ export async function exportKidsBookToGoogleDocs(
 
 export function getKdpReadinessSummary(project: BookProject) {
   return calculateKdpInteriorPages(project.picturePages || []);
+}
+
+export function getKidsExportReadiness(project: BookProject) {
+  const pages = project.picturePages ?? [];
+  const missingArtwork = pages.filter((page) => !page.imageBase64).length;
+  const missingStoryText = pages.filter((page) => !page.storyText?.trim()).length;
+
+  return {
+    missingArtwork,
+    missingStoryText,
+    hasCover: Boolean(project.outline?.coverImage),
+    isInteriorComplete: pages.length > 0 && missingArtwork === 0 && missingStoryText === 0,
+  };
 }

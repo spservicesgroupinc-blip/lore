@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   BookProject,
   CharacterBibleEntry,
@@ -38,13 +38,13 @@ import {
   exportKidsCoverPdf,
   exportKidsCoverPng,
   getKdpReadinessSummary,
+  getKidsExportReadiness,
 } from '../services/kidsExport';
 import { Notification } from './Notification';
 import { CartoonMovieStudio } from './CartoonMovieStudio';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import {
   BookOpen,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Columns2,
@@ -78,7 +78,7 @@ interface KidsBookStudioProps {
   user?: User;
   onUpdateProject: (updates: Partial<BookProject>) => void;
   onUpdateConfig: (updates: Partial<ChildrensConfig>) => void;
-  onUpdatePages: (pages: PicturePage[]) => void;
+  onPatchPage: (pageId: string, getUpdates: (page: PicturePage) => Partial<PicturePage>) => void;
   onGenerateCover: () => void;
   isGeneratingCover: boolean;
   onExportSaved?: (record: CloudExportRecord) => void;
@@ -146,12 +146,13 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   user,
   onUpdateProject,
   onUpdateConfig,
-  onUpdatePages,
+  onPatchPage,
   onGenerateCover,
   isGeneratingCover,
   onExportSaved,
 }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const fieldId = useId();
   const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
@@ -175,7 +176,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  useBodyScrollLock(showExportModal || (isSidebarOpen && isMobileViewport));
   const [bandPalettes, setBandPalettes] = useState<Record<string, ImageBandPalette>>({});
 
   // Batch & single art generation state
@@ -212,11 +212,17 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playbackRequestId = useRef(0);
 
   const safeIndex = Math.min(selectedIndex, Math.max(0, pages.length - 1));
   const activePage = pages[safeIndex];
   const trim = getTrimSpec(config.trimSize);
   const kdpSummary = getKdpReadinessSummary(project);
+  const readiness = getKidsExportReadiness(project);
+  const interiorLabel = !readiness.isInteriorComplete
+    ? 'Draft interior PDF'
+    : kdpSummary.needsPadding ? 'Short-edition interior PDF' : 'Print-ready interior PDF';
+  const hasNoPages = pages.length === 0;
   const illustratedCount = pages.filter((p) => Boolean(p.imageBase64)).length;
   const missingCount = pages.length - illustratedCount;
 
@@ -285,6 +291,8 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   };
 
   const stopAudio = () => {
+    playbackRequestId.current += 1;
+    setAudioLoading(false);
     if (audioSourceRef.current) {
       try {
         audioSourceRef.current.onended = null;
@@ -297,13 +305,13 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     setIsPlaying(false);
   };
 
-  const updatePageById = (pageId: string, updates: Partial<PicturePage>) => {
-    const next = pagesRef.current.map((p) =>
-      p.id === pageId ? { ...p, ...updates } : p
-    );
-    pagesRef.current = next;
-    onUpdatePages(next);
+  const selectPage = (index: number) => {
+    stopAudio();
+    setSelectedIndex(index);
   };
+
+  const updatePageById = (pageId: string, updates: Partial<PicturePage>) =>
+    onPatchPage(pageId, () => updates);
 
   const generateSingleIllustration = async (
     page: PicturePage,
@@ -334,12 +342,12 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
           referenceLabels,
         });
         const compressed = await compressImageBase64(res.image, 1800, 0.92);
-        updatePageById(page.id, {
-          previousImageBase64: page.imageBase64 || page.previousImageBase64,
+        onPatchPage(page.id, (latest) => ({
+          previousImageBase64: latest.imageBase64 || latest.previousImageBase64,
           imageBase64: compressed,
           imageStatus: 'done',
           errorMessage: undefined,
-        });
+        }));
         return { ok: true, warning: res.warning };
       } catch (err: any) {
         lastError = err;
@@ -495,12 +503,12 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       });
 
       const compressed = await compressImageBase64(res.image, 1800, 0.92);
-      updatePageById(activePage.id, {
-        previousImageBase64: activePage.imageBase64,
+      onPatchPage(activePage.id, (latest) => ({
+        previousImageBase64: latest.imageBase64,
         imageBase64: compressed,
         imageStatus: 'done',
         errorMessage: undefined,
-      });
+      }));
       setFixInstruction('');
       setShowFixCharacter(false);
       showNotice(
@@ -543,7 +551,13 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
           ageGroup: config.ageGroup,
         }
       );
-      updatePageById(activePage.id, { storyText: refined });
+      if (pagesRef.current.find((page) => page.id === activePage.id)?.storyText !== activePage.storyText) {
+        showNotice('This page changed during polishing. Your latest text was kept.', 'error');
+        return;
+      }
+      onPatchPage(activePage.id, (latest) =>
+        latest.storyText === activePage.storyText ? { storyText: refined } : {}
+      );
       setPolishInstruction('');
       showNotice('Story text polished!');
     } catch (e: any) {
@@ -560,6 +574,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       return;
     }
 
+    const requestId = ++playbackRequestId.current;
     let ctx = audioContextRef.current;
     if (!ctx) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -572,7 +587,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     const cacheKey = `${page.id}-${activeVoice}-${page.storyText.trim()}`;
 
     const startBuffer = (buffer: AudioBuffer) => {
-      if (!ctx) return;
+      if (!ctx || requestId !== playbackRequestId.current) return;
       if (audioSourceRef.current) {
         try {
           audioSourceRef.current.onended = null;
@@ -616,10 +631,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       kidsAudioCache.set(cacheKey, buffer);
       startBuffer(buffer);
     } catch (e: any) {
+      if (requestId !== playbackRequestId.current) return;
       setIsPlaying(false);
       showNotice(e?.message || 'Read-aloud playback failed.', 'error');
     } finally {
-      setAudioLoading(false);
+      if (requestId === playbackRequestId.current) setAudioLoading(false);
     }
   };
 
@@ -885,42 +901,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-6 text-center bg-gradient-to-br from-slate-50 to-blue-50/40">
                 <ImageIcon size={34} className="mb-2 opacity-40" />
-                <p className="text-xs font-bold text-slate-600">
-                  Page {page.pageNumber} Artwork
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1 max-w-xs line-clamp-2 mb-3">
-                  {page.illustrationPrompt}
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2 z-20">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isBatchGenerating && page.imageStatus !== 'generating') {
-                        generateSingleIllustration(page);
-                      }
-                    }}
-                    disabled={isBatchGenerating || page.imageStatus === 'generating'}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-50"
-                  >
-                    <Wand2 size={12} />
-                    Illustrate Page {page.pageNumber}
-                  </button>
-                  {missingCount > 1 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleGenerateAllMissing();
-                      }}
-                      disabled={isBatchGenerating}
-                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold flex items-center gap-1 shadow-xs transition-colors disabled:opacity-50"
-                    >
-                      <Sparkles size={12} />
-                      Illustrate All ({missingCount})
-                    </button>
-                  )}
-                </div>
+                <p className="text-sm text-slate-600">Artwork pending</p>
               </div>
             )}
 
@@ -1013,7 +994,16 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       return (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-w-4xl mx-auto bg-slate-200/70 p-2 rounded-2xl shadow-inner">
           <div
-            onClick={() => setSelectedIndex(pairStart)}
+            role="button"
+            tabIndex={0}
+            aria-label={`Select page ${leftPage.pageNumber}`}
+            aria-pressed={safeIndex === pairStart}
+            onClick={() => selectPage(pairStart)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              selectPage(pairStart);
+            }}
             className={`cursor-pointer rounded-lg transition-all ${
               safeIndex === pairStart ? 'ring-2 ring-blue-500 ring-offset-2' : 'opacity-90'
             }`}
@@ -1022,7 +1012,16 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
           </div>
           {rightPage ? (
             <div
-              onClick={() => setSelectedIndex(pairStart + 1)}
+              role="button"
+              tabIndex={0}
+              aria-label={`Select page ${rightPage.pageNumber}`}
+              aria-pressed={safeIndex === pairStart + 1}
+              onClick={() => selectPage(pairStart + 1)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                selectPage(pairStart + 1);
+              }}
               className={`cursor-pointer rounded-lg transition-all ${
                 safeIndex === pairStart + 1
                   ? 'ring-2 ring-blue-500 ring-offset-2'
@@ -1078,9 +1077,107 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     );
   };
 
+  const renderPageRail = () => (
+    <>
+      {/* Mini Cover Card in Sidebar */}
+      <div className="p-3 border-b border-slate-100 flex items-center gap-3 bg-white shrink-0">
+        <div className="w-12 h-14 rounded-md overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+          {project.outline?.coverImage ? (
+            <img
+              src={toDataUri(project.outline.coverImage)}
+              alt="Cover"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <ImageIcon size={16} className="text-slate-300" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-semibold text-slate-700">Front cover</div>
+          <button
+            type="button"
+            onClick={onGenerateCover}
+            disabled={isGeneratingCover}
+            className="min-h-11 text-sm font-semibold text-blue-800 hover:text-blue-900 flex items-center gap-1.5 disabled:opacity-50"
+          >
+            {isGeneratingCover ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : (
+              <RefreshCw size={11} />
+            )}
+            {isGeneratingCover ? 'Generating cover…' : project.outline?.coverImage ? 'Regenerate cover' : 'Generate cover'}
+          </button>
+        </div>
+      </div>
+
+      {/* Page Thumbnails */}
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-touch p-3 space-y-2">
+        {pages.map((p, idx) => {
+          const isSelected = idx === safeIndex;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => {
+                selectPage(idx);
+                if (isMobileViewport) setIsSidebarOpen(false);
+              }}
+              aria-current={isSelected ? 'true' : undefined}
+              className={`w-full text-left p-2 rounded-xl border transition-all flex items-center gap-2.5 ${
+                isSelected
+                  ? 'bg-blue-50 border-blue-300 shadow-xs'
+                  : 'bg-white border-slate-100 hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <div className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center relative">
+                {p.imageBase64 ? (
+                  <img
+                    src={toDataUri(p.imageBase64)}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[11px] font-bold text-slate-400">
+                    {p.pageNumber}
+                  </span>
+                )}
+                {p.imageStatus === 'generating' && (
+                  <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
+                    <Loader2 size={14} className="animate-spin text-blue-600" />
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`text-xs font-bold ${
+                      isSelected ? 'text-blue-900' : 'text-slate-700'
+                    }`}
+                  >
+                    {p.layout === 'facing-text-left-art-right'
+                      ? `Spread ${p.pageNumber}`
+                      : `Page ${p.pageNumber}`}
+                  </span>
+                  {p.imageStatus === 'error' && (
+                    <span className="text-[10px] font-bold text-red-600">
+                      Error
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug mt-0.5">
+                  {p.storyText || 'Empty text'}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+
   return (
     <>
-      {notification && (
+      {notification && !showExportModal && (
         <Notification
           message={notification.message}
           type={notification.type}
@@ -1102,7 +1199,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         />
       )}
 
-      {exportingKind && (
+      {exportingKind && !showExportModal && (
         <div className="fixed inset-0 z-[9999] bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center px-6 text-center">
           <Loader2 size={44} className="animate-spin text-blue-600 mb-4" />
           <h2 className="text-2xl font-serif font-bold text-slate-800 mb-1">
@@ -1114,358 +1211,92 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         </div>
       )}
 
-      {/* Export Suite Modal (with KDP Readiness Banner & 1-Click Auto-Pad to 24 Pages) */}
       {showExportModal && (
-        <div className="fixed inset-0 z-[90] bg-slate-900/60 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="bg-white w-full max-w-xl rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-blue-950 text-white px-6 py-4 flex items-center justify-between">
-              <div>
-                <h3 className="font-serif font-bold text-lg">
-                  Publish &amp; Export Children&apos;s Book
-                </h3>
-                <p className="text-xs text-blue-200 mt-0.5">
-                  {trim.label} · {config.includeBleed ? 'Full Bleed Enabled' : 'No Bleed'} · Ages {config.ageGroup}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowExportModal(false)}
-                className="p-2 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg min-w-[40px] min-h-[40px] flex items-center justify-center"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5 max-h-[80dvh] overflow-y-auto scroll-touch pb-safe">
-              {/* Pre-Export Page Readiness Banner */}
-              <div
-                className={`rounded-xl border p-4 space-y-2 ${
-                  kdpSummary.needsPadding
-                    ? 'bg-blue-50 border-blue-200 text-blue-950'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                }`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle2
-                    size={18}
-                    className={
-                      kdpSummary.needsPadding
-                        ? 'text-blue-600 shrink-0 mt-0.5'
-                        : 'text-emerald-600 shrink-0 mt-0.5'
-                    }
-                  />
-                  <div className="text-xs leading-relaxed">
-                    <div className="font-bold text-sm mb-0.5">
-                      {kdpSummary.needsPadding
-                        ? `Ready to Export: ${kdpSummary.rawTotalPages} Interior Pages (Short Edition)`
-                        : `KDP Print Ready: ${kdpSummary.rawTotalPages} Interior Pages`}
-                    </div>
-                    <p className="opacity-90">
-                      Title Page + Copyright/Dedication ({kdpSummary.frontMatterPages}p) + Story ({kdpSummary.storyInteriorPages}p) + End Matter ({kdpSummary.closingEndPages}p).
-                      {kdpSummary.needsPadding
-                        ? ' Download as-is at its exact length, or optionally pad to 24 pages if uploading an Amazon KDP paperback.'
-                        : ' Single-page sequential PDF with mirrored gutter & 0.5" safe box.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Export Options Grid */}
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopAudio();
-                    setShowExportModal(false);
-                    setShowMovieStudio(true);
-                  }}
-                  className="w-full text-left p-3.5 rounded-xl border border-slate-900/15 bg-slate-900 hover:bg-slate-800 text-white transition-all flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-lg bg-white/15 text-white">
-                      <Film size={18} />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-white">
-                        Animated Cartoon Movie
-                      </div>
-                      <div className="text-xs text-slate-300">
-                        Turn pages into a voiced, animated cartoon video with music &amp; read-along captions
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-blue-300 whitespace-nowrap">Video</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleExportKdpPdf(false)}
-                  className="w-full text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-all flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-lg bg-blue-50 text-blue-600">
-                      <Download size={18} />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-slate-900">
-                        Print-Ready Interior PDF ({kdpSummary.rawTotalPages} Pages)
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        Exact book length ·{' '}
-                        {config.includeBleed
-                          ? `${trim.bleedWidthIn}" × ${trim.bleedHeightIn}" with bleed`
-                          : `${trim.widthIn}" × ${trim.heightIn}" no bleed`}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-blue-600">PDF</span>
-                </button>
-
-                {kdpSummary.needsPadding && (
-                  <button
-                    type="button"
-                    onClick={() => handleExportKdpPdf(true)}
-                    className="w-full text-left p-3 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-50 transition-all flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-lg bg-amber-100 text-amber-700">
-                        <Download size={16} />
-                      </div>
-                      <div>
-                        <div className="font-bold text-xs text-amber-950">
-                          Optional: Auto-Pad to 24 Pages for KDP Paperback
-                        </div>
-                        <div className="text-[11px] text-amber-800/80">
-                          Adds +{kdpSummary.padPagesNeeded} activity &amp; doodle endpapers to meet Amazon KDP&apos;s 24-page paperback minimum
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-amber-700">24p PDF</span>
-                  </button>
+        <LibraryDialog title="Export picture book" onClose={() => setShowExportModal(false)}>
+          <div className="space-y-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+              <p className="font-semibold text-slate-900">
+                {readiness.isInteriorComplete ? 'Interior complete' : 'Draft interior'}
+              </p>
+              <ul className="mt-1 list-inside list-disc space-y-1">
+                {hasNoPages && <li>Add story pages before exporting.</li>}
+                {readiness.missingArtwork > 0 && (
+                  <li>Missing artwork on {readiness.missingArtwork} {readiness.missingArtwork === 1 ? 'page' : 'pages'}.</li>
                 )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleExportCoverPng}
-                    disabled={!project.outline?.coverImage}
-                    className="text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-all flex items-center gap-3 disabled:opacity-45"
-                  >
-                    <div className="p-2 rounded-lg bg-purple-50 text-purple-600">
-                      <ImageIcon size={17} />
-                    </div>
-                    <div>
-                      <div className="font-bold text-xs text-slate-900">
-                        Front Cover PNG
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        High-res trim + bleed
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportCoverPdf}
-                    disabled={!project.outline?.coverImage}
-                    className="text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-all flex items-center gap-3 disabled:opacity-45"
-                  >
-                    <div className="p-2 rounded-lg bg-purple-50 text-purple-600">
-                      <FileDown size={17} />
-                    </div>
-                    <div>
-                      <div className="font-bold text-xs text-slate-900">
-                        Front Cover PDF
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        Single-page print PDF
-                      </div>
-                    </div>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleExportDocx}
-                  className="w-full text-left p-3.5 rounded-xl border border-blue-200 bg-blue-50/50 hover:bg-blue-50 transition-all flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-lg bg-blue-600 text-white">
-                      <FileDown size={18} />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-slate-900">
-                        Illustrated DOCX (Word &amp; Reedsy)
-                      </div>
-                      <div className="text-xs text-slate-600">
-                        Title page, dedication, full-color art &amp; text per page
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-blue-700">DOCX</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleExportGoogleDocs}
-                  className="w-full text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-all flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-lg bg-slate-100 text-slate-600">
-                      <FileText size={18} />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-slate-900">
-                        Export Manuscript to Google Docs
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        Saves page text &amp; art briefs to your Drive folder
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-slate-500">Docs</span>
-                </button>
-              </div>
+                {readiness.missingStoryText > 0 && (
+                  <li>Missing story text on {readiness.missingStoryText} {readiness.missingStoryText === 1 ? 'page' : 'pages'}.</li>
+                )}
+                {!readiness.hasCover && <li>Front cover missing. Generate one to export a cover file.</li>}
+                {!hasNoPages && kdpSummary.needsPadding && (
+                  <li>The exact-length interior is under 24 pages. A padded PDF is available for KDP paperback.</li>
+                )}
+              </ul>
+            </div>
+            {exportingKind && <p role="status" className="text-sm text-slate-700">Exporting {exportingKind}…</p>}
+            {notification && (
+              <p role={notification.type === 'error' ? 'alert' : 'status'} className="text-sm text-slate-800">
+                {notification.message}
+              </p>
+            )}
+            <div className="library-action-list" aria-busy={Boolean(exportingKind)}>
+              <LibraryAction icon={<Download size={18} />} onClick={() => handleExportKdpPdf(false)}
+                disabled={hasNoPages || Boolean(exportingKind)}
+                description={kdpSummary.rawTotalPages + ' pages, ' + (config.includeBleed ? 'with bleed' : 'no bleed')}>
+                {interiorLabel}
+              </LibraryAction>
+              {!hasNoPages && kdpSummary.needsPadding && (
+                <LibraryAction icon={<Download size={18} />} onClick={() => handleExportKdpPdf(true)}
+                  disabled={Boolean(exportingKind)} description="Adds endpapers to meet the KDP paperback page minimum.">
+                  {readiness.isInteriorComplete ? 'Interior PDF with 24 pages' : 'Draft interior PDF with 24 pages'}
+                </LibraryAction>
+              )}
+              <LibraryAction icon={<FileDown size={18} />} onClick={handleExportDocx}
+                disabled={hasNoPages || Boolean(exportingKind)} description="Story text and available artwork in Word format.">
+                {readiness.isInteriorComplete ? 'Download DOCX' : 'Download draft DOCX'}
+              </LibraryAction>
+              <LibraryAction icon={<FileText size={18} />} onClick={handleExportGoogleDocs}
+                disabled={hasNoPages || !user || Boolean(exportingKind)} description="Story text and illustration briefs in Google Drive.">
+                {readiness.missingStoryText > 0 ? 'Export draft to Google Docs' : 'Export to Google Docs'}
+              </LibraryAction>
+              <LibraryAction icon={<ImageIcon size={18} />} onClick={handleExportCoverPng}
+                disabled={!readiness.hasCover || Boolean(exportingKind)}>Front cover PNG</LibraryAction>
+              <LibraryAction icon={<FileDown size={18} />} onClick={handleExportCoverPdf}
+                disabled={!readiness.hasCover || Boolean(exportingKind)}>Front cover PDF</LibraryAction>
             </div>
           </div>
-        </div>
+        </LibraryDialog>
       )}
 
       {/* Main Studio Shell */}
       <div className="editor-reader flex flex-col md:flex-row relative md:overflow-hidden md:rounded-xl md:border md:border-slate-200">
-        {/* Left Page Thumbnail Rail */}
-        <div
-          className={`flex-col bg-white border-r border-slate-200 flex-shrink-0 transition-all duration-300 z-[60] md:z-30 ${
-            isSidebarOpen
-              ? 'fixed inset-0 w-full flex pt-safe pb-safe md:p-0 md:static md:w-72'
-              : 'hidden'
-          }`}
-        >
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60 shrink-0">
-            <div className="min-w-0">
-              <h3 className="font-serif font-bold text-sm text-slate-900 truncate">
-                {project.outline?.title || project.title}
-              </h3>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {illustratedCount}/{pages.length} Illustrated · {trim.shortLabel}
-              </p>
+        {isSidebarOpen && isMobileViewport && (
+          <LibraryDialog title="Pages" onClose={() => setIsSidebarOpen(false)}>
+            {renderPageRail()}
+          </LibraryDialog>
+        )}
+        {isSidebarOpen && !isMobileViewport && (
+          <aside aria-label="Pages" className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white">
+            <div className="p-3 border-b border-slate-200">
+              <h2 className="text-sm font-semibold text-slate-900">Pages</h2>
+              <p className="text-sm text-slate-600">{illustratedCount} of {pages.length} illustrated</p>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(false)}
-              className="editor-tool-button md:hidden"
-              aria-label="Close page rail"
-            >
-              <X size={20} />
-            </button>
-          </div>
-
-          {/* Mini Cover Card in Sidebar */}
-          <div className="p-3 border-b border-slate-100 flex items-center gap-3 bg-white shrink-0">
-            <div className="w-12 h-14 rounded-md overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
-              {project.outline?.coverImage ? (
-                <img
-                  src={toDataUri(project.outline.coverImage)}
-                  alt="Cover"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <ImageIcon size={16} className="text-slate-300" />
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-bold text-slate-700">Front Cover</div>
-              <button
-                type="button"
-                onClick={onGenerateCover}
-                disabled={isGeneratingCover}
-                className="mt-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 disabled:opacity-50"
-              >
-                {isGeneratingCover ? (
-                  <Loader2 size={11} className="animate-spin" />
-                ) : (
-                  <RefreshCw size={11} />
-                )}
-                {project.outline?.coverImage ? 'Regenerate Cover' : 'Generate Cover'}
-              </button>
-            </div>
-          </div>
-
-          {/* Page Thumbnails */}
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-touch p-3 space-y-2">
-            {pages.map((p, idx) => {
-              const isSelected = idx === safeIndex;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedIndex(idx);
-                    if (window.innerWidth < 768) setIsSidebarOpen(false);
-                  }}
-                  aria-current={isSelected ? 'true' : undefined}
-                  className={`w-full text-left p-2 rounded-xl border transition-all flex items-center gap-2.5 ${
-                    isSelected
-                      ? 'bg-blue-50 border-blue-300 shadow-xs'
-                      : 'bg-white border-slate-100 hover:border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center relative">
-                    {p.imageBase64 ? (
-                      <img
-                        src={toDataUri(p.imageBase64)}
-                        alt=""
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[11px] font-bold text-slate-400">
-                        {p.pageNumber}
-                      </span>
-                    )}
-                    {p.imageStatus === 'generating' && (
-                      <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
-                        <Loader2 size={14} className="animate-spin text-blue-600" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span
-                        className={`text-xs font-bold ${
-                          isSelected ? 'text-blue-900' : 'text-slate-700'
-                        }`}
-                      >
-                        {p.layout === 'facing-text-left-art-right'
-                          ? `Spread ${p.pageNumber}`
-                          : `Page ${p.pageNumber}`}
-                      </span>
-                      {p.imageStatus === 'error' && (
-                        <span className="text-[10px] font-bold text-red-600">
-                          Error
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug mt-0.5">
-                      {p.storyText || 'Empty text'}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+            {renderPageRail()}
+          </aside>
+        )}
 
         {/* Main Studio Workspace */}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-50 md:h-full md:overflow-hidden">
           {/* Studio Top Toolbar */}
           <div className="editor-kids-tools shrink-0 z-20">
-            <div className="flex items-center gap-1.5">
-              {!isSidebarOpen && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(!isSidebarOpen || isMobileViewport) && (
                 <button
                   type="button"
                   onClick={() => setIsSidebarOpen(true)}
                   className="editor-tool-button"
                   aria-label="Open page rail"
+                  aria-haspopup={isMobileViewport ? 'dialog' : undefined}
+                  aria-expanded={isSidebarOpen}
                 >
                   <Menu size={18} aria-hidden="true" /> <span>Pages</span>
                 </button>
@@ -1541,7 +1372,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
             </div>
 
             {/* Right Toolbar Actions: Batch Generate + Export */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {isBatchGenerating ? (
                 <button
                   type="button"
@@ -1601,8 +1432,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
           {showTypographyPanel && (
             <div className="bg-blue-50/60 border-b border-blue-100 px-4 py-3 flex flex-wrap items-center gap-4 text-xs shrink-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-600">Font:</span>
+                <label htmlFor={`${fieldId}-font`} className="font-semibold text-slate-700">Font</label>
                 <select
+                  id={`${fieldId}-font`}
                   value={config.typography.fontFamily}
                   onChange={(e) =>
                     onUpdateConfig({
@@ -1623,10 +1455,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-600">
-                  Size ({config.typography.fontSize}px):
-                </span>
+                <label htmlFor={`${fieldId}-font-size`} className="font-semibold text-slate-700">
+                  Size ({config.typography.fontSize}px)
+                </label>
                 <input
+                  id={`${fieldId}-font-size`}
                   type="range"
                   min={12}
                   max={24}
@@ -1661,8 +1494,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-600">Text Blend:</span>
+                <label htmlFor={`${fieldId}-blend`} className="font-semibold text-slate-700">Text backdrop</label>
                 <select
+                  id={`${fieldId}-blend`}
                   value={
                     config.typography.backdropStyle === 'frosted-light'
                       ? 'blended'
@@ -1690,6 +1524,16 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
           {/* Scrollable Preview & Inspector Canvas */}
           <div className="flex-1 min-h-0 md:overflow-y-auto scroll-touch px-4 py-5 sm:px-6 space-y-6 pb-24 pb-safe">
             {/* Book Spread / Single Preview */}
+            {activePage && !activePage.imageBase64 && (
+              <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+                <span className="text-sm text-slate-700">Page {activePage.pageNumber} illustration</span>
+                <button type="button" className="editor-tool-button"
+                  onClick={() => generateSingleIllustration(activePage)}
+                  disabled={isBatchGenerating || activePage.imageStatus === 'generating'}>
+                  <Wand2 size={16} aria-hidden="true" /> Illustrate page
+                </button>
+              </div>
+            )}
             {renderPreviewStage()}
 
             {/* Navigation & Read-Aloud Audio Controls */}
@@ -1713,9 +1557,10 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                   <select
                     aria-label="Narration voice"
                     value={resolveVoice(project.audioVoice)}
-                    onChange={(e) =>
-                      onUpdateProject({ audioVoice: e.target.value })
-                    }
+                    onChange={(e) => {
+                      stopAudio();
+                      onUpdateProject({ audioVoice: e.target.value });
+                    }}
                     className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none text-slate-700 font-medium"
                   >
                     <option value="Kore">Kore (Clear)</option>
@@ -1782,7 +1627,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                   <div className="flex items-center gap-2">
                     <Sliders size={15} className="text-blue-600" />
                     <h4 className="font-bold text-sm text-slate-900">
-                      Edit Page {activePage.pageNumber} Text &amp; Artwork
+                      Edit page {activePage.pageNumber}
                     </h4>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1825,13 +1670,14 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                     )}
 
                     <select
+                      aria-label="Page layout"
                       value={activePage.layout}
                       onChange={(e) =>
                         updatePageById(activePage.id, {
                           layout: e.target.value as PicturePageLayout,
                         })
                       }
-                      className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none"
+                      className="max-w-full min-h-11 text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700"
                     >
                       {PICTURE_PAGE_LAYOUTS.map((l) => (
                         <option key={l.id} value={l.id}>
@@ -1899,6 +1745,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
+                        aria-label="Character fix instructions"
                         value={fixInstruction}
                         disabled={isFixingCharacter}
                         onChange={(e) => setFixInstruction(e.target.value)}
@@ -1945,10 +1792,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   {/* Story Text + Inline AI Polish */}
                   <div className="space-y-2.5">
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Story Text (Live Preview)
+                    <label htmlFor={`${fieldId}-story`} className="block text-sm font-semibold text-slate-800">
+                      Story text
                     </label>
                     <textarea
+                      id={`${fieldId}-story`}
                       value={activePage.storyText}
                       onChange={(e) =>
                         updatePageById(activePage.id, {
@@ -1958,19 +1806,20 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       rows={4}
                       className="w-full p-3 bg-amber-50/40 border border-slate-200 rounded-xl font-serif text-sm text-slate-800 leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
                     />
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         type="text"
+                        aria-label="Story polish instructions"
                         value={polishInstruction}
                         onChange={(e) => setPolishInstruction(e.target.value)}
                         placeholder="Polish note: e.g. 'Fix rhyme meter' or 'Make funnier'"
-                        className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-1 focus:ring-purple-500 outline-none"
+                        className="min-h-11 min-w-0 flex-1 px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
                       />
                       <button
                         type="button"
                         onClick={handlePolishStoryText}
                         disabled={isPolishing || !polishInstruction.trim()}
-                        className="px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
+                        className="min-h-11 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
                       >
                         {isPolishing ? (
                           <Loader2 size={13} className="animate-spin" />
@@ -1984,10 +1833,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
                   {/* Illustration Prompt + Tweak & Regenerate */}
                   <div className="space-y-2.5">
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Illustration Prompt (Turnaround sheets &amp; Visual DNA auto-attached)
+                    <label htmlFor={`${fieldId}-prompt`} className="block text-sm font-semibold text-slate-800">
+                      Illustration prompt
                     </label>
                     <textarea
+                      id={`${fieldId}-prompt`}
                       value={activePage.illustrationPrompt}
                       onChange={(e) =>
                         updatePageById(activePage.id, {
@@ -1997,13 +1847,14 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       rows={4}
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
                     />
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         type="text"
+                        aria-label="Optional art changes"
                         value={tweakInstruction}
                         onChange={(e) => setTweakInstruction(e.target.value)}
                         placeholder="Optional art tweak: e.g. 'Add red scarf, warm sunset sky'"
-                        className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-1 focus:ring-blue-500 outline-none"
+                        className="min-h-11 min-w-0 flex-1 px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
                       />
                       <button
                         type="button"
@@ -2013,7 +1864,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                           isFixingCharacter ||
                           activePage.imageStatus === 'generating'
                         }
-                        className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
+                        className="min-h-11 px-3 py-2 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
                       >
                         {activePage.imageStatus === 'generating' ? (
                           <Loader2 size={13} className="animate-spin" />

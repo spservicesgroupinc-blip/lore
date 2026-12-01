@@ -28,7 +28,7 @@ import {
   prepareAudioForTranscription,
   formatAudioDuration,
 } from '../services/audioRecorder';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 interface SourceInputProps {
   sources: Source[];
@@ -125,7 +125,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
 
   // Recording Studio State
   const [isRecording, setIsRecording] = useState(false);
-  useBodyScrollLock(isRecording);
+  const recordingDialogRef = useModalDialog(isRecording);
   const [isPaused, setIsPaused] = useState(false);
   const [canPause, setCanPause] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -768,6 +768,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
   };
 
   const cancelRecording = () => {
+    if (recordingDuration > 0 && !window.confirm('Discard this recording?')) return;
     const recorder = mediaRecorderRef.current;
     if (recorder) {
       recorder.onstop = null;
@@ -1089,21 +1090,26 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
 
       {/* Voice Recording Studio Modal */}
       {isRecording && (
-        <div className="fixed inset-0 bg-slate-900/65 sm:backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
+        <dialog
+          ref={recordingDialogRef}
+          aria-labelledby="voice-note-dialog-title"
+          onCancel={(event) => { event.preventDefault(); cancelRecording(); }}
+          className="fixed inset-0 m-auto w-[calc(100%-1.5rem)] max-w-md max-h-[92dvh] bg-transparent p-0 backdrop:bg-slate-900/65"
+        >
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto scroll-touch border border-slate-200">
             {/* Header */}
             <div className="px-6 pt-6 pb-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-xl font-serif font-bold text-slate-900">
-                  {isPaused ? 'Recording Paused' : 'Voice Note Studio'}
+                <h3 id="voice-note-dialog-title" className="text-xl font-serif font-bold text-slate-900">
+                  {isPaused ? 'Recording paused' : 'Record a voice note'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Speak naturally — we clean up filler words and preserve every story detail.
+                  Save the recording as a source for your book.
                 </p>
               </div>
               <button
                 onClick={cancelRecording}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+                className="grid min-h-11 min-w-11 place-items-center text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
                 aria-label="Cancel recording"
               >
                 <X size={18} />
@@ -1214,7 +1220,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
               )}
 
               {/* Controls */}
-              <div className="flex items-center gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={cancelRecording}
@@ -1249,12 +1255,12 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
                   className="flex-1 py-3 px-4 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm"
                 >
                   <Square size={13} fill="currentColor" />
-                  Save Note
+                   Save note
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Note Input / Edit Area */}

@@ -8,7 +8,7 @@ import {
 } from '../types';
 import { EditorOptions } from './EditorChrome';
 import { SourceInput } from './SourceInput';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { LibraryDialog } from './LibraryChrome';
 import {
   CHILDRENS_AGE_GROUPS,
   CHILDRENS_ART_STYLE_PRESETS,
@@ -104,7 +104,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   const [generatingSheetId, setGeneratingSheetId] = useState<string | null>(null);
   const [sheetStatusLabel, setSheetStatusLabel] = useState<string>('Drawing...');
   const [showVaultPicker, setShowVaultPicker] = useState(false);
-  useBodyScrollLock(showVaultPicker);
+  const [pageCountDraft, setPageCountDraft] = useState<string | null>(null);
   const [pickerOutfitMap, setPickerOutfitMap] = useState<Record<string, string>>({});
   const [savedToVaultNoticeId, setSavedToVaultNoticeId] = useState<string | null>(null);
   const uploadInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -129,6 +129,14 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   const ageGroup = CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup);
   const storyStyle = CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle);
   const artStyle = CHILDRENS_ART_STYLE_PRESETS.find(({ id }) => id === config.artStylePreset);
+  const pageCount = Number(pageCountDraft);
+  const pageCountInvalid = pageCountDraft !== null && (!Number.isInteger(pageCount) || pageCount < 6 || pageCount > 48);
+
+  const commitPageCount = () => {
+    if (pageCountDraft === null || pageCountInvalid) return;
+    onUpdateConfig({ targetPageCount: pageCount });
+    setPageCountDraft(null);
+  };
 
   const commitCharacterBible = (next: CharacterBibleEntry[]) => {
     characterBibleRef.current = next;
@@ -414,11 +422,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
 
       <section className="kids-story-plan" aria-labelledby="kids-story-plan-title">
         <div className="kids-story-plan-heading">
-          <div>
-            <span className="kids-story-plan-kicker">Your story plan</span>
-            <h2 id="kids-story-plan-title">Ready-to-use creative defaults</h2>
-          </div>
-          <span className="kids-story-plan-badge"><Check size={13} /> Recommended</span>
+          <h2 id="kids-story-plan-title">Book settings</h2>
         </div>
         <dl className="kids-story-plan-grid">
           <div><dt>Audience</dt><dd>{ageGroup?.label || `Ages ${config.ageGroup}`}</dd></div>
@@ -433,9 +437,12 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
             className="kids-customize-button"
             aria-expanded={showCustomization}
             aria-controls="kids-book-customization"
-            onClick={() => setShowCustomization((current) => !current)}
+            onClick={() => {
+              setPageCountDraft(null);
+              setShowCustomization(!showCustomization);
+            }}
           >
-            <Settings2 size={16} /> {showCustomization ? 'Hide customization' : 'Customize story & book settings'}
+            <Settings2 size={16} aria-hidden="true" /> {showCustomization ? 'Hide book settings' : 'Edit book settings'}
           </button>
         </div>
       </section>
@@ -479,7 +486,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         {/* Age Group */}
         <div>
           <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
-            Age Band
+            Reader age
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {CHILDRENS_AGE_GROUPS.map((age) => {
@@ -488,6 +495,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
                 <button
                   key={age.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onUpdateConfig({ ageGroup: age.id })}
                   className={`text-left p-3.5 rounded-xl border transition-all ${
                     active
@@ -518,7 +526,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         {/* Trim Size */}
         <div>
           <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
-            KDP Trim Size
+            Print trim size
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {Object.values(CHILDRENS_TRIM_SIZES).map((trim) => {
@@ -527,6 +535,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
                 <button
                   key={trim.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onUpdateConfig({ trimSize: trim.id })}
                   className={`text-left p-3 rounded-xl border transition-all ${
                     active
@@ -553,30 +562,27 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2 mb-2">
-              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Target Book Length (Pages)
+              <label htmlFor="kids-page-count" className="block text-sm font-semibold text-slate-700">
+                Book length
               </label>
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 font-medium">Custom:</span>
                 <input
+                  id="kids-page-count"
                   type="number"
                   min={6}
                   max={48}
-                  step={2}
-                  value={config.targetPageCount}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    if (Number.isFinite(val)) {
-                      onUpdateConfig({
-                        targetPageCount: Math.max(6, Math.min(48, val)),
-                      });
-                    }
-                  }}
-                  aria-label="Custom target page count"
-                  className="w-16 px-2 py-1 text-xs font-bold text-center bg-slate-50 border border-slate-200 rounded-md text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none"
+                  step={1}
+                  value={pageCountDraft ?? config.targetPageCount}
+                  onChange={(event) => setPageCountDraft(event.target.value)}
+                  onBlur={commitPageCount}
+                  onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                  aria-invalid={pageCountInvalid || undefined}
+                  aria-describedby={pageCountInvalid ? 'kids-page-count-error' : undefined}
+                  className="min-h-11 w-16 px-2 py-1 text-sm font-bold text-center bg-slate-50 border border-slate-300 rounded-md text-slate-800 focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
+            {pageCountInvalid && <p id="kids-page-count-error" className="mb-2 text-sm text-red-700">Enter a whole number from 6 to 48.</p>}
             <div className="grid grid-cols-4 gap-2">
               {CHILDRENS_PAGE_COUNTS.map((count) => {
                 const active = config.targetPageCount === count;
@@ -584,8 +590,12 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
                   <button
                     key={count}
                     type="button"
-                    onClick={() => onUpdateConfig({ targetPageCount: count })}
-                    className={`py-2 rounded-lg text-sm font-bold border transition-all ${
+                    aria-pressed={active}
+                    onClick={() => {
+                      setPageCountDraft(null);
+                      onUpdateConfig({ targetPageCount: count });
+                    }}
+                    className={`min-h-11 py-2 rounded-lg text-sm font-bold border transition-all ${
                       active
                         ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-300'
@@ -605,8 +615,8 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                  KDP Full Bleed
+                <div id="kids-bleed-label" className="text-sm font-semibold text-slate-700">
+                  Full bleed
                 </div>
                 <p className="text-xs text-slate-500 mt-1 leading-snug">
                   Adds <span className="font-semibold">0.125&quot;</span> width and{' '}
@@ -617,19 +627,21 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
               <button
                 type="button"
                 role="switch"
+                aria-labelledby="kids-bleed-label"
                 aria-checked={config.includeBleed}
                 onClick={() =>
                   onUpdateConfig({ includeBleed: !config.includeBleed })
                 }
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  config.includeBleed ? 'bg-blue-600' : 'bg-slate-300'
-                }`}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg"
               >
                 <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
-                    config.includeBleed ? 'translate-x-5' : 'translate-x-0'
+                  aria-hidden="true"
+                  className={`inline-flex h-6 w-11 rounded-full p-0.5 transition-colors ${
+                    config.includeBleed ? 'bg-blue-700' : 'bg-slate-500'
                   }`}
-                />
+                >
+                  <span className={`h-5 w-5 rounded-full bg-white transition-transform ${config.includeBleed ? 'translate-x-5' : ''}`} />
+                </span>
               </button>
             </div>
             <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] font-mono text-slate-500">
@@ -650,7 +662,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         {/* Storytelling Style */}
         <div>
           <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
-            Storytelling Style
+            Storytelling style
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
             {CHILDRENS_STORY_STYLES.map((style) => {
@@ -659,6 +671,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
                 <button
                   key={style.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onUpdateConfig({ storyStyle: style.id })}
                   className={`text-left p-3 rounded-xl border transition-all ${
                     active
@@ -1089,28 +1102,9 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
 
       {/* Character Vault Picker Modal */}
       {showVaultPicker && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="bg-white w-full max-w-4xl max-h-[90dvh] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="bg-blue-950 text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
-              <div>
-                <h3 className="font-serif font-bold text-lg">
-                  Add from Character Vault
-                </h3>
-                <p className="text-xs text-blue-200 mt-0.5">
-                  Choose an outfit for this book. Lore saves an independent snapshot inside this book so future Vault edits never break older stories.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowVaultPicker(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg shrink-0"
-                aria-label="Close character vault picker"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto scroll-touch p-5 bg-slate-50 pb-safe">
+        <LibraryDialog title="Add from Character Vault" onClose={() => setShowVaultPicker(false)} wide>
+            <p className="library-dialog-intro">Choose a character and outfit. This book keeps its own copy.</p>
+            <div className="min-w-0 rounded-lg bg-slate-50 p-3 sm:p-5">
               {sortedVaultCharacters.length === 0 ? (
                 <div className="text-center py-12 px-4 bg-white rounded-xl border border-dashed border-slate-300">
                   <Users size={28} className="mx-auto text-slate-300 mb-3" />
@@ -1274,13 +1268,12 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
               <button
                 type="button"
                 onClick={() => setShowVaultPicker(false)}
-                className="px-4 py-2 rounded-lg bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold"
+                className="library-primary"
               >
                 Done
               </button>
             </div>
-          </div>
-        </div>
+        </LibraryDialog>
       )}
 
       <EditorOptions title="Page layout & special instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'}>
@@ -1310,25 +1303,27 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
           <div className="inline-flex rounded-lg border border-amber-200 bg-white p-1 shrink-0">
             <button
               type="button"
+              aria-pressed={preferredLayoutMode === 'full-bleed'}
               onClick={() => onPreferredLayoutModeChange('full-bleed')}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
+              className={`min-h-11 px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
                 preferredLayoutMode === 'full-bleed'
                   ? 'bg-blue-600 text-white'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Every Page Illustrated
+              Every page illustrated
             </button>
             <button
               type="button"
+              aria-pressed={preferredLayoutMode === 'facing'}
               onClick={() => onPreferredLayoutModeChange('facing')}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
+              className={`min-h-11 px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
                 preferredLayoutMode === 'facing'
                   ? 'bg-blue-600 text-white'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Facing Spreads
+              Facing spreads
             </button>
           </div>
         </div>
@@ -1341,7 +1336,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         <button
           type="button"
           onClick={onGenerateStoryboard}
-          disabled={project.sources.length === 0 || isGeneratingStoryboard || hasProcessingSources}
+          disabled={project.sources.length === 0 || isGeneratingStoryboard || hasProcessingSources || pageCountInvalid}
           className="editor-primary"
         >
           {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" /> : null}

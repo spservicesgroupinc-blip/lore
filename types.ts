@@ -156,6 +156,7 @@ export interface ChapterContent {
   title: string;
   content: string;
   isGenerating: boolean;
+  generationError?: string;
   image?: string; // Base64 string for chapter sketch/illustration
 }
 

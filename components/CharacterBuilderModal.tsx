@@ -37,7 +37,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 interface CharacterBuilderModalProps {
   initialCharacter?: VaultCharacter | null;
@@ -57,7 +57,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   onSave,
   onClose,
 }) => {
-  useBodyScrollLock(true);
+  const dialogRef = useModalDialog();
 
   const [draft, setDraft] = useState<VaultCharacter>(() =>
     initialCharacter
@@ -419,16 +419,21 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   const isBusy = isAnalyzingDNA || isGeneratingSheet || isTweakingSheet;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="character-builder-title"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      className="fixed inset-0 m-auto w-full max-w-6xl max-h-none bg-transparent p-0 backdrop:bg-slate-900/60 sm:w-[calc(100%-2rem)]"
+    >
       <div className="bg-white w-full max-w-6xl h-[100dvh] sm:h-[92dvh] rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Top Bar */}
         <div className="bg-blue-950 text-white px-5 py-4 flex items-center justify-between gap-4 shrink-0 pt-safe">
           <div className="min-w-0">
-            <h2 className="font-serif text-lg sm:text-xl font-bold truncate">
-              {initialCharacter ? `Edit Character — ${draft.name || 'Untitled'}` : 'Character Vault Builder'}
+            <h2 id="character-builder-title" className="font-serif text-lg sm:text-xl font-bold truncate">
+              {initialCharacter ? `Edit ${draft.name || 'character'}` : 'New character'}
             </h2>
             <p className="text-xs text-blue-200 mt-0.5">
-              Design once, lock a 3-view turnaround sheet, and reuse identically across every book.
+              Save a character to reuse in your picture books.
             </p>
           </div>
           <button
@@ -1035,6 +1040,6 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

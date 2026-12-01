@@ -73,7 +73,7 @@
 .editor-workspace { width: min(100%, 75rem); margin-inline: auto; padding: 20px 16px 40px; }
 .editor-workspace.is-studio { padding: 0; }
 .editor-heading { margin-bottom: 24px; }
-.editor-step-eyebrow { display: block; margin-bottom: 7px; color: var(--lore-muted, #64748b); font-size: .6875rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.editor-step-eyebrow { display: block; margin-bottom: 7px; color: var(--lore-muted); font-size: .8125rem; font-weight: 600; }
 .editor-heading h1, .editor-heading h2 {
   font-size: clamp(1.65rem, 4vw, 2.15rem);
   line-height: 1.12;
@@ -85,16 +85,14 @@
 .editor-heading p { max-width: 62ch; margin-top: 9px; font-size: .9rem; line-height: 1.55; color: var(--lore-muted, #64748b); }
 .kids-story-plan { overflow: hidden; border: 1px solid var(--lore-line, #e2e8f0); border-radius: 12px; background: var(--lore-paper, #fff); }
 .kids-story-plan-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 18px 14px; }
-.kids-story-plan-kicker { display: block; margin-bottom: 4px; color: var(--lore-muted, #64748b); font-size: .6875rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .kids-story-plan-heading h2 { color: var(--lore-ink, #0f172a); font-size: 1rem; font-weight: 650; line-height: 1.3; }
-.kids-story-plan-badge { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 4px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: .6875rem; font-weight: 650; }
 .kids-story-plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 18px; border-top: 1px solid var(--lore-line, #e2e8f0); }
 .kids-story-plan-grid > div { min-width: 0; padding: 13px 8px 13px 0; }
-.kids-story-plan-grid dt { color: var(--lore-muted, #64748b); font-size: .6875rem; line-height: 1.3; }
+.kids-story-plan-grid dt { color: var(--lore-muted); font-size: .8125rem; line-height: 1.4; }
 .kids-story-plan-grid dd { margin: 4px 0 0; overflow-wrap: anywhere; color: var(--lore-ink, #0f172a); font-size: .8125rem; font-weight: 600; line-height: 1.4; }
 .kids-story-plan-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; padding: 12px 18px; background: var(--lore-canvas, #f8fafc); border-top: 1px solid var(--lore-line, #e2e8f0); }
-.kids-story-plan-footer > span { color: var(--lore-muted, #64748b); font-size: .6875rem; line-height: 1.4; }
-.kids-customize-button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 11px; border: 1px solid var(--lore-line, #e2e8f0); border-radius: 8px; background: var(--lore-paper, #fff); color: var(--lore-ink, #0f172a); font-size: .75rem; font-weight: 650; }
+.kids-story-plan-footer > span { color: var(--lore-muted); font-size: .8125rem; line-height: 1.4; }
+.kids-customize-button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 11px; border: 1px solid var(--lore-line, #e2e8f0); border-radius: 8px; background: var(--lore-paper, #fff); color: var(--lore-ink, #0f172a); font-size: .8125rem; font-weight: 650; }
 .kids-customize-button:hover { border-color: #93c5fd; background: #eff6ff; }
 .editor-source-stage { display: grid; gap: 24px; }
 .editor-source-stage > section, .editor-source-stage > aside { min-width: 0; }

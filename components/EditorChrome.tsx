@@ -19,10 +19,11 @@ interface EditorChromeProps {
   stages: EditorStage[];
   currentStage: number;
   isStageReady: (stage: number) => boolean;
+  isStageComplete?: (stage: number) => boolean;
   onStageChange: (stage: number) => void;
 }
 
-export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpenModels, modelName, stages, currentStage, isStageReady, onStageChange }: EditorChromeProps) {
+export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpenModels, modelName, stages, currentStage, isStageReady, isStageComplete, onStageChange }: EditorChromeProps) {
   return (
     <header className="editor-chrome print:hidden no-print">
       <div className="editor-chrome-inner">
@@ -35,7 +36,7 @@ export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpen
             <input aria-label="Book title" value={title} onChange={(event) => onTitleChange(event.target.value)} onBlur={onTitleBlur} />
           </div>
           {onOpenModels && (
-            <button type="button" className="editor-top-button editor-model-button" aria-label="Configure OpenRouter AI Models" onClick={onOpenModels}>
+            <button type="button" className="editor-top-button editor-model-button" aria-label="AI model settings" onClick={onOpenModels}>
               <Sliders size={17} /> <span>{modelName}</span>
             </button>
           )}
@@ -43,11 +44,12 @@ export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpen
         <nav aria-label="Book workflow" className="editor-stages">
           {stages.map(({ id, title: label, shortTitle, icon: Icon }) => {
             const current = currentStage === id;
-            const ready = isStageReady(id);
-            const complete = currentStage > id || ready;
+            const available = id <= currentStage || isStageReady(id);
+            const complete = isStageComplete ? isStageComplete(id) : id < currentStage;
             return (
               <button type="button" key={id} aria-label={label} aria-current={current ? 'step' : undefined}
-                disabled={!current && !complete} onClick={() => onStageChange(id)}>
+                aria-description={complete ? 'Completed' : undefined}
+                disabled={!available} onClick={() => onStageChange(id)}>
                 {complete && !current ? <Check size={15} aria-hidden="true" /> : <Icon size={16} aria-hidden="true" />}
                 <span className={shortTitle ? 'editor-stage-full' : undefined}>{label}</span>
                 {shortTitle && <span className="editor-stage-short" aria-hidden="true">{shortTitle}</span>}

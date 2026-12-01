@@ -10,6 +10,7 @@ import { StorageService, getUserStorageKey } from './services/storage';
 import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/cloud';
 import { ModelPreferencesService } from './services/models';
 import { createDefaultChildrensConfig } from './services/kidsPresets';
+import { getManuscriptChapters, hasUsableChapterText } from './services/manuscript';
 import { Loader2 } from 'lucide-react';
 import { CostTracker } from './components/CostTracker';
 import { ModelSelectorModal } from './components/ModelSelectorModal';
@@ -26,6 +27,8 @@ const App: React.FC = () => {
   
   // Background Generation State
   const [generatingProjectId, setGeneratingProjectId] = useState<string | null>(null);
+  const generationRef = useRef(false);
+  const manuscriptNavigationRef = useRef<((proceed: () => void, stay?: () => void) => void) | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   // Sync State
@@ -79,6 +82,10 @@ const App: React.FC = () => {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (view === AppView.DASHBOARD) void flushDirtyProjects();
+  }, [view, flushDirtyProjects]);
 
   const markProjectDirty = useCallback(
     (projectId: string) => {
@@ -371,18 +378,23 @@ const App: React.FC = () => {
         setView(AppView.AUTH);
         return;
       }
-      if (event.state && event.state.view === AppView.EDITOR) {
-        setActiveProjectId(event.state.projectId);
-        setView(AppView.EDITOR);
-      } else {
-        setActiveProjectId(null);
-        setView(AppView.DASHBOARD);
+      const projectId = event.state?.view === AppView.EDITOR ? event.state.projectId : null;
+      const navigate = () => {
+        setActiveProjectId(projectId);
+        setView(projectId ? AppView.EDITOR : AppView.DASHBOARD);
+      };
+      if (activeProjectId && activeProjectId !== projectId && manuscriptNavigationRef.current) {
+        manuscriptNavigationRef.current(navigate, () => {
+          window.history.pushState({ view: AppView.EDITOR, projectId: activeProjectId }, '');
+        });
+        return;
       }
+      navigate();
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [user]);
+  }, [user, activeProjectId]);
 
   // --- Background Generator Logic ---
 
@@ -409,84 +421,74 @@ const App: React.FC = () => {
     }
   };
 
-  const startBookGeneration = async (projectId: string, style: WritingStyle) => {
-    const project = projects.find(p => p.id === projectId);
-    if (!project || !project.outline) return;
-    
-    setGeneratingProjectId(projectId);
-    await requestWakeLock();
+  const startBookGeneration = async (projectId: string, style: WritingStyle, chapterNumber?: number) => {
+    const project = projectsRef.current.find(item => item.id === projectId);
+    const outline = project?.outline;
+    const userKey = loadedUserKeyRef.current;
+    if (!project || !outline || !userKey || generationRef.current) return;
 
-    const currentChapters: ChapterContent[] = project.outline.chapters.map(outlineChap => {
-      const existing = project.chapters.find(c => c.chapterNumber === outlineChap.chapterNumber);
-      if (existing) {
-        return { ...existing, title: outlineChap.title };
-      }
-      return {
-        chapterNumber: outlineChap.chapterNumber,
-        title: outlineChap.title,
-        content: '',
-        isGenerating: true
-      };
+    const targets = outline.chapters.filter(chapter => {
+      if (chapterNumber !== undefined && chapter.chapterNumber !== chapterNumber) return false;
+      const existing = project.chapters.find(item => item.chapterNumber === chapter.chapterNumber);
+      return !existing || !hasUsableChapterText(existing);
     });
+    if (!targets.length) return;
+    const pending = new Set(targets.map(chapter => chapter.chapterNumber));
+    generationRef.current = true;
+    setGeneratingProjectId(projectId);
 
-    handleUpdateProject({ ...project, chapters: currentChapters, currentStep: 2 });
+    handlePatchProject(projectId, latest => ({
+      ...latest,
+      currentStep: 2,
+      chapters: getManuscriptChapters(latest).map(chapter => chapter.isGenerating
+        ? { ...chapter, isGenerating: false }
+        : chapter),
+    }));
 
-    let hasFatalError = false;
+    const updateChapter = (number: number, updates: Partial<ChapterContent>) => {
+      handlePatchProject(projectId, latest => ({
+        ...latest,
+        chapters: latest.chapters.map(chapter => chapter.chapterNumber === number && chapter.isGenerating
+          ? { ...chapter, ...updates, isGenerating: false }
+          : chapter),
+      }));
+    };
 
-    for (const chapOutline of project.outline.chapters) {
-      const chapterToGen = currentChapters.find(c => c.chapterNumber === chapOutline.chapterNumber);
-      
-      if (chapterToGen && chapterToGen.content && !chapterToGen.isGenerating) {
-        continue;
-      }
-      
-      if (hasFatalError) break;
-
-      try {
-        const content = await writeChapter(chapOutline, project.outline, project.sources, style);
-        
-        setProjects(prevProjects => prevProjects.map(p => {
-          if (p.id !== projectId) return p;
-          
-          const updatedChapters = p.chapters.map(c => 
-            c.chapterNumber === chapOutline.chapterNumber 
-              ? { ...c, content, isGenerating: false }
-              : c
-          );
-          
-          return { ...p, chapters: updatedChapters, lastModified: Date.now() };
+    try {
+      await requestWakeLock();
+      for (const chapter of targets) {
+        if (loadedUserKeyRef.current !== userKey || !projectsRef.current.some(item => item.id === projectId)) break;
+        handlePatchProject(projectId, latest => ({
+          ...latest,
+          chapters: latest.chapters.map(item => item.chapterNumber === chapter.chapterNumber
+            ? { ...item, content: '', isGenerating: true, generationError: undefined }
+            : item),
         }));
-
-        const idx = currentChapters.findIndex(c => c.chapterNumber === chapOutline.chapterNumber);
-        if (idx !== -1) {
-            currentChapters[idx] = { ...currentChapters[idx], content, isGenerating: false };
+        try {
+          const content = await writeChapter(chapter, outline, project.sources, style);
+          if (!content.trim()) throw new Error('The model returned an empty chapter.');
+          updateChapter(chapter.chapterNumber, { content });
+        } catch (error: any) {
+          const accountError = [401, 402, 403].includes(error?.status) || error?.message?.includes('OPENROUTER_API_KEY');
+          updateChapter(chapter.chapterNumber, {
+            generationError: accountError
+              ? 'Check your AI provider connection or credits, then try again.'
+              : 'This chapter could not be written. Try again.',
+          });
+          if (accountError) break;
         }
-        markProjectDirty(projectId);
-
-      } catch (e: any) {
-         console.error(`Error generating chapter ${chapOutline.chapterNumber}`, e);
-         const isFatal = e.status === 401 || e.status === 402 || e.status === 403 || e.message?.includes('OPENROUTER_API_KEY');
-         
-         if (isFatal) {
-             hasFatalError = true;
-             alert(`Generation Stopped: ${e.message}`);
-         }
-
-         setProjects(prevProjects => prevProjects.map(p => {
-            if (p.id !== projectId) return p;
-            const updatedChapters = p.chapters.map(c => 
-              c.chapterNumber === chapOutline.chapterNumber 
-                ? { ...c, isGenerating: false, content: isFatal ? "Stopped due to API error." : "Generation failed. Please retry." }
-                : c
-            );
-            return { ...p, chapters: updatedChapters };
-         }));
       }
+    } finally {
+      handlePatchProject(projectId, latest => ({
+        ...latest,
+        chapters: latest.chapters.map(chapter => pending.has(chapter.chapterNumber) && chapter.isGenerating
+          ? { ...chapter, isGenerating: false }
+          : chapter),
+      }));
+      await releaseWakeLock();
+      generationRef.current = false;
+      setGeneratingProjectId(null);
     }
-
-    setGeneratingProjectId(null);
-    await releaseWakeLock();
-    markProjectDirty(projectId);
   };
 
   // --- End Generator Logic ---
@@ -775,6 +777,18 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     markProjectDirty(updatedProject.id);
   };
 
+  const handlePatchProject = (projectId: string, updater: (project: BookProject) => BookProject) => {
+    const ownerKey = getUserStorageKey(user);
+    if (!ownerKey || loadedUserKeyRef.current !== ownerKey) return;
+    const lastModified = Date.now();
+    setProjects(previous => previous.map(project => {
+      if (project.id !== projectId || loadedUserKeyRef.current !== ownerKey) return project;
+      const updated = updater(project);
+      return updated === project ? project : { ...updated, lastModified };
+    }));
+    markProjectDirty(projectId);
+  };
+
   const handleDeleteProject = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (window.confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
@@ -800,8 +814,6 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   };
 
   const handleBackToDashboard = () => {
-    // Immediately flush any pending project changes to Drive when leaving the editor
-    void flushDirtyProjects();
     setActiveProjectId(null);
     setView(AppView.DASHBOARD);
     window.history.pushState({ view: AppView.DASHBOARD }, '');
@@ -1085,8 +1097,9 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
         (view === AppView.EDITOR && activeProject) ? (
           activeProject.bookType === 'childrens' ? (
             <KidsProjectEditor
+              key={activeProject.id}
               project={activeProject}
-              onUpdateProject={handleUpdateProject}
+              onPatchProject={handlePatchProject}
               onBack={handleBackToDashboard}
               user={user}
               onOpenModels={() => setIsModelModalOpen(true)}
@@ -1096,11 +1109,14 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             />
           ) : (
             <ProjectEditor 
+              key={activeProject.id}
               project={activeProject} 
-              onUpdateProject={handleUpdateProject}
+              onPatchProject={handlePatchProject}
               onBack={handleBackToDashboard}
-              onStartGeneration={(style) => startBookGeneration(activeProject.id, style)}
+              onStartGeneration={(style, chapterNumber) => startBookGeneration(activeProject.id, style, chapterNumber)}
               isGeneratingGlobal={generatingProjectId === activeProject.id}
+              isGenerationBusy={generatingProjectId !== null}
+              navigationGuard={manuscriptNavigationRef}
               user={user}
               onOpenModels={() => setIsModelModalOpen(true)}
               onExportSaved={handleExportSaved}

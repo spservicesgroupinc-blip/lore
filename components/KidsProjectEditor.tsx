@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOutline,
   BookProject,
@@ -39,7 +39,7 @@ import {
 
 interface KidsProjectEditorProps {
   project: BookProject;
-  onUpdateProject: (project: BookProject) => void;
+  onPatchProject: (projectId: string, updater: (project: BookProject) => BookProject) => void;
   onBack: () => void;
   user?: User;
   onOpenModels?: () => void;
@@ -63,7 +63,7 @@ const generateId = () => {
 
 export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   project,
-  onUpdateProject,
+  onPatchProject,
   onBack,
   user,
   onOpenModels,
@@ -72,8 +72,14 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   onExportSaved,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
+  const latestTitle = useRef(localTitle);
+  latestTitle.current = localTitle;
+  const latestProject = useRef(project);
+  latestProject.current = project;
   const [isGeneratingStoryboard, setIsGeneratingStoryboard] = useState(false);
   const [isGeneratingCover, setIsGeneratingCover] = useState(false);
+  const storyboardPending = useRef(false);
+  const coverPending = useRef(false);
   const [preferredLayoutMode, setPreferredLayoutMode] = useState<
     'facing' | 'full-bleed'
   >(() => project.picturePages?.some((page) => page.layout === 'facing-text-left-art-right') ? 'facing' : 'full-bleed');
@@ -96,26 +102,18 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   const characterBible = project.characterBible || [];
   const picturePages = project.picturePages || [];
 
-  const updateProject = (updates: Partial<BookProject>) => {
-    onUpdateProject({
-      ...project,
-      bookType: 'childrens',
-      childrensConfig: config,
-      ...updates,
-      lastModified: Date.now(),
-    });
-  };
+  const patchProject = (getUpdates: (latest: BookProject) => Partial<BookProject>) =>
+    onPatchProject(project.id, (latest) => ({ ...latest, ...getUpdates(latest) }));
+
+  const updateProject = (updates: Partial<BookProject>) => patchProject(() => updates);
 
   const handleUpdateConfig = (updates: Partial<ChildrensConfig>) => {
-    updateProject({
-      childrensConfig: {
-        ...config,
+    patchProject((latest) => ({
+      childrensConfig: createDefaultChildrensConfig({
+        ...latest.childrensConfig,
         ...updates,
-        typography: updates.typography
-          ? { ...config.typography, ...updates.typography }
-          : config.typography,
-      },
-    });
+      }),
+    }));
   };
 
   const accountAuthorName = getUserDefaultAuthorName(user);
@@ -129,23 +127,22 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
 
   const handleTitleBlur = () => {
     if (localTitle !== project.title) {
-      updateProject({
+      patchProject((latest) => ({
         title: localTitle,
-        outline: project.outline
-          ? { ...project.outline, title: localTitle }
-          : project.outline,
-      });
+        outline: latest.outline ? { ...latest.outline, title: localTitle } : null,
+      }));
     }
   };
 
   const handleGenerateStoryboard = async () => {
-    if (project.sources.length === 0) return;
+    if (storyboardPending.current || project.sources.length === 0) return;
     if (picturePages.length > 0) {
       const confirmed = window.confirm(
         'Regenerate the entire storyboard? This replaces all page text, illustration prompts, character assignments, layouts, and generated artwork. Your cover image will be kept.'
       );
       if (!confirmed) return;
     }
+    storyboardPending.current = true;
     setIsGeneratingStoryboard(true);
     setError(null);
     try {
@@ -167,37 +164,53 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         imageStatus: 'idle',
       }));
 
-      const nextOutline: BookOutline = {
-        title: result.title || project.title,
-        description: result.description || '',
-        chapters: newPages.map((p) => ({
-          chapterNumber: p.pageNumber,
-          title: `Page ${p.pageNumber}`,
-          summary: p.storyText,
-        })),
-        coverImage: project.outline?.coverImage,
-      };
-
-      updateProject({
-        title: nextOutline.title,
-        outline: nextOutline,
-        picturePages: newPages,
-        childrensConfig: {
-          ...config,
-          dedication: result.dedication || config.dedication || '',
-        },
-        currentStep: 1,
+      if (latestProject.current.picturePages !== project.picturePages) {
+        setError('The storyboard changed during generation. Your page edits were kept.');
+        return;
+      }
+      const titleEdited = latestTitle.current !== localTitle;
+      patchProject((latest) => {
+        if (latest.picturePages !== project.picturePages) return {};
+        const latestConfig = createDefaultChildrensConfig(latest.childrensConfig);
+        const title = !titleEdited && latest.title === project.title
+          ? result.title || latest.title
+          : latest.title;
+        const description = latest.outline?.description !== project.outline?.description
+          ? latest.outline?.description || ''
+          : result.description || '';
+        return {
+          title,
+          outline: {
+            ...latest.outline,
+            title,
+            description,
+            chapters: newPages.map((page) => ({
+              chapterNumber: page.pageNumber,
+              title: `Page ${page.pageNumber}`,
+              summary: page.storyText,
+            })),
+          },
+          picturePages: newPages,
+          childrensConfig: {
+            ...latestConfig,
+            dedication: latestConfig.dedication === config.dedication
+              ? result.dedication || latestConfig.dedication || ''
+              : latestConfig.dedication,
+          },
+          currentStep: latest.currentStep === project.currentStep ? 1 : latest.currentStep,
+        };
       });
-      setLocalTitle(nextOutline.title);
     } catch (e: any) {
       setError(e?.message || 'Failed to generate storyboard.');
     } finally {
+      storyboardPending.current = false;
       setIsGeneratingStoryboard(false);
     }
   };
 
   const handleGenerateCover = async () => {
-    if (!project.outline) return;
+    if (!project.outline || coverPending.current) return;
+    coverPending.current = true;
     setIsGeneratingCover(true);
     setError(null);
     try {
@@ -221,15 +234,13 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
       });
       const compressed = await compressImageBase64(res.image, 1800, 0.92);
 
-      updateProject({
-        outline: {
-          ...project.outline,
-          coverImage: compressed,
-        },
-      });
+      patchProject((latest) => ({
+        outline: latest.outline ? { ...latest.outline, coverImage: compressed } : null,
+      }));
     } catch (e: any) {
       setError(e?.message || 'Failed to generate cover art.');
     } finally {
+      coverPending.current = false;
       setIsGeneratingCover(false);
     }
   };
@@ -248,10 +259,48 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   };
 
   const handleUpdateOutline = (updatedOutline: BookOutline) => {
-    setLocalTitle(updatedOutline.title);
-    updateProject({
-      title: updatedOutline.title,
-      outline: updatedOutline,
+    const titleChanged = updatedOutline.title !== (project.outline?.title ?? project.title);
+    if (titleChanged) setLocalTitle(updatedOutline.title);
+    patchProject((latest) => {
+      const title = titleChanged ? updatedOutline.title : latest.title;
+      return {
+        title,
+        outline: {
+          ...(latest.outline ?? updatedOutline),
+          title,
+          description: updatedOutline.description !== project.outline?.description
+            ? updatedOutline.description
+            : latest.outline?.description ?? updatedOutline.description,
+        },
+      };
+    });
+  };
+
+  const patchPage = (
+    pageId: string,
+    getUpdates: (page: PicturePage) => Partial<PicturePage>
+  ) => patchProject((latest) => ({
+    picturePages: latest.picturePages?.map((page) =>
+      page.id === pageId ? { ...page, ...getUpdates(page) } : page
+    ),
+  }));
+
+  const updateStoryboardPages = (nextPages: PicturePage[]) => {
+    const originalPages = new Map(picturePages.map((page) => [page.id, page]));
+    patchProject((latest) => {
+      const latestPages = new Map((latest.picturePages ?? []).map((page) => [page.id, page]));
+      return {
+        picturePages: nextPages.map((next) => {
+          const original = originalPages.get(next.id);
+          const current = latestPages.get(next.id);
+          if (!original || !current) return next;
+
+          const changedFields = Object.entries(next).filter(
+            ([field, value]) => original[field as keyof PicturePage] !== value
+          );
+          return { ...current, ...Object.fromEntries(changedFields) };
+        }),
+      };
     });
   };
 
@@ -271,6 +320,12 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         stages={KIDS_STEPS}
         currentStage={project.currentStep}
         isStageReady={(stage) => stage > 0 && picturePages.length > 0}
+        isStageComplete={(stage) => {
+          if (!picturePages.length) return false;
+          if (stage === 0) return true;
+          if (stage === 1) return picturePages.every((page) => page.storyText?.trim());
+          return picturePages.every((page) => page.imageBase64 && page.storyText?.trim());
+        }}
         onStageChange={navigateStep}
       />
 
@@ -321,9 +376,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             onAuthorNameChange={handleAuthorNameChange}
             onUpdateOutline={handleUpdateOutline}
             onUpdateConfig={handleUpdateConfig}
-            onUpdatePages={(nextPages) =>
-              updateProject({ picturePages: nextPages })
-            }
+            onUpdatePages={updateStoryboardPages}
             onRegenerateStoryboard={handleGenerateStoryboard}
             isRegenerating={isGeneratingStoryboard}
             onGenerateCover={handleGenerateCover}
@@ -341,9 +394,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             user={user}
             onUpdateProject={updateProject}
             onUpdateConfig={handleUpdateConfig}
-            onUpdatePages={(nextPages) =>
-              updateProject({ picturePages: nextPages })
-            }
+            onPatchPage={patchPage}
             onGenerateCover={handleGenerateCover}
             isGeneratingCover={isGeneratingCover}
             onExportSaved={onExportSaved}
