@@ -198,6 +198,53 @@ export interface BookProject {
   picturePages?: PicturePage[];
 }
 
+/**
+ * Structured plan produced by the conversational book agent.
+ * The agent only fills meaningful values once it has enough information;
+ * `app` validates and normalizes the payload before using it.
+ */
+export interface BookAgentPlan {
+  title: string;
+  description: string;
+  bookType: BookType;
+  genre: string;
+  audience: string;
+  tone: string;
+  chapterCount: number;
+  writingStyle: WritingStyle;
+  customInstruction: string;
+  sourceNotes: string;
+  childrensAgeGroup: ChildrensAgeGroup;
+  childrensStoryStyle: ChildrensStoryStyle;
+  childrensArtStyle: ChildrensArtStylePreset;
+  childrensPageCount: number;
+  dedication: string;
+}
+
+export interface BookAgentMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export type AgentBuildPhase = 'preparing' | 'outline' | 'storyboard' | 'chapter' | 'done';
+
+export interface AgentBuildProgress {
+  phase: AgentBuildPhase;
+  completed: number;
+  total: number;
+  label: string;
+}
+
+export interface AgentBuildResult {
+  ok: boolean;
+  projectId?: string;
+  title?: string;
+  chapterCount?: number;
+  pageCount?: number;
+  cancelled?: boolean;
+  error?: string;
+}
+
 export interface SignupProfile {
   fullName: string;
   penName?: string;

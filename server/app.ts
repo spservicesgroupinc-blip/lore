@@ -664,8 +664,266 @@ function sanitizeReferenceLabels(raw: unknown, maxCount = 6): string[] {
     .map((label) => label.trim().slice(0, 220));
 }
 
+const AGENT_WRITING_STYLES = new Set([
+  "standard",
+  "literary",
+  "humorous",
+  "technical",
+  "simple",
+  "sarcastic",
+]);
+const AGENT_AGE_GROUPS = new Set(["0-3", "3-5", "5-8"]);
+const AGENT_STORY_STYLES = new Set([
+  "rhyming",
+  "bedtime",
+  "silly",
+  "adventure",
+  "educational",
+]);
+const AGENT_ART_STYLES = new Set([
+  "watercolor",
+  "gouache",
+  "pastel",
+  "ink-wash",
+  "3d-storybook",
+  "paper-cutout",
+]);
+
+function clampInt(value: unknown, min: number, max: number, fallback: number) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(numeric)));
+}
+
 function createAiRouter() {
   const router = express.Router();
+
+  // 0. Conversational book-planning agent. Returns a structured plan the client
+  // can approve and hand to the existing outline/chapter pipeline.
+  router.post("/agent", async (req: Request, res: Response) => {
+    try {
+      const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+      const messages = rawMessages
+        .filter(
+          (message: any) =>
+            message &&
+            (message.role === "user" || message.role === "assistant") &&
+            typeof message.content === "string"
+        )
+        .slice(-24)
+        .map((message: any) => ({
+          role: message.role,
+          content: message.content.trim().slice(0, 4000),
+        }))
+        .filter((message: any) => message.content);
+
+      if (!messages.some((message: any) => message.role === "user")) {
+        res.status(400).json({ error: "Add a message before asking the book agent." });
+        return;
+      }
+
+      const preset = resolveAllowedModel("editing", req.body?.model);
+      const systemPrompt = `You are Lore, a warm, sharp book-planning agent inside a writing app. Your job is to turn a rough idea into a complete book plan, then hand it to the app's writing pipeline. You are not writing the book in chat.
+
+HOW TO TALK
+- Be concise: 1-3 short sentences, under 80 words. Friendly, confident, zero filler.
+- Ask at most ONE question per reply.
+- Use sensible defaults instead of interrogating. Infer what you can. You only need: format (chapter-based manuscript or children's picture book), subject/premise, intended audience, and rough length. Tone and style can be inferred or defaulted.
+- If the first message is already a usable brief, do not ask all four; confirm the key choices in one sentence and become ready.
+- Never ask for information the user already gave.
+- Never mention JSON, schemas, prompts, or that you are an AI model.
+- When the user is vague, offer 2-3 concrete directions and ask them to pick.
+- If they ask about publishing or app capabilities, answer briefly, then steer back.
+
+WHEN YOU HAVE ENOUGH
+Set ready true and fill every plan field. The app shows the plan and builds it after the author approves.
+- title: a working title.
+- description: a 2-3 sentence back-cover synopsis.
+- bookType: "standard" for chapter-based books, "childrens" for picture books.
+- genre, audience, tone: short human labels.
+- chapterCount: 6-14 for standard books; 0 for picture books.
+- writingStyle: standard | literary | humorous | technical | simple | sarcastic.
+- customInstruction: 80-160 words of precise direction for the outline and chapter writer: structure, point of view or tense if relevant, themes, pacing, and what to avoid.
+- sourceNotes: 150-350 words, self-contained. Include only facts and creative decisions the user supplied, plus clearly labeled creative direction. This becomes the writer's source material, so include names, setting, premise, key beats, audience, and tone.
+- Picture books: childrensAgeGroup 0-3 | 3-5 | 5-8, childrensStoryStyle rhyming | bedtime | silly | adventure | educational, childrensArtStyle watercolor | gouache | pastel | ink-wash | 3d-storybook | paper-cutout, childrensPageCount 16-40, dedication short or empty.
+- When not ready: ready false, leave plan text fields empty and numbers 0, and ask your single next question in reply.
+- suggestions: up to 3 short tappable replies under 60 characters, or [] when ready.
+
+The final reply when ready should be one sentence confirming the plan, for example: "Got it - a 10-chapter literary mystery for adult readers. Here's the plan."`;
+
+      const payload = {
+        model: preset.id,
+        messages: [{ role: "system", content: systemPrompt }, ...messages],
+        max_tokens: 1800,
+        temperature: 0.65,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "book_agent_reply",
+            strict: true,
+            schema: {
+              type: "object",
+              properties: {
+                reply: { type: "string" },
+                ready: { type: "boolean" },
+                suggestions: {
+                  type: "array",
+                  maxItems: 3,
+                  items: { type: "string" },
+                },
+                plan: {
+                  type: "object",
+                  properties: {
+                    title: { type: "string" },
+                    description: { type: "string" },
+                    bookType: {
+                      type: "string",
+                      enum: ["standard", "childrens"],
+                    },
+                    genre: { type: "string" },
+                    audience: { type: "string" },
+                    tone: { type: "string" },
+                    chapterCount: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 24,
+                    },
+                    writingStyle: {
+                      type: "string",
+                      enum: [
+                        "standard",
+                        "literary",
+                        "humorous",
+                        "technical",
+                        "simple",
+                        "sarcastic",
+                      ],
+                    },
+                    customInstruction: { type: "string" },
+                    sourceNotes: { type: "string" },
+                    childrensAgeGroup: {
+                      type: "string",
+                      enum: ["0-3", "3-5", "5-8"],
+                    },
+                    childrensStoryStyle: {
+                      type: "string",
+                      enum: [
+                        "rhyming",
+                        "bedtime",
+                        "silly",
+                        "adventure",
+                        "educational",
+                      ],
+                    },
+                    childrensArtStyle: {
+                      type: "string",
+                      enum: [
+                        "watercolor",
+                        "gouache",
+                        "pastel",
+                        "ink-wash",
+                        "3d-storybook",
+                        "paper-cutout",
+                      ],
+                    },
+                    childrensPageCount: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 40,
+                    },
+                    dedication: { type: "string" },
+                  },
+                  required: [
+                    "title",
+                    "description",
+                    "bookType",
+                    "genre",
+                    "audience",
+                    "tone",
+                    "chapterCount",
+                    "writingStyle",
+                    "customInstruction",
+                    "sourceNotes",
+                    "childrensAgeGroup",
+                    "childrensStoryStyle",
+                    "childrensArtStyle",
+                    "childrensPageCount",
+                    "dedication",
+                  ],
+                  additionalProperties: false,
+                },
+              },
+              required: ["reply", "ready", "suggestions", "plan"],
+              additionalProperties: false,
+            },
+          },
+        },
+      };
+
+      const { data, usedModel } = await openRouterChat(payload);
+      const rawText = extractTextFromMessageContent(
+        data?.choices?.[0]?.message?.content
+      );
+      if (!rawText) {
+        throw new Error(
+          "The book agent returned an empty response. Please try again."
+        );
+      }
+
+      const parsed = parseJsonResponse(rawText);
+      const rawPlan = parsed?.plan && typeof parsed.plan === "object" ? parsed.plan : {};
+      const bookType = rawPlan.bookType === "childrens" ? "childrens" : "standard";
+      const plan = {
+        title: String(rawPlan.title || "").trim().slice(0, 180),
+        description: String(rawPlan.description || "").trim().slice(0, 1200),
+        bookType,
+        genre: String(rawPlan.genre || "").trim().slice(0, 120),
+        audience: String(rawPlan.audience || "").trim().slice(0, 160),
+        tone: String(rawPlan.tone || "").trim().slice(0, 120),
+        chapterCount: clampInt(rawPlan.chapterCount, 0, 24, 0),
+        writingStyle: AGENT_WRITING_STYLES.has(String(rawPlan.writingStyle))
+          ? String(rawPlan.writingStyle)
+          : "standard",
+        customInstruction: String(rawPlan.customInstruction || "").trim().slice(0, 4000),
+        sourceNotes: String(rawPlan.sourceNotes || "").trim().slice(0, 8000),
+        childrensAgeGroup: AGENT_AGE_GROUPS.has(String(rawPlan.childrensAgeGroup))
+          ? String(rawPlan.childrensAgeGroup)
+          : "3-5",
+        childrensStoryStyle: AGENT_STORY_STYLES.has(String(rawPlan.childrensStoryStyle))
+          ? String(rawPlan.childrensStoryStyle)
+          : "rhyming",
+        childrensArtStyle: AGENT_ART_STYLES.has(String(rawPlan.childrensArtStyle))
+          ? String(rawPlan.childrensArtStyle)
+          : "watercolor",
+        childrensPageCount: clampInt(rawPlan.childrensPageCount, 0, 40, 0),
+        dedication: String(rawPlan.dedication || "").trim().slice(0, 400),
+      };
+
+      const ready =
+        Boolean(parsed?.ready) &&
+        Boolean(plan.title) &&
+        Boolean(plan.description) &&
+        Boolean(plan.customInstruction);
+
+      const suggestions = (Array.isArray(parsed?.suggestions) ? parsed.suggestions : [])
+        .filter((item: any) => typeof item === "string" && item.trim())
+        .slice(0, 3)
+        .map((item: string) => item.trim().slice(0, 80));
+
+      res.json({
+        reply: String(parsed?.reply || "").trim().slice(0, 2000) ||
+          "Tell me a little more about the book you want to write.",
+        ready,
+        suggestions: ready ? [] : suggestions,
+        plan,
+        usage: extractUsage(data, usedModel),
+      });
+    } catch (error: any) {
+      console.error("Book agent error:", error);
+      const formatted = formatApiError(error, "The book agent could not respond.");
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
 
   // 1. Market Trend Research (OpenRouter Web Search plugin — standard & children's books)
   router.post("/trends", async (req: Request, res: Response) => {

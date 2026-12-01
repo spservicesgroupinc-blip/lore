@@ -59,6 +59,7 @@ interface DashboardProps {
   user?: User;
   onCreateProject: () => void;
   onCreateChildrensProject: () => void;
+  onOpenAgent?: () => void;
   onCreateFromTrend?: (trend: MarketTrendIdea) => void;
   onImportProject?: (project: BookProject) => void;
   onSelectProject: (project: BookProject) => void;
@@ -117,6 +118,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   user,
   onCreateProject,
   onCreateChildrensProject,
+  onOpenAgent,
   onCreateFromTrend,
   onImportProject,
   onSelectProject,
@@ -462,6 +464,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
               ? 'Reuse characters across your picture books.'
               : 'Files backed up to Google Drive.'}</p>}
           </div>
+          {isLibraryTab && onOpenAgent && (
+            <button className="library-secondary" type="button" onClick={onOpenAgent}>
+              <Sparkles size={17} aria-hidden="true" /> Plan with Lore
+            </button>
+          )}
           {libraryFilter === 'characters' && (
             <button className="library-primary" type="button" onClick={handleOpenNewCharacter}>
               <Plus size={18} aria-hidden="true" /> New character
@@ -726,8 +733,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {showCreateSheet && (
         <LibraryDialog title="Start something new" onClose={() => setShowCreateSheet(false)}>
-          <p className="library-dialog-intro">Choose a book format, or create a reusable character for your next story.</p>
+          <p className="library-dialog-intro">Talk it through with Lore, choose a format yourself, or create a reusable character.</p>
           <div className="library-action-list">
+            {onOpenAgent && (
+              <LibraryAction icon={<Sparkles size={20} />} description="Chat with an agent that interviews you, plans the book, then writes it" onClick={() => { setShowCreateSheet(false); onOpenAgent(); }}>
+                Plan with Lore
+              </LibraryAction>
+            )}
             <LibraryAction icon={<Feather size={20} />} description="Chapter-based writing with a guided outline and manuscript editor" onClick={() => { setShowCreateSheet(false); onCreateProject(); }}>
               Manuscript
             </LibraryAction>

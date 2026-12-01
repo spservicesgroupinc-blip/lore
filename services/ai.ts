@@ -1,10 +1,15 @@
 import {
   AudioNoteMode,
+  BookAgentMessage,
+  BookAgentPlan,
   BookOutline,
   ChapterOutline,
   CharacterBibleEntry,
   CharacterVisualDNA,
+  ChildrensAgeGroup,
+  ChildrensArtStylePreset,
   ChildrensConfig,
+  ChildrensStoryStyle,
   MarketTrendIdea,
   PicturePageLayout,
   Source,
@@ -191,6 +196,121 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
 
   return data as T;
 }
+
+export interface BookAgentReply {
+  reply: string;
+  ready: boolean;
+  suggestions: string[];
+  plan: BookAgentPlan;
+}
+
+const AGENT_WRITING_STYLES: WritingStyle[] = [
+  'standard',
+  'literary',
+  'humorous',
+  'technical',
+  'simple',
+  'sarcastic',
+];
+const AGENT_AGE_GROUPS: ChildrensAgeGroup[] = ['0-3', '3-5', '5-8'];
+const AGENT_STORY_STYLES: ChildrensStoryStyle[] = [
+  'rhyming',
+  'bedtime',
+  'silly',
+  'adventure',
+  'educational',
+];
+const AGENT_ART_STYLES: ChildrensArtStylePreset[] = [
+  'watercolor',
+  'gouache',
+  'pastel',
+  'ink-wash',
+  '3d-storybook',
+  'paper-cutout',
+];
+
+function clampAgentNumber(value: unknown, min: number, max: number): number {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return 0;
+  return Math.max(min, Math.min(max, Math.round(numeric)));
+}
+
+/**
+ * Ask Lore's conversational planning agent for the next reply and, once it has
+ * enough context, a structured plan the app can build.
+ */
+export const askBookAgent = async (
+  messages: BookAgentMessage[],
+  modelOverride?: string
+): Promise<BookAgentReply> => {
+  const model = modelOverride || ModelPreferencesService.getPreferences().editing;
+  const data = await postAI<{
+    reply?: string;
+    ready?: boolean;
+    suggestions?: string[];
+    plan?: Partial<BookAgentPlan>;
+    usage?: UsagePayload | null;
+  }>('agent', {
+    messages: messages
+      .filter((message) => message.content.trim())
+      .slice(-24)
+      .map((message) => ({
+        role: message.role,
+        content: message.content.trim().slice(0, 4000),
+      })),
+    model,
+  });
+
+  const raw = data.plan || {};
+  const plan: BookAgentPlan = {
+    title: String(raw.title || '').trim(),
+    description: String(raw.description || '').trim(),
+    bookType: raw.bookType === 'childrens' ? 'childrens' : 'standard',
+    genre: String(raw.genre || '').trim(),
+    audience: String(raw.audience || '').trim(),
+    tone: String(raw.tone || '').trim(),
+    chapterCount: clampAgentNumber(raw.chapterCount, 0, 24),
+    writingStyle: AGENT_WRITING_STYLES.includes(raw.writingStyle as WritingStyle)
+      ? (raw.writingStyle as WritingStyle)
+      : 'standard',
+    customInstruction: String(raw.customInstruction || '').trim(),
+    sourceNotes: String(raw.sourceNotes || '').trim(),
+    childrensAgeGroup: AGENT_AGE_GROUPS.includes(raw.childrensAgeGroup as ChildrensAgeGroup)
+      ? (raw.childrensAgeGroup as ChildrensAgeGroup)
+      : '3-5',
+    childrensStoryStyle: AGENT_STORY_STYLES.includes(
+      raw.childrensStoryStyle as ChildrensStoryStyle
+    )
+      ? (raw.childrensStoryStyle as ChildrensStoryStyle)
+      : 'rhyming',
+    childrensArtStyle: AGENT_ART_STYLES.includes(
+      raw.childrensArtStyle as ChildrensArtStylePreset
+    )
+      ? (raw.childrensArtStyle as ChildrensArtStylePreset)
+      : 'watercolor',
+    childrensPageCount: clampAgentNumber(raw.childrensPageCount, 0, 40),
+    dedication: String(raw.dedication || '').trim(),
+  };
+
+  const ready =
+    Boolean(data.ready) &&
+    Boolean(plan.title) &&
+    Boolean(plan.description) &&
+    Boolean(plan.customInstruction);
+
+  return {
+    reply:
+      String(data.reply || '').trim() ||
+      'Tell me a little more about the book you want to write.',
+    ready,
+    suggestions: ready
+      ? []
+      : (Array.isArray(data.suggestions) ? data.suggestions : [])
+          .filter((suggestion) => typeof suggestion === 'string' && suggestion.trim())
+          .slice(0, 3),
+    plan,
+  };
+};
 
 export const researchBookTrends = async (
   categoryOrModel?: 'standard' | 'childrens' | string,

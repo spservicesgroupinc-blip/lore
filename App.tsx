@@ -1,11 +1,27 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { BookProject, AppView, Source, SourceType, WritingStyle, ChapterContent, CloudExportRecord, User, MarketTrendIdea, VaultCharacter } from './types';
+import {
+  BookProject,
+  AppView,
+  Source,
+  SourceType,
+  WritingStyle,
+  ChapterContent,
+  CloudExportRecord,
+  User,
+  MarketTrendIdea,
+  VaultCharacter,
+  BookAgentPlan,
+  AgentBuildProgress,
+  AgentBuildResult,
+  PicturePage,
+} from './types';
 import { Dashboard } from './components/Dashboard';
 import { ProjectEditor } from './components/ProjectEditor';
 import { KidsProjectEditor } from './components/KidsProjectEditor';
 import { AuthScreen } from './components/AuthScreen';
-import { writeChapter } from './services/ai';
+import { BookAgentChat } from './components/BookAgentChat';
+import { generateChildrensStoryboard, generateOutline, writeChapter } from './services/ai';
 import { StorageService, getUserStorageKey } from './services/storage';
 import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/cloud';
 import { ModelPreferencesService } from './services/models';
@@ -48,6 +64,9 @@ const App: React.FC = () => {
 
   // Model Selector Modal State
   const [isModelModalOpen, setIsModelModalOpen] = useState(false);
+
+  // Conversational book agent
+  const [isAgentOpen, setIsAgentOpen] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -789,6 +808,331 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     markProjectDirty(projectId);
   };
 
+  const buildBookFromAgent = async (
+    plan: BookAgentPlan,
+    onProgress: (progress: AgentBuildProgress) => void,
+    isCancelled: () => boolean
+  ): Promise<AgentBuildResult> => {
+    const ownerKey = getUserStorageKey(user);
+    if (!user || !ownerKey || loadedUserKeyRef.current !== ownerKey) {
+      return { ok: false, error: 'Your session changed. Sign in again before building a book.' };
+    }
+    if (generationRef.current) {
+      return {
+        ok: false,
+        error: 'Another book is already being written. Wait for it to finish, then try again.',
+      };
+    }
+
+    generationRef.current = true;
+    const projectId = crypto.randomUUID();
+    const isKids = plan.bookType === 'childrens';
+    const sourceNotes = plan.sourceNotes.trim();
+    const sources: Source[] = sourceNotes
+      ? [
+          {
+            id: crypto.randomUUID(),
+            type: SourceType.TEXT,
+            name: 'Agent brief',
+            content: sourceNotes,
+            isProcessing: false,
+          },
+        ]
+      : [];
+
+    const customInstruction = [
+      plan.customInstruction.trim(),
+      plan.audience.trim() ? `Target audience: ${plan.audience.trim()}.` : '',
+      plan.tone.trim() ? `Tone: ${plan.tone.trim()}.` : '',
+      !isKids && plan.chapterCount > 0
+        ? `The finished outline must contain exactly ${plan.chapterCount} chapters total, including the Introduction.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const project: BookProject = {
+      id: projectId,
+      title: plan.title.trim() || 'Untitled Book',
+      lastModified: Date.now(),
+      sources,
+      outline: null,
+      chapters: [],
+      currentStep: 0,
+      writingStyle: plan.writingStyle || 'standard',
+      customInstruction,
+      authorName: resolveDefaultAuthorName(user),
+      bookType: plan.bookType,
+      ...(isKids
+        ? {
+            childrensConfig: createDefaultChildrensConfig({
+              ageGroup: plan.childrensAgeGroup,
+              storyStyle: plan.childrensStoryStyle,
+              artStylePreset: plan.childrensArtStyle,
+              targetPageCount:
+                plan.childrensPageCount > 0 ? plan.childrensPageCount : 24,
+              dedication: plan.dedication,
+            }),
+            characterBible: [],
+            picturePages: [],
+          }
+        : {}),
+    };
+
+    setProjects((previous) => [project, ...previous]);
+    markProjectDirty(projectId);
+    setGeneratingProjectId(projectId);
+
+    try {
+      if (isKids) {
+        onProgress({
+          phase: 'storyboard',
+          completed: 0,
+          total: 1,
+          label: 'Writing the storyboard',
+        });
+        const config = createDefaultChildrensConfig(project.childrensConfig);
+        const storyboard = await generateChildrensStoryboard(
+          sources,
+          config,
+          [],
+          customInstruction,
+          'full-bleed'
+        );
+        const pages: PicturePage[] = storyboard.pages.map((page, index) => ({
+          id: crypto.randomUUID(),
+          pageNumber: index + 1,
+          storyText: page.storyText,
+          illustrationPrompt: page.illustrationPrompt,
+          characterIds: page.characterIds,
+          layout: page.layout,
+          imageStatus: 'idle',
+        }));
+        const title = storyboard.title.trim() || project.title;
+        handlePatchProject(projectId, (latest) => {
+          const latestConfig = createDefaultChildrensConfig(latest.childrensConfig);
+          return {
+            ...latest,
+            title,
+            outline: {
+              title,
+              description: storyboard.description || plan.description,
+              chapters: pages.map((page) => ({
+                chapterNumber: page.pageNumber,
+                title: `Page ${page.pageNumber}`,
+                summary: page.storyText,
+              })),
+            },
+            picturePages: pages,
+            childrensConfig: {
+              ...latestConfig,
+              dedication:
+                storyboard.dedication || latestConfig.dedication || plan.dedication,
+            },
+            currentStep: 1,
+          };
+        });
+        onProgress({
+          phase: 'done',
+          completed: 1,
+          total: 1,
+          label: 'Storyboard ready',
+        });
+        return { ok: true, projectId, title, pageCount: pages.length };
+      }
+
+      onProgress({
+        phase: 'outline',
+        completed: 0,
+        total: 1,
+        label: 'Structuring the chapters',
+      });
+      const generatedOutline = await generateOutline(sources, customInstruction);
+      const outline = {
+        ...generatedOutline,
+        title: generatedOutline.title?.trim() || project.title,
+        description: generatedOutline.description?.trim() || plan.description,
+      };
+
+      if (isCancelled()) {
+        handlePatchProject(projectId, (latest) => ({
+          ...latest,
+          title: outline.title,
+          outline,
+          chapters: getManuscriptChapters({ ...latest, outline }),
+          currentStep: 1,
+        }));
+        return {
+          ok: true,
+          cancelled: true,
+          projectId,
+          title: outline.title,
+          chapterCount: 0,
+        };
+      }
+
+      const chapters = [...outline.chapters].sort(
+        (a, b) => a.chapterNumber - b.chapterNumber
+      );
+      if (chapters.length === 0) {
+        handlePatchProject(projectId, (latest) => ({
+          ...latest,
+          title: outline.title,
+          outline,
+          currentStep: 1,
+        }));
+        return {
+          ok: false,
+          projectId,
+          title: outline.title,
+          error: 'The outline came back without chapters. Open the book and add one, or ask me to try again.',
+        };
+      }
+
+      handlePatchProject(projectId, (latest) => ({
+        ...latest,
+        title: outline.title,
+        outline,
+        chapters: getManuscriptChapters({ ...latest, outline }),
+        currentStep: 2,
+      }));
+
+      let completed = 0;
+      const failedChapters: string[] = [];
+      for (let index = 0; index < chapters.length; index += 1) {
+        if (isCancelled()) break;
+        if (loadedUserKeyRef.current !== ownerKey) {
+          return {
+            ok: false,
+            projectId,
+            title: outline.title,
+            chapterCount: completed,
+            error:
+              'Your session changed while the book was being written. Sign in again and open the book to finish it.',
+          };
+        }
+        const chapter = chapters[index];
+        onProgress({
+          phase: 'chapter',
+          completed: index,
+          total: chapters.length,
+          label: `Writing ${chapter.title || `chapter ${chapter.chapterNumber}`}`,
+        });
+        handlePatchProject(projectId, (latest) => ({
+          ...latest,
+          chapters: getManuscriptChapters(latest).map((item) =>
+            item.chapterNumber === chapter.chapterNumber
+              ? { ...item, content: '', isGenerating: true, generationError: undefined }
+              : item
+          ),
+        }));
+
+        try {
+          const content = await writeChapter(
+            chapter,
+            outline,
+            sources,
+            plan.writingStyle || 'standard'
+          );
+          if (!content.trim()) {
+            throw new Error('The model returned an empty chapter.');
+          }
+          handlePatchProject(projectId, (latest) => ({
+            ...latest,
+            chapters: getManuscriptChapters(latest).map((item) =>
+              item.chapterNumber === chapter.chapterNumber
+                ? { ...item, content, isGenerating: false, generationError: undefined }
+                : item
+            ),
+          }));
+          completed += 1;
+        } catch (error: any) {
+          const accountError =
+            [401, 402, 403].includes(error?.status) ||
+            error?.message?.includes('OPENROUTER_API_KEY');
+          handlePatchProject(projectId, (latest) => ({
+            ...latest,
+            chapters: getManuscriptChapters(latest).map((item) =>
+              item.chapterNumber === chapter.chapterNumber
+                ? {
+                    ...item,
+                    isGenerating: false,
+                    generationError: accountError
+                      ? 'Check your AI provider connection or credits, then retry from the manuscript.'
+                      : 'This chapter could not be written. Retry it from the manuscript.',
+                  }
+                : item
+            ),
+          }));
+          if (accountError) {
+            return {
+              ok: false,
+              projectId,
+              title: outline.title,
+              chapterCount: completed,
+              error:
+                'The AI provider rejected the request. Check your connection or credits, then retry from the manuscript.',
+            };
+          }
+          failedChapters.push(chapter.title || `chapter ${chapter.chapterNumber}`);
+        }
+      }
+
+      handlePatchProject(projectId, (latest) => ({
+        ...latest,
+        chapters: getManuscriptChapters(latest).map((item) =>
+          item.isGenerating ? { ...item, isGenerating: false } : item
+        ),
+      }));
+      const cancelled = isCancelled() && completed < chapters.length;
+      onProgress({
+        phase: 'done',
+        completed,
+        total: chapters.length,
+        label: cancelled
+          ? 'Stopped — progress saved'
+          : failedChapters.length > 0
+            ? 'Finished with some chapters missing'
+            : 'Manuscript complete',
+      });
+      return {
+        ok: cancelled || failedChapters.length === 0,
+        cancelled,
+        projectId,
+        title: outline.title,
+        chapterCount: completed,
+        error:
+          failedChapters.length > 0
+            ? `${failedChapters.length} chapter${
+                failedChapters.length === 1 ? '' : 's'
+              } could not be written. Open the book to retry from the manuscript.`
+            : undefined,
+      };
+    } catch (error: any) {
+      return {
+        ok: false,
+        projectId,
+        title: project.title,
+        error:
+          error?.message ||
+          'The build stopped unexpectedly. Your project was saved with whatever finished.',
+      };
+    } finally {
+      generationRef.current = false;
+      setGeneratingProjectId(null);
+      markProjectDirty(projectId);
+    }
+  };
+
+  const handleOpenAgentProject = (projectId: string) => {
+    const project = projectsRef.current.find((item) => item.id === projectId);
+    if (!project) return;
+    setIsAgentOpen(false);
+    setActiveProjectId(projectId);
+    setView(AppView.EDITOR);
+    window.history.pushState({ view: AppView.EDITOR, projectId }, '');
+  };
+
   const handleDeleteProject = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (window.confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
@@ -1130,6 +1474,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             user={user}
             onCreateProject={handleCreateProject}
             onCreateChildrensProject={handleCreateChildrensProject}
+            onOpenAgent={() => setIsAgentOpen(true)}
             onCreateFromTrend={handleCreateProjectFromTrend}
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
@@ -1149,6 +1494,14 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             generatingProjectId={generatingProjectId}
           />
         )
+      )}
+      {user && (
+        <BookAgentChat
+          open={isAgentOpen}
+          onClose={() => setIsAgentOpen(false)}
+          onBuild={buildBookFromAgent}
+          onOpenProject={handleOpenAgentProject}
+        />
       )}
     </>
   );
