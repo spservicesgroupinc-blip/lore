@@ -3,10 +3,8 @@ import { VaultCharacter } from '../types';
 import { CHILDRENS_ART_STYLE_PRESETS, toDataUri } from '../services/kidsPresets';
 import {
   Copy,
-  Edit3,
   Image as ImageIcon,
   Lock,
-  Plus,
   Search,
   Trash2,
   Unlock,
@@ -15,7 +13,6 @@ import {
 
 interface CharacterVaultViewProps {
   characters: VaultCharacter[];
-  onCreateNew: () => void;
   onEdit: (character: VaultCharacter) => void;
   onDuplicate: (character: VaultCharacter) => void;
   onToggleLock: (character: VaultCharacter) => void;
@@ -26,7 +23,6 @@ type VaultFilter = 'all' | 'locked' | 'draft';
 
 export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
   characters,
-  onCreateNew,
   onEdit,
   onDuplicate,
   onToggleLock,
@@ -63,7 +59,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {characters.length > 0 && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
           <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-200/70 sm:bg-white sm:border sm:border-slate-200 rounded-xl sm:rounded-lg p-1">
             <button
@@ -122,36 +118,12 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onCreateNew}
-          className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm sm:text-xs font-semibold transition-colors shadow-xs whitespace-nowrap shrink-0 w-full sm:w-auto"
-        >
-          <Plus size={16} />
-          New Character
-        </button>
-      </div>
+      </div>}
 
-      {/* Empty State */}
       {characters.length === 0 ? (
-        <div className="text-center py-16 sm:py-20 px-6 bg-white rounded-xl border border-dashed border-slate-300">
-          <div className="w-14 h-14 bg-blue-50 rounded-xl flex items-center justify-center mx-auto mb-4 text-blue-600">
-            <Users size={26} strokeWidth={1.75} />
-          </div>
-          <h3 className="text-lg font-serif font-bold text-slate-900 mb-2">
-            Your Character Vault is empty
-          </h3>
-          <p className="text-slate-500 text-sm max-w-md mx-auto mb-6 leading-relaxed">
-            Design a character once from a text prompt or 1–3 real photos, lock their 3-view turnaround sheet, and drop them into any children&apos;s book with identical markings and outfits.
-          </p>
-          <button
-            type="button"
-            onClick={onCreateNew}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors"
-          >
-            <Plus size={16} />
-            Create Your First Character
-          </button>
+        <div className="library-empty">
+          <span className="library-empty-icon" aria-hidden="true"><Users size={22} /></span>
+          <div><h2>No characters yet</h2><p>Use New character to make a reference you can reuse in your picture books.</p></div>
         </div>
       ) : filteredCharacters.length === 0 ? (
         <div className="text-center py-14 px-6 bg-white rounded-xl border border-slate-200">
@@ -249,23 +221,14 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                   </div>
                 </div>
 
-                {/* Action Footer */}
-                <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(char)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <Edit3 size={13} />
-                    Edit
-                  </button>
-
-                  <div className="flex items-center gap-1">
+                <details className="border-t border-slate-100 px-4">
+                  <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-slate-700">Actions</summary>
+                  <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
                       onClick={() => onToggleLock(char)}
                       disabled={!isLocked && !char.turnaroundSheetUrl}
-                      className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-35"
+                      className="min-h-11 min-w-11 inline-grid place-items-center text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-35"
                       title={
                         isLocked
                           ? 'Unlock character for editing'
@@ -280,7 +243,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDuplicate(char)}
-                      className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                      className="min-h-11 min-w-11 inline-grid place-items-center text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
                       title="Duplicate character"
                       aria-label="Duplicate character"
                     >
@@ -289,14 +252,14 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDelete(char.id)}
-                      className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      className="min-h-11 min-w-11 inline-grid place-items-center text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                       title="Delete character"
                       aria-label="Delete character"
                     >
                       <Trash2 size={15} />
                     </button>
                   </div>
-                </div>
+                </details>
               </div>
             );
           })}

@@ -27,10 +27,8 @@ import {
   Check,
   Image as ImageIcon,
   Loader2,
-  Lock,
   Plus,
   RotateCcw,
-  Shirt,
   Sparkles,
   Trash2,
   Unlock,
@@ -38,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { useModalDialog } from '../hooks/useModalDialog';
+import './character-builder.css';
 
 interface CharacterBuilderModalProps {
   initialCharacter?: VaultCharacter | null;
@@ -74,7 +73,8 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
       : createNewVaultCharacter()
   );
 
-  const [quickPrompt, setQuickPrompt] = useState('');
+  const [step, setStep] = useState<'details' | 'artwork'>(initialCharacter?.turnaroundSheetUrl ? 'artwork' : 'details');
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const [tweakInput, setTweakInput] = useState('');
   const [isAnalyzingDNA, setIsAnalyzingDNA] = useState(false);
   const [isGeneratingSheet, setIsGeneratingSheet] = useState(false);
@@ -85,6 +85,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
 
   const isLocked = draft.status === 'locked';
   const photos = draft.sourcePhotos || [];
+  const description = draft.visualDNA.faceAndFeatures || '';
   const resolvedArtStylePrompt =
     draft.lockedArtStyle === 'custom'
       ? draft.lockedArtStylePrompt || getArtStyleDefaultPrompt('custom')
@@ -181,7 +182,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   };
 
   const handleAutoFillDNA = async () => {
-    if (!quickPrompt.trim() && photos.length === 0) {
+    if (!description.trim() && photos.length === 0) {
       setError(
         'Enter a brief character description or upload 1–3 reference photos first.'
       );
@@ -193,7 +194,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
 
     try {
       const result = await generateCharacterVisualDNA({
-        description: quickPrompt.trim(),
+        description: description.trim(),
         photos: photos.map((p) => toDataUri(p)),
         name: draft.name.trim(),
         role: draft.role.trim(),
@@ -230,9 +231,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
             : prev.outfits,
         lastModified: Date.now(),
       }));
-      setStatusMessage(
-        'Visual DNA and outfits auto-filled. Review or edit any detail before generating the 3-view sheet.'
-      );
+      setStatusMessage('Appearance details updated.');
     } catch (e: any) {
       setError(e?.message || 'Could not analyze character details.');
     } finally {
@@ -245,9 +244,9 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
       setError('Please enter a character name first.');
       return;
     }
-    if (!hasStructuredDNA(draft.visualDNA) && photos.length === 0 && !quickPrompt.trim()) {
+    if (!hasStructuredDNA(draft.visualDNA) && photos.length === 0) {
       setError(
-        'Fill in Visual DNA details (or click Auto-Fill Visual DNA) before generating the 3-view turnaround sheet.'
+        'Add a short description or a reference photo first.'
       );
       return;
     }
@@ -257,19 +256,8 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
     setStatusMessage(null);
 
     try {
-      const effectiveDraft: VaultCharacter =
-        !hasStructuredDNA(draft.visualDNA) && quickPrompt.trim()
-          ? {
-              ...draft,
-              visualDNA: {
-                ...draft.visualDNA,
-                faceAndFeatures: quickPrompt.trim(),
-              },
-            }
-          : draft;
-
       const prompt = composeTurnaroundSheetPrompt(
-        effectiveDraft,
+        draft,
         resolvedArtStylePrompt,
         photos.length
       );
@@ -291,9 +279,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
         turnaroundSheetUrl: compressed,
         lastModified: Date.now(),
       }));
-      setStatusMessage(
-        res.warning || 'Master 3-view turnaround sheet generated.'
-      );
+      setStatusMessage(res.warning || 'Artwork ready to review.');
     } catch (e: any) {
       setError(e?.message || 'Failed to generate 3-view turnaround sheet.');
     } finally {
@@ -417,29 +403,35 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   };
 
   const isBusy = isAnalyzingDNA || isGeneratingSheet || isTweakingSheet;
+  const hasArtwork = Boolean(draft.turnaroundSheetUrl);
+  const hasDescription = Boolean(photos.length || hasStructuredDNA(draft.visualDNA));
+
+  const navigateTo = (next: 'details' | 'artwork') => {
+    setError(null);
+    setStatusMessage(null);
+    setStep(next);
+    requestAnimationFrame(() => stepHeading.current?.focus());
+  };
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby="character-builder-title"
       onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="fixed inset-0 m-auto w-full max-w-6xl max-h-none bg-transparent p-0 backdrop:bg-slate-900/60 sm:w-[calc(100%-2rem)]"
+      className="character-builder-dialog"
     >
-      <div className="bg-white w-full max-w-6xl h-[100dvh] sm:h-[92dvh] rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+      <div className="character-builder">
         {/* Top Bar */}
-        <div className="bg-blue-950 text-white px-5 py-4 flex items-center justify-between gap-4 shrink-0 pt-safe">
+        <div className="character-builder-header">
           <div className="min-w-0">
-            <h2 id="character-builder-title" className="font-serif text-lg sm:text-xl font-bold truncate">
+            <h2 id="character-builder-title" className="character-builder-title">
               {initialCharacter ? `Edit ${draft.name || 'character'}` : 'New character'}
             </h2>
-            <p className="text-xs text-blue-200 mt-0.5">
-              Save a character to reuse in your picture books.
-            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0"
+            className="lore-icon-button"
             aria-label="Close character builder"
           >
             <X size={20} />
@@ -448,7 +440,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
 
         {/* Notifications */}
         {error && (
-          <div className="bg-red-50 border-b border-red-200 px-5 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-red-800 shrink-0">
+          <div role="alert" className="bg-red-50 border-b border-red-200 px-5 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-red-800 shrink-0">
             <div className="flex items-center gap-2">
               <AlertTriangle size={16} className="text-red-600 shrink-0" />
               <span className="font-medium">{error}</span>
@@ -464,7 +456,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
         )}
 
         {statusMessage && !error && (
-          <div className="bg-emerald-50 border-b border-emerald-200 px-5 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-emerald-900 shrink-0">
+          <div role="status" className="bg-emerald-50 border-b border-emerald-200 px-5 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-emerald-900 shrink-0">
             <div className="flex items-center gap-2">
               <Check size={15} className="text-emerald-600 shrink-0" />
               <span className="font-medium">{statusMessage}</span>
@@ -479,16 +471,15 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
           </div>
         )}
 
-        {/* Two-Column Builder Workspace */}
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-touch grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-          {/* Left Column: Identity, Photos/Text Intake, Visual DNA, Outfits */}
-          <div className="lg:col-span-7 p-5 sm:p-6 space-y-6 bg-white">
-            {/* Locked Notice */}
+        <div className="character-builder-content" key={step}>
+          {step === 'details' ? (
+          <section className="character-builder-step" aria-labelledby="character-details-heading">
+            <h3 id="character-details-heading" tabIndex={-1} ref={stepHeading}>Describe your character</h3>
             {isLocked && (
               <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
                 <div className="text-xs text-slate-700">
                   <span className="font-semibold text-slate-900">Character is locked.</span>{' '}
-                  Unlock if you want to revise Visual DNA or regenerate the turnaround sheet.
+                  Unlock to change the appearance or artwork.
                 </div>
                 <button
                   type="button"
@@ -496,32 +487,86 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-blue-400 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                 >
                   <Unlock size={13} />
-                  Unlock to Edit
+                  Unlock
                 </button>
               </div>
             )}
-
-            {/* 1. Identity & Locked Art Style */}
-            <section className="space-y-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                1. Identity &amp; Locked Art Style
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Character Name
+                  <label htmlFor="character-builder-name">
+                    Name
                   </label>
                   <input
-                    type="text"
+                    id="character-builder-name" type="text"
                     value={draft.name}
                     disabled={isLocked}
                     onChange={(e) => updateField('name', e.target.value)}
                     placeholder="e.g., Milo the Pup"
-                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                    className="w-full min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
                   />
                 </div>
-
+            <div className="character-builder-description">
+              <label htmlFor="character-builder-description">What do they look like?</label>
+              <textarea id="character-builder-description"
+                value={description}
+                disabled={isLocked}
+                onChange={(e) => updateDNA('faceAndFeatures', e.target.value)}
+                rows={3}
+                placeholder="A small brown dog with floppy ears and a red scarf."
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none disabled:opacity-60"
+              />
+            </div>
+            <div className="character-builder-photos">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  disabled={isLocked || isBusy || photos.length >= 3}
+                  className="inline-flex items-center gap-1.5 min-h-11 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition-colors disabled:opacity-45 whitespace-nowrap shrink-0"
+                >
+                  <Camera size={14} />
+                  Add photos{photos.length ? ` (${photos.length}/3)` : ''}
+                </button>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handlePhotoUpload}
+                />
+              {photos.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {photos.map((photo, idx) => (
+                    <div
+                      key={idx}
+                      className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0"
+                    >
+                      <img
+                        src={toDataUri(photo)}
+                        alt={`Uploaded reference ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePhoto(idx)}
+                          className="absolute top-1 right-1 p-1 bg-white/90 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded shadow-xs"
+                          aria-label={`Remove photo ${idx + 1}`}
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <details className="character-builder-option character-builder-advanced">
+              <summary>More character options</summary>
+            <details className="character-builder-option" name="character-options">
+              <summary>Art style and role</summary>
+              <div className="character-builder-option-body">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
                     Role
@@ -550,7 +595,6 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   />
                 </div>
               </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -595,107 +639,11 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   />
                 </div>
               </div>
-            </section>
-
-            {/* 2. Quick Start: Text Description or 1–3 Real Photos */}
-            <section className="pt-5 border-t border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    2. Build from Text or 1–3 Real Photos
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Upload 1–3 photos of a real pet or person and/or describe your character. Vision AI extracts exact left/right markings and proportions.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  disabled={isLocked || isBusy || photos.length >= 3}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition-colors disabled:opacity-45 whitespace-nowrap shrink-0"
-                >
-                  <Camera size={14} />
-                  Add Photos ({photos.length}/3)
-                </button>
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={handlePhotoUpload}
-                />
               </div>
-
-              {photos.length > 0 && (
-                <div className="flex flex-wrap items-center gap-3">
-                  {photos.map((photo, idx) => (
-                    <div
-                      key={idx}
-                      className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0"
-                    >
-                      <img
-                        src={toDataUri(photo)}
-                        alt={`Uploaded reference ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      {!isLocked && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePhoto(idx)}
-                          className="absolute top-1 right-1 p-1 bg-white/90 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded shadow-xs"
-                          aria-label={`Remove photo ${idx + 1}`}
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <textarea
-                value={quickPrompt}
-                disabled={isLocked}
-                onChange={(e) => setQuickPrompt(e.target.value)}
-                rows={2}
-                placeholder="Optional text description: e.g., Cheerful 5-year-old girl with curly chestnut pigtails, gap-tooth smile, round gold glasses, and yellow rain boots..."
-                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none disabled:opacity-60"
-              />
-
-              <div className="flex items-center justify-end">
-                <button
-                  type="button"
-                  onClick={handleAutoFillDNA}
-                  disabled={
-                    isLocked || isBusy || (!quickPrompt.trim() && photos.length === 0)
-                  }
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors disabled:opacity-45 whitespace-nowrap"
-                >
-                  {isAnalyzingDNA ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Sparkles size={14} />
-                  )}
-                  {isAnalyzingDNA
-                    ? 'Analyzing Visual DNA...'
-                    : 'Auto-Fill Visual DNA with AI'}
-                </button>
-              </div>
-            </section>
-
-            {/* 3. Structured Visual DNA (All Fields Editable) */}
-            <section className="pt-5 border-t border-slate-200 space-y-3.5">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  3. Structured Visual DNA
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Every field is editable and injected into every cover and book page prompt.
-                </p>
-              </div>
-
+            </details>
+            <details className="character-builder-option" name="character-options">
+              <summary>Appearance details</summary>
+              <div className="character-builder-option-body">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -707,20 +655,6 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                     onChange={(e) => updateDNA('buildAndScale', e.target.value)}
                     rows={2}
                     placeholder="e.g., Small compact puppy, 14 inches tall, short legs, round belly"
-                    className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Face &amp; Features
-                  </label>
-                  <textarea
-                    value={draft.visualDNA.faceAndFeatures}
-                    disabled={isLocked}
-                    onChange={(e) => updateDNA('faceAndFeatures', e.target.value)}
-                    rows={2}
-                    placeholder="e.g., Big warm amber eyes, button nose, half-flopped velvety ears, joyful smile"
                     className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
                   />
                 </div>
@@ -781,20 +715,30 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
                 />
               </div>
-            </section>
-
-            {/* 4. Outfits Wardrobe */}
-            <section className="pt-5 border-t border-slate-200 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                    <Shirt size={15} className="text-blue-600" />
-                    4. Outfits Wardrobe
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Pick a default outfit per book, or override on individual storyboard pages.
-                  </p>
-                </div>
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={handleAutoFillDNA}
+                  disabled={
+                    isLocked || isBusy || (!description.trim() && photos.length === 0)
+                  }
+                  className="editor-tool-button"
+                >
+                  {isAnalyzingDNA ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  {isAnalyzingDNA
+                    ? 'Suggesting details…'
+                    : 'Suggest appearance details'}
+                </button>
+              </div>
+              </div>
+            </details>
+            <details className="character-builder-option" name="character-options">
+              <summary>Outfits</summary>
+              <div className="character-builder-option-body">
                 {!isLocked && (
                   <button
                     type="button"
@@ -802,11 +746,9 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
                   >
                     <Plus size={13} />
-                    Add Outfit
+                    Add outfit
                   </button>
                 )}
-              </div>
-
               <div className="space-y-2.5">
                 {draft.outfits.map((outfit, idx) => (
                   <div
@@ -821,7 +763,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                         handleUpdateOutfit(outfit.id, { name: e.target.value })
                       }
                       placeholder={idx === 0 ? 'Everyday' : 'e.g., Pajamas'}
-                      className="sm:col-span-4 h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
+                      className="sm:col-span-4 min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
                     />
                     <div className="sm:col-span-8 flex items-center gap-2">
                       <input
@@ -834,7 +776,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                           })
                         }
                         placeholder="Describe exact clothing, colors, collar, shoes, or hat..."
-                        className="flex-1 h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
+                        className="flex-1 min-w-0 min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
                       />
                       {!isLocked && draft.outfits.length > 1 && (
                         <button
@@ -850,21 +792,14 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   </div>
                 ))}
               </div>
-            </section>
-          </div>
-
-          {/* Right Column: Master 3-View Turnaround Sheet Studio */}
-          <div className="lg:col-span-5 p-5 sm:p-6 bg-slate-50 flex flex-col space-y-5">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Master 3-View Turnaround Sheet
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Front, 3/4, and Back full-body views on plain white background with zero text. Passed as ground truth to every book page.
-              </p>
-            </div>
-
-            {/* Turnaround Sheet Canvas */}
+              </div>
+            </details>
+            </details>
+          </section>
+          ) : (
+          <section className="character-builder-step" aria-labelledby="character-artwork-heading">
+            <h3 id="character-artwork-heading" tabIndex={-1} ref={stepHeading}>Character artwork</h3>
+            {hasArtwork || isGeneratingSheet ? (
             <div className="w-full aspect-video rounded-xl bg-white border border-slate-200 overflow-hidden relative flex items-center justify-center shadow-xs">
               {draft.turnaroundSheetUrl ? (
                 <img
@@ -890,19 +825,24 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   <Loader2 size={28} className="animate-spin mb-2" />
                   <span className="text-xs font-semibold">
                     {isTweakingSheet
-                      ? 'Applying targeted tweak to 3-view sheet...'
-                      : 'Illustrating Front · 3/4 · Back turnaround sheet...'}
+                      ? 'Applying changes…'
+                      : 'Generating artwork…'}
                   </span>
                 </div>
               )}
             </div>
-
-            {/* Generate / Regenerate Button */}
+            ) : (
+              <p className="character-builder-help">{hasDescription ? "Generate a reference sheet showing the character from three angles." : "Go back and add a description or reference photo to generate artwork."}</p>
+            )}
+            {hasArtwork && !isLocked && (
+            <details className="character-builder-option" name="character-options">
+              <summary>Revise artwork</summary>
+              <div className="character-builder-option-body">
             <button
               type="button"
               onClick={handleGenerateTurnaround}
               disabled={isLocked || isBusy}
-              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 shadow-xs"
+              className="editor-tool-button"
             >
               {isGeneratingSheet ? (
                 <Loader2 size={16} className="animate-spin" />
@@ -910,16 +850,13 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                 <Wand2 size={16} />
               )}
               {draft.turnaroundSheetUrl
-                ? 'Regenerate 3-View Sheet'
-                : 'Generate 3-View Sheet'}
+                ? 'Regenerate artwork'
+                : 'Generate artwork'}
             </button>
-
-            {/* Lightweight Tweak Sheet Control + 1-Step Undo */}
-            {draft.turnaroundSheetUrl && (
               <div className="pt-4 border-t border-slate-200 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Tweak Sheet (Image-to-Image Edit)
+                  <label htmlFor="character-artwork-tweak" className="text-xs font-semibold text-slate-700">
+                    Artwork changes
                   </label>
                   {draft.previousTurnaroundSheetUrl && !isLocked && (
                     <button
@@ -929,13 +866,13 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                       className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-blue-700 transition-colors disabled:opacity-45"
                     >
                       <RotateCcw size={12} />
-                      Undo Tweak
+                      Undo change
                     </button>
                   )}
                 </div>
 
-                <div className="flex gap-2">
-                  <input
+                <div className="flex flex-wrap gap-2">
+                  <input id="character-artwork-tweak"
                     type="text"
                     value={tweakInput}
                     disabled={isLocked || isBusy}
@@ -947,7 +884,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                       }
                     }}
                     placeholder="e.g., make ears floppier, red collar"
-                    className="flex-1 h-10 px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-100"
+                    className="flex-1 min-w-0 min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-100"
                   />
                   <button
                     type="button"
@@ -955,90 +892,31 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                     disabled={isLocked || isBusy || !tweakInput.trim()}
                     className="px-3.5 h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-45 whitespace-nowrap shrink-0"
                   >
-                    {isTweakingSheet ? 'Tweaking...' : 'Tweak Sheet'}
+                    {isTweakingSheet ? 'Tweaking...' : 'Apply change'}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Edits your current turnaround sheet directly while preserving Front, 3/4, and Back poses.
-                </p>
               </div>
+              </div>
+            </details>
             )}
-
-            {/* Quick Status Readout */}
-            <div className="mt-auto pt-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-              <div className="flex items-center justify-between">
-                <span>Status</span>
-                <span className="font-semibold text-slate-900">
-                  {isLocked ? 'Locked for Series Reuse' : 'Draft'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Art Style</span>
-                <span className="font-medium text-slate-700">
-                  {CHILDRENS_ART_STYLE_PRESETS.find((p) => p.id === draft.lockedArtStyle)?.label ||
-                    draft.lockedArtStyle}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Outfits Saved</span>
-                <span className="font-mono tabular-nums font-medium text-slate-700">
-                  {draft.outfits.length}
-                </span>
-              </div>
-            </div>
-          </div>
+          </section>
+          )}
         </div>
-
-        {/* Modal Footer Actions */}
-        <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-          >
-            Cancel
-          </button>
-
-          <div className="flex items-center gap-2.5">
-            {!isLocked && (
-              <button
-                type="button"
-                onClick={() => handleSaveCharacter('draft')}
-                disabled={isBusy}
-                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors disabled:opacity-45 whitespace-nowrap"
-              >
-                Save Draft
-              </button>
-            )}
-
-            {isLocked ? (
-              <button
-                type="button"
-                onClick={() => handleSaveCharacter('locked')}
-                disabled={isBusy}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-blue-950 hover:bg-blue-900 text-white text-sm font-semibold transition-colors disabled:opacity-45 whitespace-nowrap"
-              >
-                <Check size={15} />
-                Save Changes
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleSaveCharacter('locked')}
-                disabled={isBusy || !draft.turnaroundSheetUrl}
-                title={
-                  draft.turnaroundSheetUrl
-                    ? 'Lock character for consistent reuse across books'
-                    : 'Generate a 3-view turnaround sheet first to lock this character'
-                }
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-blue-950 hover:bg-blue-900 text-white text-sm font-semibold transition-colors disabled:opacity-45 whitespace-nowrap"
-              >
-                <Lock size={14} />
-                Lock Character
-              </button>
-            )}
-          </div>
-        </div>
+        <footer className="character-builder-footer">
+          {step === 'artwork' && <button type="button" className="character-builder-link" disabled={isBusy} onClick={() => navigateTo('details')}>Back</button>}
+          {!isLocked && draft.name.trim() && <button type="button" className="character-builder-link" disabled={isBusy} onClick={() => handleSaveCharacter('draft')}>Save draft</button>}
+          {step === 'details' ? (
+            <button type="button" className="editor-primary" disabled={isBusy || !draft.name.trim()} onClick={() => navigateTo('artwork')}>Continue to artwork</button>
+          ) : isLocked || hasArtwork ? (
+            <button type="button" className="editor-primary" disabled={isBusy} onClick={() => handleSaveCharacter('locked')}>
+              {isLocked ? 'Save changes' : 'Save and lock'}
+            </button>
+          ) : (
+            <button type="button" className="editor-primary" disabled={isBusy || !hasDescription} onClick={handleGenerateTurnaround}>
+              {isGeneratingSheet ? 'Generating artwork…' : 'Generate artwork'}
+            </button>
+          )}
+        </footer>
       </div>
     </dialog>
   );

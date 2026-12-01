@@ -43,6 +43,7 @@ import {
 import { Notification } from './Notification';
 import { CartoonMovieStudio } from './CartoonMovieStudio';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
+import { EditorOptions } from './EditorChrome';
 import {
   BookOpen,
   ChevronLeft,
@@ -63,7 +64,6 @@ import {
   Sliders,
   Sparkles,
   Square,
-  Type,
   UserCheck,
   Volume2,
   Wand2,
@@ -160,7 +160,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'single' : 'spread'
   );
   const [showKdpGuides, setShowKdpGuides] = useState(false);
-  const [showTypographyPanel, setShowTypographyPanel] = useState(false);
+  const [showStudioTools, setShowStudioTools] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [showMovieStudio, setShowMovieStudio] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
@@ -1287,21 +1287,41 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         {/* Main Studio Workspace */}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-50 md:h-full md:overflow-hidden">
           {/* Studio Top Toolbar */}
-          <div className="editor-kids-tools shrink-0 z-20">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="editor-kids-tools shrink-0">
               {(!isSidebarOpen || isMobileViewport) && (
                 <button
                   type="button"
                   onClick={() => setIsSidebarOpen(true)}
                   className="editor-tool-button"
-                  aria-label="Open page rail"
+                  aria-label="Pages"
                   aria-haspopup={isMobileViewport ? 'dialog' : undefined}
                   aria-expanded={isSidebarOpen}
                 >
                   <Menu size={18} aria-hidden="true" /> <span>Pages</span>
                 </button>
               )}
-
+            <button type="button" className="editor-tool-button" aria-haspopup="dialog" onClick={() => setShowStudioTools(true)}>
+              <Sliders size={16} aria-hidden="true" /> Tools
+            </button>
+            <button type="button" className="editor-tool-button ml-auto" aria-haspopup="dialog" onClick={() => setShowExportModal(true)}>
+              <Download size={16} aria-hidden="true" /> Export
+            </button>
+          </div>
+          {isBatchGenerating && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
+              <p role="status" className="text-sm text-slate-700">Illustrating {batchProgress?.done ?? 0} of {batchProgress?.total ?? 0} pages</p>
+              <button type="button" className="editor-tool-button" onClick={() => { cancelBatchRef.current = true; }}><Pause size={16} aria-hidden="true" /> Pause</button>
+            </div>
+          )}
+          {showStudioTools && (
+            <LibraryDialog title="Studio tools" onClose={() => setShowStudioTools(false)}>
+              <div className="space-y-3">
+                <div className="library-action-list">
+                  {missingCount > 0 && <LibraryAction icon={<Wand2 size={18} />} disabled={isBatchGenerating} onClick={() => { setShowStudioTools(false); void handleGenerateAllMissing(); }}>Illustrate {missingCount} remaining {missingCount === 1 ? "page" : "pages"}</LibraryAction>}
+                  <LibraryAction icon={<Film size={18} />} disabled={!pages.length} onClick={() => { stopAudio(); setShowStudioTools(false); setShowMovieStudio(true); }}>Make a video</LibraryAction>
+                </div>
+                <EditorOptions title="Preview and print guides" group="studio-tools">
+                  <div className="flex flex-wrap gap-2">
               {/* Spread / Single Toggle */}
               <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
                 <button
@@ -1317,7 +1337,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                   title="2-Page Spread View"
                 >
                   <Columns2 size={14} />
-                  <span className="hidden sm:inline">Spread</span>
+                  <span >Spread</span>
                 </button>
                 <button
                   type="button"
@@ -1332,7 +1352,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                   title="Single Page View"
                 >
                   <BookOpen size={14} />
-                  <span className="hidden sm:inline">Single</span>
+                  <span >Single</span>
                 </button>
               </div>
 
@@ -1350,88 +1370,13 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 title="Toggle KDP Bleed & Safe-Zone Guides"
               >
                 <Ruler size={14} />
-                <span className="hidden sm:inline">Guides</span>
+                <span >Guides</span>
               </button>
-
-              {/* Typography Panel Toggle */}
-              <button
-                type="button"
-                onClick={() => setShowTypographyPanel(!showTypographyPanel)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                  showTypographyPanel
-                    ? 'bg-blue-50 text-blue-700 border-blue-200'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-                aria-label="Typography and backdrop settings"
-                aria-expanded={showTypographyPanel}
-                title="Typography & Backdrop Settings"
-              >
-                <Type size={14} />
-                <span className="hidden sm:inline">Type</span>
-              </button>
-            </div>
-
-            {/* Right Toolbar Actions: Batch Generate + Export */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {isBatchGenerating ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    cancelBatchRef.current = true;
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold transition-colors"
-                >
-                  <Pause size={14} />
-                  Pause ({batchProgress?.done ?? 0}/{batchProgress?.total ?? 0})
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleGenerateAllMissing}
-                  disabled={missingCount === 0}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-45"
-                  title="Generate all missing illustrations sequentially"
-                >
-                  <Wand2 size={14} />
-                  <span className="hidden sm:inline">
-                    {missingCount > 0
-                      ? `Illustrate All (${missingCount})`
-                      : 'All Pages Illustrated'}
-                  </span>
-                  <span className="sm:hidden">Art ({missingCount})</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  stopAudio();
-                  setShowMovieStudio(true);
-                }}
-                disabled={pages.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold shadow-xs transition-colors disabled:opacity-45 whitespace-nowrap shrink-0"
-                title="Turn this illustrated book into an animated cartoon video"
-              >
-                <Film size={14} className="text-blue-600" />
-                <span className="hidden sm:inline">Animate Video</span>
-                <span className="sm:hidden">Video</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowExportModal(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0"
-              >
-                <Download size={14} />
-                <span>Export</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Collapsible Typography Bar */}
-          {showTypographyPanel && (
-            <div className="bg-blue-50/60 border-b border-blue-100 px-4 py-3 flex flex-wrap items-center gap-4 text-xs shrink-0">
-              <div className="flex items-center gap-1.5">
+                  </div>
+                </EditorOptions>
+                <EditorOptions title="Typography" group="studio-tools">
+<div className="grid gap-4 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={`${fieldId}-font`} className="font-semibold text-slate-700">Font</label>
                 <select
                   id={`${fieldId}-font`}
@@ -1454,7 +1399,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={`${fieldId}-font-size`} className="font-semibold text-slate-700">
                   Size ({config.typography.fontSize}px)
                 </label>
@@ -1476,7 +1421,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 />
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-slate-600">Color:</span>
                 <input
                   type="color"
@@ -1493,7 +1438,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 />
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={`${fieldId}-blend`} className="font-semibold text-slate-700">Text backdrop</label>
                 <select
                   id={`${fieldId}-blend`}
@@ -1519,8 +1464,39 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 </select>
               </div>
             </div>
+                </EditorOptions>
+                <EditorOptions title="Narration" group="studio-tools">
+                  <label className="mb-2 block text-sm font-semibold" htmlFor={fieldId + "-narrator"}>Narration voice</label>
+                  <select
+                    id={fieldId + "-narrator"}
+                    value={resolveVoice(project.audioVoice)}
+                    onChange={(e) => {
+                      stopAudio();
+                      onUpdateProject({ audioVoice: e.target.value });
+                    }}
+                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none text-slate-700 font-medium"
+                  >
+                    <option value="Kore">Kore (Clear)</option>
+                    <option value="Puck">Puck (Upbeat)</option>
+                    <option value="Fenrir">Fenrir (Deep)</option>
+                    <option value="Charon">Charon (Warm)</option>
+                    <option value="Zephyr">Zephyr (Bright)</option>
+                    <option value="Aoede">Aoede (Soft)</option>
+                  </select>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer select-none px-2 py-1 rounded-lg hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      checked={autoReadBook}
+                      onChange={(e) => setAutoReadBook(e.target.checked)}
+                      className="rounded accent-blue-600"
+                    />
+                    <Volume2 size={13} className="text-blue-600" />
+                    Read continuously
+                  </label>
+                </EditorOptions>
+              </div>
+            </LibraryDialog>
           )}
-
           {/* Scrollable Preview & Inspector Canvas */}
           <div className="flex-1 min-h-0 md:overflow-y-auto scroll-touch px-4 py-5 sm:px-6 space-y-6 pb-24 pb-safe">
             {/* Book Spread / Single Preview */}
@@ -1554,22 +1530,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
                 {/* Read-Aloud Player */}
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <select
-                    aria-label="Narration voice"
-                    value={resolveVoice(project.audioVoice)}
-                    onChange={(e) => {
-                      stopAudio();
-                      onUpdateProject({ audioVoice: e.target.value });
-                    }}
-                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none text-slate-700 font-medium"
-                  >
-                    <option value="Kore">Kore (Clear)</option>
-                    <option value="Puck">Puck (Upbeat)</option>
-                    <option value="Fenrir">Fenrir (Deep)</option>
-                    <option value="Charon">Charon (Warm)</option>
-                    <option value="Zephyr">Zephyr (Bright)</option>
-                    <option value="Aoede">Aoede (Soft)</option>
-                  </select>
 
                   <button
                     type="button"
@@ -1588,19 +1548,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                     ) : (
                       <Play size={13} fill="currentColor" />
                     )}
-                    {isPlaying ? 'Stop' : 'Read Page'}
+                    {isPlaying ? 'Stop' : 'Read page'}
                   </button>
 
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer select-none px-2 py-1 rounded-lg hover:bg-slate-50">
-                    <input
-                      type="checkbox"
-                      checked={autoReadBook}
-                      onChange={(e) => setAutoReadBook(e.target.checked)}
-                      className="rounded accent-blue-600"
-                    />
-                    <Volume2 size={13} className="text-blue-600" />
-                    Auto-Read Book
-                  </label>
                 </div>
 
                 <button
@@ -1622,14 +1572,10 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
             {/* Active Page Inspector & Live Editor */}
             {activePage && (
-              <div className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-5">
+              <div className="max-w-4xl mx-auto" key={activePage.id}>
+                <EditorOptions title={`Edit page ${activePage.pageNumber}`}>
+                  <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <Sliders size={15} className="text-blue-600" />
-                    <h4 className="font-bold text-sm text-slate-900">
-                      Edit page {activePage.pageNumber}
-                    </h4>
-                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {activePage.imageBase64 && (
                       <button
@@ -1876,6 +1822,8 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                     </div>
                   </div>
                 </div>
+                  </div>
+                </EditorOptions>
               </div>
             )}
           </div>

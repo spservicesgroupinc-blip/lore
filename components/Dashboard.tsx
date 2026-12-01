@@ -527,7 +527,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {libraryFilter === 'characters' ? (
           <CharacterVaultView
             characters={vaultCharacters}
-            onCreateNew={handleOpenNewCharacter}
             onEdit={handleOpenEditCharacter}
             onDuplicate={(char) => onDuplicateVaultCharacter?.(char)}
             onToggleLock={(char) => onToggleLockVaultCharacter?.(char)}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BookOutline,
   CharacterBibleEntry,
@@ -16,8 +16,9 @@ import { getCharacterSheetImage } from '../services/characterVault';
 import {
   ArrowDown,
   ArrowUp,
-  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Image as ImageIcon,
   Loader2,
   Plus,
@@ -27,6 +28,7 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
+import { EditorOptions } from './EditorChrome';
 
 interface KidsStoryboardBuilderProps {
   outline: BookOutline;
@@ -68,6 +70,9 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   isGeneratingCover,
   onContinueToStudio,
 }) => {
+  const [selectedPageId, setSelectedPageId] = useState(pages[0]?.id ?? '');
+  const selectedPageIndex = Math.max(0, pages.findIndex((page) => page.id === selectedPageId));
+  const page = pages[selectedPageIndex];
   const kdpSummary = calculateKdpInteriorPages(pages);
   const trim = getTrimSpec(config.trimSize);
 
@@ -141,10 +146,13 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
       layout: defaultLayout,
       imageStatus: 'idle',
     };
+    setSelectedPageId(newPage.id);
     onUpdatePages(reindex([...pages, newPage]));
   };
 
   const deletePage = (id: string) => {
+    if (!window.confirm('Delete this page from the storyboard?')) return;
+    setSelectedPageId(pages[selectedPageIndex + 1]?.id ?? pages[selectedPageIndex - 1]?.id ?? '');
     onUpdatePages(reindex(pages.filter((p) => p.id !== id)));
   };
 
@@ -160,221 +168,46 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   return (
     <div className="editor-storyboard max-w-5xl mx-auto space-y-5 sm:space-y-8">
       <div className="editor-heading">
-        <span className="editor-step-eyebrow">Step 2 of 3</span>
         <h1>Review your story</h1>
-        <p>Review each page’s text and illustration prompt before generating artwork.</p>
       </div>
 
-      <div className="editor-outline-cover">
-        <div className="flex flex-col-reverse md:flex-row gap-5 md:gap-8 items-start">
-          {/* Cover Preview */}
-          <div className="w-full md:w-56 shrink-0 flex flex-col items-center">
-            <div
-              className="w-36 max-w-full md:w-56 rounded-xl overflow-hidden border-2 border-slate-200 bg-slate-50 shadow-md flex items-center justify-center relative"
-              style={{ aspectRatio: `${trim.widthIn} / ${trim.heightIn}` }}
-            >
-              {outline.coverImage ? (
-                <img
-                  src={toDataUri(outline.coverImage)}
-                  alt="Children's Book Cover"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="text-center p-4 text-slate-500">
-                  <ImageIcon size={32} className="mx-auto mb-2" aria-hidden="true" />
-                  <p className="text-xs font-semibold">
-                    No front cover
-                  </p>
-                </div>
-              )}
-              {isGeneratingCover && (
-                <div className="absolute inset-0 bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center text-blue-600">
-                  <Loader2 size={28} className="animate-spin mb-2" />
-                  <span className="text-xs font-bold">Generating cover…</span>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={onGenerateCover}
-              disabled={isGeneratingCover}
-              className="editor-tool-button mt-3 w-full"
-            >
-              {isGeneratingCover ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Wand2 size={14} />
-              )}
-              {outline.coverImage ? 'Regenerate cover' : 'Generate cover art'}
-            </button>
-          </div>
-
-          {/* Book Metadata Fields */}
-          <div className="flex-1 w-full space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm text-slate-600">Ages {config.ageGroup}, {trim.shortLabel}</span>
-              <button
-                type="button"
-                onClick={onRegenerateStoryboard}
-                disabled={isRegenerating}
-                className="editor-tool-button"
-              >
-                <RefreshCw
-                  size={13}
-                  className={isRegenerating ? 'animate-spin' : ''}
-                />
-                {isRegenerating ? 'Regenerating…' : 'Regenerate storyboard'}
-              </button>
-            </div>
-
-            <div>
-              <label htmlFor="storyboard-title" className="mb-1 block text-sm font-semibold text-slate-700">
-                Book title
-              </label>
-              <input
-                type="text"
-                id="storyboard-title"
-                value={outline.title}
-                onChange={(e) =>
-                  onUpdateOutline({ ...outline, title: e.target.value })
-                }
-                className="w-full text-2xl sm:text-3xl font-serif font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="storyboard-byline" className="mb-1 block text-sm font-semibold text-slate-700">
-                  Author credit
-                </label>
-                <input
-                  type="text"
-                  id="storyboard-byline"
-                  value={authorName}
-                  onChange={(e) => onAuthorNameChange(e.target.value)}
-                  placeholder="Author / Creator name"
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="storyboard-dedication" className="mb-1 block text-sm font-semibold text-slate-700">
-                  Dedication
-                </label>
-                <input
-                  type="text"
-                  id="storyboard-dedication"
-                  value={config.dedication || ''}
-                  onChange={(e) => onUpdateConfig({ dedication: e.target.value })}
-                  placeholder="For every curious little explorer..."
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm italic text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="storyboard-synopsis" className="mb-1 block text-sm font-semibold text-slate-700">
-                Back-cover synopsis
-              </label>
-              <textarea
-                id="storyboard-synopsis"
-                value={outline.description}
-                onChange={(e) =>
-                  onUpdateOutline({ ...outline, description: e.target.value })
-                }
-                rows={2}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-              />
-            </div>
-          </div>
+      <section className="space-y-3" aria-label="Story pages">
+        <div className="storyboard-page-nav">
+          {page && (
+            <>
+              <button type="button" className="editor-tool-button" aria-label="Previous story page" disabled={selectedPageIndex === 0} onClick={() => setSelectedPageId(pages[selectedPageIndex - 1].id)}><ChevronLeft size={18} aria-hidden="true" /></button>
+              <select className="editor-input" aria-label="Story page" value={page.id} onChange={(event) => setSelectedPageId(event.target.value)}>
+                {pages.map((item) => <option key={item.id} value={item.id}>Page {item.pageNumber} of {pages.length}</option>)}
+              </select>
+              <button type="button" className="editor-tool-button" aria-label="Next story page" disabled={selectedPageIndex >= pages.length - 1} onClick={() => setSelectedPageId(pages[selectedPageIndex + 1].id)}><ChevronRight size={18} aria-hidden="true" /></button>
+            </>
+          )}
+          {!page && <button type="button" className="editor-tool-button" onClick={addPage}><Plus size={16} aria-hidden="true" /> Add page</button>}
         </div>
-      </div>
-
-      {/* Page Count Summary Banner */}
-      <div
-        className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
-          kdpSummary.needsPadding
-            ? 'bg-blue-50 border-blue-200 text-blue-950'
-            : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-        }`}
-      >
-        <div className="flex items-center gap-2 font-medium">
-          <CheckCircle2
-            size={16}
-            className={kdpSummary.needsPadding ? 'text-blue-600 shrink-0' : 'text-emerald-600 shrink-0'}
-          />
-          <span>
-            <strong>{pages.length}</strong> illustrated story{' '}
-            {pages.length === 1 ? 'page' : 'pages'} →{' '}
-            <strong>{kdpSummary.rawTotalPages}</strong> total interior pages
-            ({kdpSummary.frontMatterPages} front matter + {kdpSummary.storyInteriorPages}{' '}
-            story + {kdpSummary.closingEndPages} end matter).
-            {kdpSummary.needsPadding
-              ? ' Short-format book ready to export as-is (optional 24p auto-pad available for KDP paperbacks).'
-              : ' Ready for digital, home print, and KDP 24+ page paperbacks.'}
-          </span>
-        </div>
-        <span className="font-mono text-[11px] opacity-80">
-          Target: {config.targetPageCount}p
-        </span>
-      </div>
-
-      {/* Page-by-Page Storyboard List */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-slate-800">Story pages ({pages.length})</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            {hasFacingPages && (
-              <button
-                type="button"
-                onClick={convertAllToFullBleed}
-                className="flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors"
-                title="Switch all pages to full-bleed art so every single page is illustrated"
-              >
-                <Wand2 size={13} />
-                Illustrate Every Page
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={addPage}
-              className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
-            >
-              <Plus size={14} />
-              Add Page
-            </button>
-          </div>
-        </div>
-
         <div className="space-y-4">
-          {pages.map((page, index) => (
+          {page && (
             <div
               key={page.id}
-              className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs hover:border-blue-200 transition-colors"
+              className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5"
             >
               {/* Top row */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="w-7 h-7 rounded-lg bg-blue-950 text-white text-xs font-bold flex items-center justify-center">
-                    {page.pageNumber}
-                  </span>
                   <span className="font-bold text-sm text-slate-800">
                     {page.layout === 'facing-text-left-art-right'
-                      ? `Spread ${page.pageNumber} (2 Interior Pages)`
+                      ? `Spread ${page.pageNumber}`
                       : `Page ${page.pageNumber}`}
                   </span>
-                  {page.imageBase64 && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Illustrated
-                    </span>
-                  )}
                 </div>
 
-                <div className="editor-storyboard-page-tools">
+                <details className="storyboard-page-actions">
+                  <summary>Page actions</summary>
+                  <div className="editor-storyboard-page-tools">
+                  <button type="button" className="editor-tool-button" onClick={addPage}>Add page</button>
                   <button
                     type="button"
-                    disabled={index === 0}
-                    onClick={() => movePage(index, -1)}
+                    disabled={selectedPageIndex === 0}
+                    onClick={() => movePage(selectedPageIndex, -1)}
                     className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg disabled:opacity-30 transition-colors"
                     aria-label="Move page up" title="Move page up"
                   >
@@ -382,8 +215,8 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={index === pages.length - 1}
-                    onClick={() => movePage(index, 1)}
+                    disabled={selectedPageIndex === pages.length - 1}
+                    onClick={() => movePage(selectedPageIndex, 1)}
                     className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg disabled:opacity-30 transition-colors"
                     aria-label="Move page down" title="Move page down"
                   >
@@ -397,7 +230,8 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   >
                     <Trash2 size={15} />
                   </button>
-                </div>
+                  </div>
+                </details>
               </div>
 
               <div>
@@ -410,7 +244,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   onChange={(e) =>
                     updatePage(page.id, { storyText: e.target.value })
                   }
-                  rows={3}
+                  rows={5}
                   placeholder="Write the read-aloud text for this page..."
                   className="w-full p-3 bg-white border border-slate-200 rounded-lg font-serif text-sm sm:text-base text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none"
                 />
@@ -552,21 +386,140 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                 </div>
               </details>
             </div>
-          ))}
+          )}
         </div>
 
-        <div className="flex justify-center pt-2">
-          <button
-            type="button"
-            onClick={addPage}
-            className="flex items-center gap-2 text-slate-500 hover:text-blue-600 font-bold border-2 border-dashed border-slate-200 hover:border-blue-300 px-6 py-3 rounded-xl transition-all hover:bg-blue-50 text-sm"
-          >
-            <Plus size={16} />
-            Add Another Page
-          </button>
+
+      </section>
+      <EditorOptions title="Book details and cover">
+      <div className="min-w-0">
+        <div className="flex flex-col-reverse md:flex-row gap-5 md:gap-8 items-start">
+          {/* Cover Preview */}
+          <div className="w-full md:w-56 shrink-0 flex flex-col items-center">
+            <div
+              className="w-36 max-w-full md:w-56 rounded-xl overflow-hidden border-2 border-slate-200 bg-slate-50 shadow-md flex items-center justify-center relative"
+              style={{ aspectRatio: `${trim.widthIn} / ${trim.heightIn}` }}
+            >
+              {outline.coverImage ? (
+                <img
+                  src={toDataUri(outline.coverImage)}
+                  alt="Children's Book Cover"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="text-center p-4 text-slate-500">
+                  <ImageIcon size={32} className="mx-auto mb-2" aria-hidden="true" />
+                  <p className="text-xs font-semibold">
+                    No front cover
+                  </p>
+                </div>
+              )}
+              {isGeneratingCover && (
+                <div className="absolute inset-0 bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center text-blue-600">
+                  <Loader2 size={28} className="animate-spin mb-2" />
+                  <span className="text-xs font-bold">Generating cover…</span>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onGenerateCover}
+              disabled={isGeneratingCover}
+              className="editor-tool-button mt-3 w-full"
+            >
+              {isGeneratingCover ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Wand2 size={14} />
+              )}
+              {outline.coverImage ? 'Regenerate cover' : 'Generate cover art'}
+            </button>
+          </div>
+
+          {/* Book Metadata Fields */}
+          <div className="flex-1 w-full space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-slate-600">{kdpSummary.rawTotalPages} interior pages</span>
+              <button
+                type="button"
+                onClick={onRegenerateStoryboard}
+                disabled={isRegenerating}
+                className="editor-tool-button"
+              >
+                <RefreshCw
+                  size={13}
+                  className={isRegenerating ? 'animate-spin' : ''}
+                />
+                {isRegenerating ? 'Regenerating…' : 'Regenerate storyboard'}
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="storyboard-title" className="mb-1 block text-sm font-semibold text-slate-700">
+                Book title
+              </label>
+              <input
+                type="text"
+                id="storyboard-title"
+                value={outline.title}
+                onChange={(e) =>
+                  onUpdateOutline({ ...outline, title: e.target.value })
+                }
+                className="w-full text-2xl sm:text-3xl font-serif font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="storyboard-byline" className="mb-1 block text-sm font-semibold text-slate-700">
+                  Author credit
+                </label>
+                <input
+                  type="text"
+                  id="storyboard-byline"
+                  value={authorName}
+                  onChange={(e) => onAuthorNameChange(e.target.value)}
+                  placeholder="Author / Creator name"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="storyboard-dedication" className="mb-1 block text-sm font-semibold text-slate-700">
+                  Dedication
+                </label>
+                <input
+                  type="text"
+                  id="storyboard-dedication"
+                  value={config.dedication || ''}
+                  onChange={(e) => onUpdateConfig({ dedication: e.target.value })}
+                  placeholder="For every curious little explorer..."
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm italic text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="storyboard-synopsis" className="mb-1 block text-sm font-semibold text-slate-700">
+                Back-cover synopsis
+              </label>
+              <textarea
+                id="storyboard-synopsis"
+                value={outline.description}
+                onChange={(e) =>
+                  onUpdateOutline({ ...outline, description: e.target.value })
+                }
+                rows={2}
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
+
+        {hasFacingPages && <button type="button" className="editor-tool-button mt-3" onClick={convertAllToFullBleed}>Switch all spreads to full-page art</button>}
+      </EditorOptions>
       <div className="editor-stage-action">
         <button
           type="button"
@@ -576,7 +529,6 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
         >
           Continue to illustration <Wand2 size={17} aria-hidden="true" />
         </button>
-        <p>Next, generate artwork and prepare your book for export.</p>
       </div>
     </div>
   );

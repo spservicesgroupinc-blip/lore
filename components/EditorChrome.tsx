@@ -62,9 +62,9 @@ export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpen
   );
 }
 
-export function EditorOptions({ title, summary, children }: { title: string; summary?: string; children: ReactNode }) {
+export function EditorOptions({ title, summary, group, children }: { title: string; summary?: string; group?: string; children: ReactNode }) {
   return (
-    <details className="editor-options">
+    <details className="editor-options" name={group}>
       <summary>
         <span>{title}</span>
         {summary && <span className="editor-options-value">{summary}</span>}

@@ -31,6 +31,7 @@ import {
 import { useModalDialog } from '../hooks/useModalDialog';
 
 interface SourceInputProps {
+  compact?: boolean;
   sources: Source[];
   onUpdate: (sources: Source[]) => void;
 }
@@ -75,7 +76,7 @@ const fillRoundedBar = (
   ctx.fill();
 };
 
-export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) => {
+export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, compact = false }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -1022,24 +1023,8 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
     editingSource.rawTranscript.trim() !==
       (editingSource.transcription || '').trim();
 
-  return (
-    <div className="editor-sources">
-      <div className="editor-source-actions" aria-label="Add source material">
-        <button
-          type="button"
-          className="editor-source-add"
-          disabled={isRecording}
-          onClick={() => {
-            setError(null);
-            setEditingSourceId(null);
-            setNoteTitle('');
-            setNoteText('');
-            setEditorTab('note');
-            setIsAddingNote(true);
-          }}
-        >
-          <NotebookPen size={18} aria-hidden="true" /> Write note
-        </button>
+  const otherSourceActions = (
+    <>
         <button type="button" disabled={isRecording} onClick={() => beginMicCapture()}>
           <Mic size={18} aria-hidden="true" /> Record audio
         </button>
@@ -1063,6 +1048,33 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
         >
           <ImageIcon size={18} aria-hidden="true" /> Add image
         </button>
+    </>
+  );
+
+  return (
+    <div className="editor-sources">
+      <div className={`editor-source-actions${compact ? " is-compact" : ""}`} aria-label="Add source material">
+        <button
+          type="button"
+          className="editor-source-add"
+          disabled={isRecording}
+          onClick={() => {
+            setError(null);
+            setEditingSourceId(null);
+            setNoteTitle('');
+            setNoteText('');
+            setEditorTab('note');
+            setIsAddingNote(true);
+          }}
+        >
+          <NotebookPen size={18} aria-hidden="true" /> {compact ? 'Write a note' : 'Write note'}
+        </button>
+        {compact ? (
+          <details className="editor-source-picker">
+            <summary>Other sources <ChevronDown size={16} aria-hidden="true" /></summary>
+            <div className="editor-source-picker-items">{otherSourceActions}</div>
+          </details>
+        ) : otherSourceActions}
       </div>
 
       <input type="file" ref={fileInputRef} hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac" onChange={handleAudioUpload} />
@@ -1375,7 +1387,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
       )}
 
       {/* Source List */}
-      <div>
+      {(!compact || sources.length > 0) && <div>
         <div className="editor-source-list-heading">
           <h3>Added materials</h3>
           <span>{sources.length}</span>
@@ -1558,7 +1570,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate }) =
             );
           })}
         </div>
-      </div>
+      </div>}
     </div>
   );
 };

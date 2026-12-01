@@ -127,7 +127,6 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
       ? Math.max(2, Math.floor(storySlots / 2))
       : storySlots;
   const ageGroup = CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup);
-  const storyStyle = CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle);
   const artStyle = CHILDRENS_ART_STYLE_PRESETS.find(({ id }) => id === config.artStylePreset);
   const pageCount = Number(pageCountDraft);
   const pageCountInvalid = pageCountDraft !== null && (!Number.isInteger(pageCount) || pageCount < 6 || pageCount > 48);
@@ -408,48 +407,30 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 editor-kids-setup max-w-4xl mx-auto space-y-4 sm:space-y-5">
       <div className="editor-heading">
-        <span className="editor-step-eyebrow">Step 1 of 3</span>
         <h1>Tell your story</h1>
-        <p>Start with a note, recording, or image. Lore will turn it into a storyboard using the story plan below.</p>
+        <p>Add a note, recording, or image to start your storyboard.</p>
       </div>
 
       <section aria-label="Story sources">
         <SourceInput
           sources={project.sources}
+          compact
           onUpdate={(newSources) => onUpdateProject({ sources: newSources })}
         />
       </section>
 
-      <section className="kids-story-plan" aria-labelledby="kids-story-plan-title">
-        <div className="kids-story-plan-heading">
-          <h2 id="kids-story-plan-title">Book settings</h2>
-        </div>
-        <dl className="kids-story-plan-grid">
-          <div><dt>Audience</dt><dd>{ageGroup?.label || `Ages ${config.ageGroup}`}</dd></div>
-          <div><dt>Length</dt><dd>{config.targetPageCount} pages</dd></div>
-          <div><dt>Story</dt><dd>{storyStyle?.label || config.storyStyle}</dd></div>
-          <div><dt>Artwork</dt><dd>{artStyle?.label || config.artStylePreset}</dd></div>
-        </dl>
-        <div className="kids-story-plan-footer">
-          <span>{trimSpec.shortLabel} · {preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'}{characterBible.length > 0 ? ` · ${characterBible.length} ${characterBible.length === 1 ? 'character' : 'characters'}` : ''}</span>
-          <button
-            type="button"
-            className="kids-customize-button"
-            aria-expanded={showCustomization}
-            aria-controls="kids-book-customization"
-            onClick={() => {
-              setPageCountDraft(null);
-              setShowCustomization(!showCustomization);
-            }}
-          >
-            <Settings2 size={16} aria-hidden="true" /> {showCustomization ? 'Hide book settings' : 'Edit book settings'}
-          </button>
-        </div>
-      </section>
+      <button type="button" className="kids-settings-row" aria-haspopup="dialog" onClick={() => setShowCustomization(true)}>
+        <span>
+          <strong>Book settings</strong>
+          <small>{ageGroup?.label || `Ages ${config.ageGroup}`}, {config.targetPageCount} pages</small>
+        </span>
+        <Settings2 size={18} aria-hidden="true" />
+      </button>
 
       {showCustomization && (
-        <div id="kids-book-customization" className="space-y-4 sm:space-y-5">
-      <EditorOptions title="Book details, length & print" summary={trimSpec.label}>
+        <LibraryDialog title="Book settings" onClose={() => { setPageCountDraft(null); setShowCustomization(false); }} wide>
+          <div className="space-y-2">
+      <EditorOptions title="Book details and print" summary={trimSpec.shortLabel} group="picture-book-settings">
         <div className="space-y-5">
         {/* Author Name */}
         <div>
@@ -657,7 +638,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
       </EditorOptions>
 
-      <EditorOptions title="Storytelling & art direction" summary={artStyle?.label}>
+      <EditorOptions title="Story and art style" summary={artStyle?.label} group="picture-book-settings">
         <div className="space-y-5">
         {/* Storytelling Style */}
         <div>
@@ -739,7 +720,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
       </EditorOptions>
 
-      <EditorOptions title="Characters (optional)" summary={characterBible.length === 1 ? '1 character' : `${characterBible.length} characters`}>
+      <EditorOptions title="Characters" summary={characterBible.length === 1 ? '1 character' : `${characterBible.length} characters`} group="picture-book-settings">
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1276,7 +1257,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </LibraryDialog>
       )}
 
-      <EditorOptions title="Page layout & special instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'}>
+      <EditorOptions title="Layout and instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'} group="picture-book-settings">
         <div className="space-y-4">
         <label htmlFor="kids-special-instructions" className="block text-sm font-semibold">Special instructions</label>
         <textarea
@@ -1329,7 +1310,8 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
         </div>
       </EditorOptions>
-        </div>
+          </div>
+        </LibraryDialog>
       )}
 
       <div className="editor-stage-action">
@@ -1340,7 +1322,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
           className="editor-primary"
         >
           {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" /> : null}
-          {isGeneratingStoryboard ? 'Creating your storyboard…' : 'Create my storyboard'}
+          {isGeneratingStoryboard ? 'Creating storyboard…' : 'Create storyboard'}
           {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
         </button>
         {project.sources.length === 0

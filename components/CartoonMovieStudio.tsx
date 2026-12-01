@@ -32,6 +32,7 @@ import {
 import { generateSpeech } from '../services/ai';
 import { toDataUri } from '../services/kidsPresets';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { EditorOptions } from './EditorChrome';
 import {
   CheckCircle2,
   Download,
@@ -1022,8 +1023,8 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
               {/* 1. Video Format */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-900">
-                    Video Format
+                  <label className="text-sm font-semibold text-slate-900">
+                    Video format
                   </label>
                   <span className="text-[11px] text-slate-500">
                     {VIDEO_ASPECT_SPECS[aspect].hint}
@@ -1052,9 +1053,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                 </div>
               </div>
 
-              <div className="border-t border-slate-100" />
-
-              {/* 2. AI Voiceover Narration */}
+              <EditorOptions title="Narration" group="movie-settings">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label
@@ -1109,14 +1108,10 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                     </button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Generating narration automatically syncs each scene&apos;s duration to the spoken audio. You can also export without narration for a music-only storybook reel.
-                </p>
               </div>
+              </EditorOptions>
 
-              <div className="border-t border-slate-100" />
-
-              {/* 3. Animation, Music & Atmosphere */}
+              <EditorOptions title="Music and motion" group="movie-settings">
               <div className="space-y-3.5">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
@@ -1205,11 +1200,10 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                   </label>
                 </div>
               </div>
+              </EditorOptions>
 
-              <div className="border-t border-slate-100" />
-
-              {/* 4. Active Scene Fine-Tuning */}
               {activeScene && (
+                <EditorOptions title="Edit selected scene" summary={activeScene.label} group="movie-settings">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold text-slate-900">
@@ -1305,6 +1299,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
                     </div>
                   )}
                 </div>
+                </EditorOptions>
               )}
             </div>
 

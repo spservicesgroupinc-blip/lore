@@ -9,7 +9,7 @@ import {
 } from '../types';
 
 export const BACKEND_URL: string =
-  'https://script.google.com/macros/s/AKfycbxTSC4wGZ6YFZKIyJGaB7fpzjnjeR_PgmEE22wIeZzt3uaWJyBT5EV8k1YNJ3yOgStf/exec';
+  'https://script.google.com/macros/s/AKfycby9lq2mn4HXgZRkaMShFs1oDRV5dEZQ3oW1eWMkIVyjAg_F37N4QgdOy-9Aiemmz4U/exec';
 
 // Payloads larger than ~2.4 MB automatically use multi-chunk upload so heavy illustrated
 // books, KDP interior PDFs, and animated videos never hit Apps Script POST limits.
