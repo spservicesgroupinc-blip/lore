@@ -17,6 +17,7 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
   Image as ImageIcon,
   Loader2,
   Plus,
@@ -159,8 +160,9 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   return (
     <div className="editor-storyboard max-w-5xl mx-auto space-y-5 sm:space-y-8">
       <div className="editor-heading">
-        <h1>Storyboard</h1>
-        <p>Review the book details, page text, and illustration prompts.</p>
+        <span className="editor-step-eyebrow">Step 2 of 3</span>
+        <h1>Review your story</h1>
+        <p>Polish the read-aloud text first. Art direction and character controls are available on each page when you need them.</p>
       </div>
 
       <div className="editor-outline-cover">
@@ -376,23 +378,6 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                 </div>
 
                 <div className="editor-storyboard-page-tools">
-                  <select
-                    aria-label={`Layout for page ${page.pageNumber}`}
-                    value={page.layout}
-                    onChange={(e) =>
-                      updatePage(page.id, {
-                        layout: e.target.value as PicturePageLayout,
-                      })
-                    }
-                    className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 outline-none focus:ring-2 focus:ring-blue-400"
-                  >
-                    {PICTURE_PAGE_LAYOUTS.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
-
                   <button
                     type="button"
                     disabled={index === 0}
@@ -422,42 +407,65 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                 </div>
               </div>
 
-              {/* Content Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                    Story Read-Aloud Text
-                  </label>
-                  <textarea
-                    aria-label={`Story text for page ${page.pageNumber}`}
-                    value={page.storyText}
-                    onChange={(e) =>
-                      updatePage(page.id, { storyText: e.target.value })
-                    }
-                    rows={4}
-                    placeholder="Write the read-aloud text for this page..."
-                    className="w-full p-3 bg-amber-50/40 border border-slate-200 rounded-xl font-serif text-sm sm:text-base text-slate-800 leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                    Illustration Prompt (Scene, Characters, Framing &amp; Negative Space)
-                  </label>
-                  <textarea
-                    aria-label={`Illustration prompt for page ${page.pageNumber}`}
-                    value={page.illustrationPrompt}
-                    onChange={(e) =>
-                      updatePage(page.id, {
-                        illustrationPrompt: e.target.value,
-                      })
-                    }
-                    rows={4}
-                    placeholder="Describe the scene, lighting, character poses, and open negative space..."
-                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Read-aloud text
+                </label>
+                <textarea
+                  aria-label={`Story text for page ${page.pageNumber}`}
+                  value={page.storyText}
+                  onChange={(e) =>
+                    updatePage(page.id, { storyText: e.target.value })
+                  }
+                  rows={3}
+                  placeholder="Write the read-aloud text for this page..."
+                  className="w-full p-3 bg-white border border-slate-200 rounded-lg font-serif text-sm sm:text-base text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none"
+                />
               </div>
+
+              <details className="storyboard-art-direction">
+                <summary>
+                  <span>Art direction &amp; characters <small>Optional</small></span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
+                <div className="storyboard-art-direction-body">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5" htmlFor={`page-layout-${page.id}`}>Page layout</label>
+                    <select
+                      id={`page-layout-${page.id}`}
+                      aria-label={`Layout for page ${page.pageNumber}`}
+                      value={page.layout}
+                      onChange={(e) =>
+                        updatePage(page.id, {
+                          layout: e.target.value as PicturePageLayout,
+                        })
+                      }
+                      className="w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-700 outline-none focus:ring-2 focus:ring-blue-400"
+                    >
+                      {PICTURE_PAGE_LAYOUTS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Illustration prompt
+                    </label>
+                    <textarea
+                      aria-label={`Illustration prompt for page ${page.pageNumber}`}
+                      value={page.illustrationPrompt}
+                      onChange={(e) =>
+                        updatePage(page.id, {
+                          illustrationPrompt: e.target.value,
+                        })
+                      }
+                      rows={4}
+                      placeholder="Describe the scene, lighting, character poses, and open negative space..."
+                      className="w-full p-3 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none"
+                    />
+                  </div>
 
               {/* Character Assignment Chips & Per-Page Outfit Overrides */}
               {characterBible.length > 0 && (
@@ -548,6 +556,8 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   })()}
                 </div>
               )}
+                </div>
+              </details>
             </div>
           ))}
         </div>
@@ -571,8 +581,9 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
           disabled={pages.length === 0}
           className="editor-primary"
         >
-          Open illustrated studio <Wand2 size={17} aria-hidden="true" />
+          Continue to illustration <Wand2 size={17} aria-hidden="true" />
         </button>
+        <p>Next, generate artwork and prepare your book for export.</p>
       </div>
     </div>
   );

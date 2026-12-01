@@ -48,6 +48,7 @@ import {
   Ruler,
   Shirt,
   Sparkles,
+  Settings2,
   Trash2,
   Unlock,
   User as UserIcon,
@@ -99,6 +100,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   onError,
 }) => {
   const [isExtractingChars, setIsExtractingChars] = useState(false);
+  const [showCustomization, setShowCustomization] = useState(false);
   const [generatingSheetId, setGeneratingSheetId] = useState<string | null>(null);
   const [sheetStatusLabel, setSheetStatusLabel] = useState<string>('Drawing...');
   const [showVaultPicker, setShowVaultPicker] = useState(false);
@@ -124,6 +126,9 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
     preferredLayoutMode === 'facing'
       ? Math.max(2, Math.floor(storySlots / 2))
       : storySlots;
+  const ageGroup = CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup);
+  const storyStyle = CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle);
+  const artStyle = CHILDRENS_ART_STYLE_PRESETS.find(({ id }) => id === config.artStylePreset);
 
   const commitCharacterBible = (next: CharacterBibleEntry[]) => {
     characterBibleRef.current = next;
@@ -395,8 +400,9 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 editor-kids-setup max-w-4xl mx-auto space-y-4 sm:space-y-5">
       <div className="editor-heading">
-        <h1>Story &amp; characters</h1>
-        <p>Add your story, set the book format, and build the cast for your illustrations.</p>
+        <span className="editor-step-eyebrow">Step 1 of 3</span>
+        <h1>Tell your story</h1>
+        <p>Start with a note, recording, or image. Lore will turn it into a storyboard using the story plan below.</p>
       </div>
 
       <section aria-label="Story sources">
@@ -406,7 +412,37 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         />
       </section>
 
-      <EditorOptions title="Book format & byline" summary={trimSpec.label}>
+      <section className="kids-story-plan" aria-labelledby="kids-story-plan-title">
+        <div className="kids-story-plan-heading">
+          <div>
+            <span className="kids-story-plan-kicker">Your story plan</span>
+            <h2 id="kids-story-plan-title">Ready-to-use creative defaults</h2>
+          </div>
+          <span className="kids-story-plan-badge"><Check size={13} /> Recommended</span>
+        </div>
+        <dl className="kids-story-plan-grid">
+          <div><dt>Audience</dt><dd>{ageGroup?.label || `Ages ${config.ageGroup}`}</dd></div>
+          <div><dt>Length</dt><dd>{config.targetPageCount} pages</dd></div>
+          <div><dt>Story</dt><dd>{storyStyle?.label || config.storyStyle}</dd></div>
+          <div><dt>Artwork</dt><dd>{artStyle?.label || config.artStylePreset}</dd></div>
+        </dl>
+        <div className="kids-story-plan-footer">
+          <span>{trimSpec.shortLabel} · {preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'}{characterBible.length > 0 ? ` · ${characterBible.length} ${characterBible.length === 1 ? 'character' : 'characters'}` : ''}</span>
+          <button
+            type="button"
+            className="kids-customize-button"
+            aria-expanded={showCustomization}
+            aria-controls="kids-book-customization"
+            onClick={() => setShowCustomization((current) => !current)}
+          >
+            <Settings2 size={16} /> {showCustomization ? 'Hide customization' : 'Customize story & book settings'}
+          </button>
+        </div>
+      </section>
+
+      {showCustomization && (
+        <div id="kids-book-customization" className="space-y-4 sm:space-y-5">
+      <EditorOptions title="Book details, length & print" summary={trimSpec.label}>
         <div className="space-y-5">
         {/* Author Name */}
         <div>
@@ -609,7 +645,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
       </EditorOptions>
 
-      <EditorOptions title="Storytelling & art direction" summary={CHILDRENS_ART_STYLE_PRESETS.find(({ id }) => id === config.artStylePreset)?.label}>
+      <EditorOptions title="Storytelling & art direction" summary={artStyle?.label}>
         <div className="space-y-5">
         {/* Storytelling Style */}
         <div>
@@ -690,7 +726,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
       </EditorOptions>
 
-      <EditorOptions title="Character & world bible" summary={characterBible.length === 1 ? '1 character' : `${characterBible.length} characters`}>
+      <EditorOptions title="Characters (optional)" summary={characterBible.length === 1 ? '1 character' : `${characterBible.length} characters`}>
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1247,7 +1283,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
       )}
 
-      <EditorOptions title="Layout & special instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'}>
+      <EditorOptions title="Page layout & special instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'}>
         <div className="space-y-4">
         <label htmlFor="kids-special-instructions" className="block text-sm font-semibold">Special instructions</label>
         <textarea
@@ -1298,6 +1334,8 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </div>
         </div>
       </EditorOptions>
+        </div>
+      )}
 
       <div className="editor-stage-action">
         <button
@@ -1307,10 +1345,14 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
           className="editor-primary"
         >
           {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" /> : null}
-          {isGeneratingStoryboard ? 'Building storyboard…' : 'Generate storyboard'}
+          {isGeneratingStoryboard ? 'Creating your storyboard…' : 'Create my storyboard'}
           {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
         </button>
-        {project.sources.length === 0 ? <p>Add a source to generate a storyboard.</p> : hasProcessingSources ? <p>Waiting for your sources to finish processing.</p> : null}
+        {project.sources.length === 0
+          ? <p>Add a story source to continue.</p>
+          : hasProcessingSources
+            ? <p>Waiting for your sources to finish processing.</p>
+            : <p>You’ll review the story and artwork plan before illustrating.</p>}
       </div>
     </div>
   );

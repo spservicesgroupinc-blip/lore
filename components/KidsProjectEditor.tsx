@@ -49,9 +49,9 @@ interface KidsProjectEditorProps {
 }
 
 const KIDS_STEPS = [
-  { id: 0, title: 'Story & Characters', shortTitle: 'Story', icon: Sparkles },
-  { id: 1, title: 'Storyboard & Cover', shortTitle: 'Storyboard', icon: BookOpen },
-  { id: 2, title: 'Illustrated Studio', shortTitle: 'Studio', icon: Palette },
+  { id: 0, title: 'Story setup', shortTitle: 'Story', icon: Sparkles },
+  { id: 1, title: 'Review storyboard', shortTitle: 'Review', icon: BookOpen },
+  { id: 2, title: 'Illustrate & export', shortTitle: 'Studio', icon: Palette },
 ];
 
 const generateId = () => {
@@ -76,7 +76,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   const [isGeneratingCover, setIsGeneratingCover] = useState(false);
   const [preferredLayoutMode, setPreferredLayoutMode] = useState<
     'facing' | 'full-bleed'
-  >('full-bleed');
+  >(() => project.picturePages?.some((page) => page.layout === 'facing-text-left-art-right') ? 'facing' : 'full-bleed');
   const [error, setError] = useState<string | null>(null);
   const [modelPrefs, setModelPrefs] = useState<ModelPreferences>(() =>
     ModelPreferencesService.getPreferences()
@@ -91,6 +91,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   }, [project.id, project.title]);
 
   const activeWritingPreset = findPreset('writing', modelPrefs.writing);
+  const activeImagePreset = findPreset('image', modelPrefs.image);
   const config = createDefaultChildrensConfig(project.childrensConfig);
   const characterBible = project.characterBible || [];
   const picturePages = project.picturePages || [];
@@ -139,6 +140,12 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
 
   const handleGenerateStoryboard = async () => {
     if (project.sources.length === 0) return;
+    if (picturePages.length > 0) {
+      const confirmed = window.confirm(
+        'Regenerate the entire storyboard? This replaces all page text, illustration prompts, character assignments, layouts, and generated artwork. Your cover image will be kept.'
+      );
+      if (!confirmed) return;
+    }
     setIsGeneratingStoryboard(true);
     setError(null);
     try {
@@ -260,7 +267,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         onTitleBlur={handleTitleBlur}
         onBack={onBack}
         onOpenModels={onOpenModels}
-        modelName={activeWritingPreset.name}
+        modelName={project.currentStep === 2 ? activeImagePreset.name : activeWritingPreset.name}
         stages={KIDS_STEPS}
         currentStage={project.currentStep}
         isStageReady={(stage) => stage > 0 && picturePages.length > 0}
