@@ -63,15 +63,33 @@ export const MODEL_TASK_META: Record<
   },
 };
 
+export const FAST_GEMINI_MODEL = 'google/gemini-3.1-flash-lite';
+export const FREE_CHAT_ROUTER = 'openrouter/free';
+const BALANCED_WRITING_MODEL = 'google/gemini-3.8-flash';
+
+export function isFreeModel(id: string): boolean {
+  return id === FREE_CHAT_ROUTER || id.endsWith(':free');
+}
+
 export const MODEL_PRESETS: ModelPreset[] = [
   // --- Writing & Outlining (Verified live OpenRouter IDs) ---
+  {
+    id: BALANCED_WRITING_MODEL,
+    name: 'Gemini 3.8 Flash',
+    provider: 'Google',
+    task: 'writing',
+    description: 'A general-purpose draft and outline model with support for image references.',
+    badge: 'Recommended',
+    apiMode: 'chat',
+    pricing: { input: 0.825, output: 4.125, type: 'token', label: '$0.825 / $4.125 per 1M text' },
+  },
   {
     id: 'anthropic/claude-sonnet-5.5',
     name: 'Claude Sonnet 5.5',
     provider: 'Anthropic',
     task: 'writing',
     description: 'Rich literary prose, natural dialogue, and strong chapter-to-chapter continuity.',
-    badge: 'Recommended',
+    badge: 'Premium prose',
     apiMode: 'chat',
     pricing: { input: 2.0, output: 10.0, type: 'token', label: '$2 / $10 per 1M' },
   },
@@ -111,7 +129,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
     description: 'Fast, creative long-form drafting at a fraction of flagship token costs.',
     badge: 'Best Value',
     apiMode: 'chat',
-    pricing: { input: 0.14, output: 0.42, type: 'token', label: '$0.14 / $0.42 per 1M' },
+    pricing: { input: 0.051, output: 0.567, type: 'token', label: '$0.051 / $0.567 per 1M' },
   },
   {
     id: 'google/gemma-4-31b-it:free',
@@ -124,16 +142,27 @@ export const MODEL_PRESETS: ModelPreset[] = [
     pricing: { input: 0, output: 0, type: 'token', label: 'Free' },
   },
 
+  {
+    id: FREE_CHAT_ROUTER,
+    name: 'OpenRouter Free Router',
+    provider: 'OpenRouter',
+    task: 'writing',
+    description: 'Automatically selects a compatible free drafting model. Free-tier limits apply.',
+    badge: 'Free',
+    apiMode: 'chat',
+    pricing: { input: 0, output: 0, type: 'token', label: 'Free' },
+  },
+
   // --- Editing & Market Research (Verified live OpenRouter IDs) ---
   {
-    id: 'google/gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
+    id: FAST_GEMINI_MODEL,
+    name: 'Gemini 3.1 Flash Lite',
     provider: 'Google',
     task: 'editing',
     description: 'Snappy line editing, tone rewrites, and fast web-grounded trend analysis.',
     badge: 'Recommended',
     apiMode: 'chat',
-    pricing: { input: 0.3, output: 2.5, type: 'token', label: '$0.30 / $2.50 per 1M' },
+    pricing: { input: 0.25, output: 1.5, type: 'token', label: '$0.25 / $1.50 per 1M text' },
   },
   {
     id: 'anthropic/claude-haiku-5.5',
@@ -172,14 +201,16 @@ export const MODEL_PRESETS: ModelPreset[] = [
     apiMode: 'chat',
     pricing: { input: 1.5, output: 7.5, type: 'token', label: '$1.50 / $7.50 per 1M' },
   },
+
   {
-    id: 'openrouter/auto',
-    name: 'OpenRouter Auto',
+    id: FREE_CHAT_ROUTER,
+    name: 'OpenRouter Free Router',
     provider: 'OpenRouter',
     task: 'editing',
-    description: 'Automatically routes each edit or research prompt to the best-fit model.',
+    description: 'Free text editing. Live market research uses a separate paid search service.',
+    badge: 'Free',
     apiMode: 'chat',
-    pricing: { input: 1.0, output: 3.0, type: 'token', label: 'Dynamic' },
+    pricing: { input: 0, output: 0, type: 'token', label: 'Free' },
   },
 
   // --- Book Covers & Illustrations (Verified live OpenRouter chat image IDs) ---
@@ -223,15 +254,6 @@ export const MODEL_PRESETS: ModelPreset[] = [
     pricing: { input: 0.02, output: 0, type: 'image', label: '~$0.02 / image' },
   },
   {
-    id: 'openai/gpt-5-image-mini',
-    name: 'GPT-5 Image Mini',
-    provider: 'OpenAI',
-    task: 'image',
-    description: 'Clean commercial book aesthetics and faithful prompt adherence.',
-    apiMode: 'chat_image_text',
-    pricing: { input: 0.05, output: 0, type: 'image', label: '~$0.05 / image' },
-  },
-  {
     id: 'openai/gpt-5.4-image-2',
     name: 'GPT-5.4 Image 2',
     provider: 'OpenAI',
@@ -243,32 +265,23 @@ export const MODEL_PRESETS: ModelPreset[] = [
 
   // --- Voice Note Transcription (Verified live OpenRouter audio-input models) ---
   {
-    id: 'google/gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash Audio',
+    id: FAST_GEMINI_MODEL,
+    name: 'Gemini 3.1 Flash Lite Audio',
     provider: 'Google',
     task: 'transcription',
     description: 'Fast, accurate voice note transcription across WebM, MP3, and WAV.',
     badge: 'Recommended',
     apiMode: 'chat_audio',
-    pricing: { input: 0.3, output: 2.5, type: 'token', label: '$0.30 / $2.50 per 1M' },
+    pricing: { input: 0.25, output: 1.5, type: 'token', label: '$0.25 / $1.50 per 1M text' },
   },
   {
-    id: 'google/gemini-4-hydrogen',
-    name: 'Gemini 4 Hydrogen Audio',
+    id: BALANCED_WRITING_MODEL,
+    name: 'Gemini 3.8 Flash Audio',
     provider: 'Google',
     task: 'transcription',
-    description: 'High-accuracy speech recognition with clean formatting and punctuation.',
+    description: 'Speech transcription with clean formatting and punctuation.',
     apiMode: 'chat_audio',
-    pricing: { input: 1.5, output: 7.5, type: 'token', label: '$1.50 / $7.50 per 1M' },
-  },
-  {
-    id: 'google/gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro Audio',
-    provider: 'Google',
-    task: 'transcription',
-    description: 'Deep audio understanding for long rambling notes and niche terminology.',
-    apiMode: 'chat_audio',
-    pricing: { input: 1.25, output: 10.0, type: 'token', label: '$1.25 / $10 per 1M' },
+    pricing: { input: 0.825, output: 4.125, type: 'token', label: '$0.825 / $4.125 per 1M text' },
   },
   {
     id: 'google/gemini-4-neon',
@@ -323,10 +336,10 @@ export const MODEL_PRESETS: ModelPreset[] = [
 ];
 
 export const DEFAULT_MODEL_PREFERENCES: ModelPreferences = {
-  writing: 'anthropic/claude-sonnet-5.5',
-  editing: 'google/gemini-2.5-flash',
+  writing: BALANCED_WRITING_MODEL,
+  editing: FAST_GEMINI_MODEL,
   image: 'google/gemini-3.1-flash-image',
-  transcription: 'google/gemini-2.5-flash',
+  transcription: FAST_GEMINI_MODEL,
   tts: 'google/gemini-3.8-flash-lite-tts',
 };
 
@@ -334,7 +347,7 @@ export const MODEL_BUNDLES: ModelBundle[] = [
   {
     id: 'balanced',
     name: 'Balanced Best',
-    description: 'Claude Sonnet 5.5 writing with fast Gemini & Nano Banana support.',
+    description: 'Gemini Flash drafting and editing with Nano Banana artwork.',
     models: { ...DEFAULT_MODEL_PREFERENCES },
   },
   {
@@ -345,7 +358,7 @@ export const MODEL_BUNDLES: ModelBundle[] = [
       writing: 'anthropic/claude-opus-5.5',
       editing: 'anthropic/claude-sonnet-5.5',
       image: 'google/gemini-nano-banana-2.1',
-      transcription: 'google/gemini-4-hydrogen',
+      transcription: 'google/gemini-3.8-flash',
       tts: 'google/gemini-3.8-flash-tts',
     },
   },
@@ -357,19 +370,19 @@ export const MODEL_BUNDLES: ModelBundle[] = [
       writing: 'deepseek/deepseek-v4.1-flash',
       editing: 'anthropic/claude-haiku-5.5',
       image: 'google/gemini-3.1-flash-lite-image',
-      transcription: 'google/gemini-2.5-flash',
+      transcription: FAST_GEMINI_MODEL,
       tts: 'google/gemini-3.8-flash-lite-tts',
     },
   },
   {
     id: 'free-draft',
     name: 'Free Drafting',
-    description: 'Zero-cost Gemma 4 manuscript drafting with lightweight utilities.',
+    description: 'Free manuscript drafting and editing. Images, transcription, and narration use paid presets.',
     models: {
-      writing: 'google/gemma-4-31b-it:free',
-      editing: 'anthropic/claude-haiku-5.5',
+      writing: FREE_CHAT_ROUTER,
+      editing: FREE_CHAT_ROUTER,
       image: 'google/gemini-3.1-flash-lite-image',
-      transcription: 'google/gemini-2.5-flash',
+      transcription: FAST_GEMINI_MODEL,
       tts: 'google/gemini-3.8-flash-lite-tts',
     },
   },
@@ -381,9 +394,13 @@ export function getPresetsForTask(task: ModelTask): ModelPreset[] {
 
 export function findPreset(task: ModelTask, modelId?: string): ModelPreset {
   const taskPresets = getPresetsForTask(task);
-  if (modelId) {
+  if (typeof modelId === 'string' && modelId) {
     const match = taskPresets.find((p) => p.id === modelId);
     if (match) return match;
+    if ((task === 'writing' || task === 'editing') && isFreeModel(modelId)) {
+      const freeRouter = taskPresets.find((preset) => preset.id === FREE_CHAT_ROUTER);
+      if (freeRouter) return freeRouter;
+    }
   }
   const defaultId = DEFAULT_MODEL_PREFERENCES[task];
   return taskPresets.find((p) => p.id === defaultId) || taskPresets[0];

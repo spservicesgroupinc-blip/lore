@@ -488,13 +488,11 @@ const App: React.FC = () => {
           if (!content.trim()) throw new Error('The model returned an empty chapter.');
           updateChapter(chapter.chapterNumber, { content });
         } catch (error: any) {
-          const accountError = [401, 402, 403].includes(error?.status) || error?.message?.includes('OPENROUTER_API_KEY');
+          const pauseBatch = [401, 402, 403, 429, 503].includes(error?.status) || error?.message?.includes('OPENROUTER_API_KEY');
           updateChapter(chapter.chapterNumber, {
-            generationError: accountError
-              ? 'Check your AI provider connection or credits, then try again.'
-              : 'This chapter could not be written. Try again.',
+            generationError: error?.message || 'This chapter could not be written. Try again.',
           });
-          if (accountError) break;
+          if (pauseBatch) break;
         }
       }
     } finally {
@@ -1047,9 +1045,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
           }));
           completed += 1;
         } catch (error: any) {
-          const accountError =
-            [401, 402, 403].includes(error?.status) ||
+          const pauseBatch =
+            [401, 402, 403, 429, 503].includes(error?.status) ||
             error?.message?.includes('OPENROUTER_API_KEY');
+          const message = error?.message || 'This chapter could not be written. Retry it from the manuscript.';
           handlePatchProject(projectId, (latest) => ({
             ...latest,
             chapters: getManuscriptChapters(latest).map((item) =>
@@ -1057,21 +1056,18 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
                 ? {
                     ...item,
                     isGenerating: false,
-                    generationError: accountError
-                      ? 'Check your AI provider connection or credits, then retry from the manuscript.'
-                      : 'This chapter could not be written. Retry it from the manuscript.',
+                    generationError: message,
                   }
                 : item
             ),
           }));
-          if (accountError) {
+          if (pauseBatch) {
             return {
               ok: false,
               projectId,
               title: outline.title,
               chapterCount: completed,
-              error:
-                'The AI provider rejected the request. Check your connection or credits, then retry from the manuscript.',
+              error: message,
             };
           }
           failedChapters.push(chapter.title || `chapter ${chapter.chapterNumber}`);

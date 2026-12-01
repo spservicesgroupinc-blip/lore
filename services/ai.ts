@@ -142,20 +142,28 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
   endpoint: string,
   payload: unknown = {}
 ): Promise<T> {
-  const response = await fetch(`/api/ai/${endpoint}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
-  const rawText = await response.text().catch(() => '');
-  let data: any = {};
+  const signal = AbortSignal.timeout(130_000);
+  let response: Response;
+  let rawText: string;
+  try {
+    response = await fetch(`/api/ai/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    rawText = await response.text();
+  } catch {
+    if (signal.aborted) {
+      throw Object.assign(new Error('The AI request timed out. Try a shorter section or a faster preset.'), { status: 504 });
+    }
+    throw Object.assign(new Error('Lore could not reach its AI server. Check your connection and try again.'), { status: 503 });
+  }
+  let data: any = null;
   if (rawText) {
     try {
       data = JSON.parse(rawText);
-    } catch {
-      data = {};
-    }
+    } catch { /* Server and platform errors may be plain text. */ }
   }
 
   if (!response.ok) {
@@ -163,7 +171,7 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
     if (!message) {
       if (response.status === 413) {
         message =
-          'Request payload exceeded the server upload limit (4.5 MB). Try using fewer or smaller reference images.';
+          'The upload is too large. Try fewer or smaller images, or a shorter audio clip.';
       } else if (response.status === 504) {
         message =
           'The AI request timed out on the server. Please try again or switch to a faster model preset.';
@@ -173,16 +181,23 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
       } else if (rawText && !rawText.trimStart().startsWith('<')) {
         message = `${rawText.trim().slice(0, 220)} (${response.status})`;
       } else {
-        message = `AI server request failed (${response.status}). Check your deployment logs and OPENROUTER_API_KEY.`;
+        message = `Lore's AI server returned an error (${response.status}). Try again shortly.`;
       }
+    }
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter && (response.status === 429 || response.status === 503)) {
+      const seconds = /^\d+$/.test(retryAfter)
+        ? Number(retryAfter)
+        : Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000);
+      if (seconds > 0) message += ` Retry in about ${seconds < 60 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}.`;
     }
     const err = new Error(message) as Error & { status?: number };
     err.status = response.status;
     throw err;
   }
 
-  if (!data || typeof data !== 'object') {
-    throw new Error('AI server returned an unexpected non-JSON response.');
+  if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.error === 'string') {
+    throw new Error(data?.error || 'Lore received an unreadable AI response. Try again.');
   }
 
   if (data?.usage) {

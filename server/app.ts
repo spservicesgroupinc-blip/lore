@@ -3,8 +3,19 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { findPreset } from "../services/models.js";
 import type { ModelTask } from "../services/models.js";
-
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+import {
+  AI_REQUEST_BUDGET_MS,
+  IS_SERVERLESS,
+  OpenRouterError,
+  extractTextFromMessageContent,
+  fetchAndRead,
+  getUnavailablePresets,
+  openRouterChat,
+  openRouterPostJson,
+  openRouterSpeech,
+  parseJsonResponse,
+  runWithModels,
+} from "./openrouter.js";
 
 const ALLOWED_ASPECT_RATIOS = new Set(["1:1", "3:4", "4:5", "4:3", "16:9", "9:16"]);
 const ALLOWED_IMAGE_MODES = new Set([
@@ -34,38 +45,6 @@ const LEGACY_VOICE_MAP: Record<string, string> = {
   alloy: "Aoede",
 };
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function getOpenRouterApiKey(): string {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  if (!key) {
-    const err = new Error(
-      "OPENROUTER_API_KEY is not configured. Please add OPENROUTER_API_KEY to your environment variables."
-    ) as Error & { status?: number };
-    err.status = 500;
-    throw err;
-  }
-  return key;
-}
-
-function getOpenRouterHeaders(isJson = true): Record<string, string> {
-  const vercelOrigin = process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
-    : undefined;
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${getOpenRouterApiKey()}`,
-    "HTTP-Referer":
-      process.env.OPENROUTER_SITE_URL ||
-      process.env.APP_URL ||
-      vercelOrigin ||
-      "https://lore.app",
-    "X-Title": "Lore",
-  };
-  if (isJson) {
-    headers["Content-Type"] = "application/json";
-  }
-  return headers;
-}
 
 function resolveAllowedModel(task: ModelTask, requestedModel?: unknown) {
   const modelId =
@@ -93,15 +72,6 @@ function mimeToAudioFormat(mimeType: string): { format: string; ext: string } {
   return { format: "webm", ext: "webm" };
 }
 
-function isFatalHttpStatus(status: number): boolean {
-  return (
-    status === 400 ||
-    status === 401 ||
-    status === 402 ||
-    status === 403 ||
-    status === 404
-  );
-}
 
 function isSafeExternalHttpsUrl(urlStr: string): boolean {
   try {
@@ -128,415 +98,14 @@ function isSafeExternalHttpsUrl(urlStr: string): boolean {
   }
 }
 
-const IS_SERVERLESS = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-);
-const FAST_CHAT_FALLBACK_MODEL = "google/gemini-2.5-flash";
-const FAST_IMAGE_FALLBACK_MODEL = "google/gemini-3.1-flash-lite-image";
-
-function isTimeoutOrTransientError(error: any): boolean {
-  const status = Number(error?.status || 0);
-  const name = String(error?.name || "");
-  const msg = String(error?.message || "").toLowerCase();
-  if (name === "AbortError" || name === "TimeoutError") return true;
-  if (status === 408 || status === 429 || status === 502 || status === 503 || status === 504 || status === 524) {
-    return true;
+function sendAiError(res: Response, error: unknown, fallbackMessage: string) {
+  if (error instanceof OpenRouterError) {
+    if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
+    res.status(error.status).json({ error: error.message });
+    return;
   }
-  return (
-    msg.includes("timed out") ||
-    msg.includes("timeout") ||
-    msg.includes("aborted") ||
-    msg.includes("fetch failed") ||
-    msg.includes("socket hang up") ||
-    msg.includes("econnreset")
-  );
-}
-
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number
-): Promise<globalThis.Response> {
-  const controller = new AbortController();
-  const safeTimeout = Math.max(3000, timeoutMs);
-  const timer = setTimeout(() => controller.abort(), safeTimeout);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } catch (err: any) {
-    if (err?.name === "AbortError") {
-      const timeoutErr = new Error(
-        `OpenRouter request timed out after ${Math.round(safeTimeout / 1000)}s.`
-      ) as Error & { status?: number };
-      timeoutErr.status = 504;
-      throw timeoutErr;
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function openRouterPostJson(
-  endpoint: string,
-  body: Record<string, any>,
-  timeoutMs = IS_SERVERLESS ? 44_000 : 95_000
-) {
-  const response = await fetchWithTimeout(
-    `${OPENROUTER_BASE_URL}${endpoint}`,
-    {
-      method: "POST",
-      headers: getOpenRouterHeaders(true),
-      body: JSON.stringify(body),
-    },
-    timeoutMs
-  );
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    const upstreamMsg =
-      data?.error?.metadata?.raw ||
-      data?.error?.message ||
-      data?.message ||
-      `OpenRouter request failed (${response.status})`;
-    const err = new Error(String(upstreamMsg)) as Error & { status?: number };
-    err.status = response.status;
-    throw err;
-  }
-
-  return data;
-}
-
-interface OpenRouterChatOptions {
-  fallbackModel?: string;
-  deadlineMs?: number;
-  firstTokenTimeoutMs?: number;
-  allowFallback?: boolean;
-  includeReasoningLow?: boolean;
-}
-
-async function executeStreamedChat(
-  body: Record<string, any>,
-  totalTimeoutMs: number,
-  firstTokenTimeoutMs: number
-) {
-  const controller = new AbortController();
-  let timedOutReason = "";
-  let receivedFirstContent = false;
-
-  const overallTimer = setTimeout(() => {
-    timedOutReason = `OpenRouter response exceeded ${Math.round(totalTimeoutMs / 1000)}s limit.`;
-    controller.abort();
-  }, Math.max(4000, totalTimeoutMs));
-
-  let firstTokenTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-    if (!receivedFirstContent) {
-      timedOutReason = `Model stalled for ${Math.round(firstTokenTimeoutMs / 1000)}s before responding.`;
-      controller.abort();
-    }
-  }, Math.max(4000, Math.min(firstTokenTimeoutMs, totalTimeoutMs)));
-
-  const clearFirstTokenTimer = () => {
-    if (firstTokenTimer) {
-      clearTimeout(firstTokenTimer);
-      firstTokenTimer = null;
-    }
-  };
-
-  try {
-    const response = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
-      method: "POST",
-      headers: getOpenRouterHeaders(true),
-      body: JSON.stringify({
-        ...body,
-        stream: true,
-        usage: { include: true },
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      const upstreamMsg =
-        errData?.error?.metadata?.raw ||
-        errData?.error?.message ||
-        errData?.message ||
-        `OpenRouter request failed (${response.status})`;
-      const err = new Error(String(upstreamMsg)) as Error & { status?: number };
-      err.status = response.status;
-      throw err;
-    }
-
-    const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    // If OpenRouter/provider returns non-streamed JSON, handle it seamlessly
-    if (contentType.includes("application/json") || !response.body) {
-      clearFirstTokenTimer();
-      const jsonData = await response.json().catch(() => ({}));
-      return jsonData;
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-    let fullContent = "";
-    let usage: any = null;
-    const annotations: any[] = [];
-    let streamError: string | null = null;
-
-    const processLine = (rawLine: string) => {
-      const line = rawLine.trim();
-      if (!line || line.startsWith(":")) return;
-      if (!line.startsWith("data:")) return;
-      const payloadStr = line.slice(5).trim();
-      if (!payloadStr || payloadStr === "[DONE]") return;
-
-      try {
-        const chunk = JSON.parse(payloadStr);
-        if (chunk?.error) {
-          streamError = String(
-            chunk.error?.metadata?.raw || chunk.error?.message || "OpenRouter stream error"
-          );
-          return;
-        }
-        if (chunk?.usage) {
-          usage = chunk.usage;
-        }
-        const choice = chunk?.choices?.[0];
-        const delta = choice?.delta || choice?.message;
-        if (delta) {
-          const piece = extractTextFromMessageContent(delta.content);
-          if (piece) {
-            if (!receivedFirstContent) {
-              receivedFirstContent = true;
-              clearFirstTokenTimer();
-            }
-            fullContent += piece;
-          } else if (delta.reasoning || delta.reasoning_content) {
-            // Reset first-token watchdog once model is actively generating, bounded by overallTimer
-            if (!receivedFirstContent) {
-              receivedFirstContent = true;
-              clearFirstTokenTimer();
-            }
-          }
-          if (Array.isArray(delta.annotations)) {
-            annotations.push(...delta.annotations);
-          }
-        }
-        if (Array.isArray(choice?.message?.annotations)) {
-          annotations.push(...choice.message.annotations);
-        }
-      } catch {
-        // Ignore partial/keepalive frames
-      }
-    };
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let newlineIdx = buffer.indexOf("\n");
-      while (newlineIdx !== -1) {
-        const line = buffer.slice(0, newlineIdx);
-        buffer = buffer.slice(newlineIdx + 1);
-        processLine(line);
-        newlineIdx = buffer.indexOf("\n");
-      }
-    }
-
-    if (buffer.trim()) {
-      processLine(buffer);
-    }
-
-    if (streamError && !fullContent) {
-      const err = new Error(streamError) as Error & { status?: number };
-      err.status = 502;
-      throw err;
-    }
-
-    return {
-      choices: [
-        {
-          message: {
-            role: "assistant",
-            content: fullContent,
-            annotations,
-          },
-        },
-      ],
-      usage,
-    };
-  } catch (err: any) {
-    if (err?.name === "AbortError") {
-      const timeoutErr = new Error(
-        timedOutReason || "OpenRouter request timed out."
-      ) as Error & { status?: number };
-      timeoutErr.status = 504;
-      throw timeoutErr;
-    }
-    throw err;
-  } finally {
-    clearTimeout(overallTimer);
-    clearFirstTokenTimer();
-  }
-}
-
-/**
- * Executes an OpenRouter chat completion using SSE streaming, capped reasoning effort,
- * throughput-sorted provider routing, graceful 400 parameter stripping, and automatic
- * fast fallback before serverless timeout ceilings.
- */
-async function openRouterChat(
-  body: Record<string, any>,
-  options: OpenRouterChatOptions = {}
-): Promise<{ data: any; usedModel: string }> {
-  const totalBudgetMs = IS_SERVERLESS ? 51_000 : 120_000;
-  const deadline = options.deadlineMs || Date.now() + totalBudgetMs;
-  const fallbackModel = options.fallbackModel || FAST_CHAT_FALLBACK_MODEL;
-  const allowFallback = options.allowFallback !== false;
-  const includeReasoningLow = options.includeReasoningLow !== false;
-
-  const basePayload: Record<string, any> = {
-    ...body,
-    provider: { sort: "throughput" },
-  };
-  if (includeReasoningLow && !basePayload.reasoning) {
-    basePayload.reasoning = { effort: "low", exclude: true };
-  }
-
-  const runWithParamFallback = async (
-    payload: Record<string, any>,
-    attemptTimeoutMs: number,
-    firstTokMs: number
-  ) => {
-    try {
-      return await executeStreamedChat(payload, attemptTimeoutMs, firstTokMs);
-    } catch (err: any) {
-      if (Number(err?.status || 0) === 400) {
-        const remaining = deadline - Date.now();
-        if (remaining < 5000) throw err;
-        // Strip optional tuning keys (reasoning, provider, strict response_format) and retry cleanly
-        const stripped: Record<string, any> = {
-          model: payload.model,
-          messages: payload.messages,
-        };
-        if (payload.plugins) stripped.plugins = payload.plugins;
-        if (payload.max_tokens) stripped.max_tokens = payload.max_tokens;
-        return await executeStreamedChat(
-          stripped,
-          Math.min(attemptTimeoutMs, remaining - 1500),
-          Math.min(firstTokMs, remaining - 2000)
-        );
-      }
-      throw err;
-    }
-  };
-
-  const remainingForPrimary = deadline - Date.now();
-  const canFallbackModel =
-    allowFallback &&
-    Boolean(fallbackModel) &&
-    String(body.model || "") !== fallbackModel;
-
-  // Reserve ~18s for fast fallback on Vercel when the chosen model isn't already the fast fallback
-  const primaryCapMs = canFallbackModel
-    ? Math.max(12_000, remainingForPrimary - (IS_SERVERLESS ? 17_000 : 25_000))
-    : Math.max(8_000, remainingForPrimary - 1500);
-  const firstTokenMs =
-    options.firstTokenTimeoutMs ||
-    (canFallbackModel
-      ? IS_SERVERLESS
-        ? 20_000
-        : 40_000
-      : IS_SERVERLESS
-        ? 35_000
-        : 60_000);
-
-  try {
-    const data = await runWithParamFallback(basePayload, primaryCapMs, firstTokenMs);
-    return { data, usedModel: String(body.model || "") };
-  } catch (primaryErr: any) {
-    const remaining = deadline - Date.now();
-    if (
-      canFallbackModel &&
-      remaining >= 10_000 &&
-      isTimeoutOrTransientError(primaryErr)
-    ) {
-      console.warn(
-        `Primary model ${body.model} failed/timed out (${primaryErr?.message}); falling back to ${fallbackModel} with ${Math.round(remaining / 1000)}s remaining.`
-      );
-      const fallbackPayload: Record<string, any> = {
-        ...basePayload,
-        model: fallbackModel,
-      };
-      const data = await runWithParamFallback(
-        fallbackPayload,
-        Math.max(8_000, remaining - 1500),
-        Math.max(7_000, remaining - 2500)
-      );
-      return { data, usedModel: fallbackModel };
-    }
-    throw primaryErr;
-  }
-}
-
-function formatApiError(error: any, defaultMessage: string) {
-  const rawMessage = String(error?.message || "");
-  const rawStatus = Number(error?.status || 0);
-
-  if (rawMessage.includes("OPENROUTER_API_KEY is not configured")) {
-    return { status: 500, message: rawMessage };
-  }
-  if (rawStatus === 401 || rawStatus === 403) {
-    return {
-      status: rawStatus,
-      message:
-        "OpenRouter authentication failed. Please verify OPENROUTER_API_KEY in your environment variables.",
-    };
-  }
-  if (rawStatus === 402) {
-    return {
-      status: 402,
-      message:
-        "Insufficient OpenRouter credits for this model. Switch to a lower-cost or Free preset, or add credits on OpenRouter.",
-    };
-  }
-  if (rawStatus === 429) {
-    return {
-      status: 429,
-      message:
-        "OpenRouter rate limit reached for this model. Try again shortly or pick another preset model.",
-    };
-  }
-  if (rawStatus === 404) {
-    return {
-      status: 404,
-      message: `Selected model is currently unavailable on OpenRouter. Try selecting another model preset. (${rawMessage})`,
-    };
-  }
-  if (rawStatus === 504 || rawStatus === 408 || error?.name === "AbortError") {
-    return {
-      status: 504,
-      message:
-        rawMessage ||
-        "The AI request timed out on OpenRouter. Please try again or switch to a faster model preset.",
-    };
-  }
-
-  return {
-    status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
-    message: rawMessage || defaultMessage,
-  };
-}
-
-function extractTextFromMessageContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part: any) => (typeof part?.text === "string" ? part.text : ""))
-      .filter(Boolean)
-      .join("\n");
-  }
-  return "";
+  console.error(fallbackMessage, { errorType: error instanceof Error ? error.name : typeof error });
+  res.status(500).json({ error: fallbackMessage });
 }
 
 function extractUsage(data: any, modelId: string) {
@@ -549,23 +118,6 @@ function extractUsage(data: any, modelId: string) {
   };
 }
 
-function parseJsonResponse(rawText: string) {
-  const cleaned = rawText
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start !== -1 && end !== -1 && end > start) {
-      return JSON.parse(cleaned.slice(start, end + 1));
-    }
-    throw new Error("Model returned invalid JSON.");
-  }
-}
 
 interface SourcePayload {
   id: string;
@@ -752,7 +304,6 @@ Set ready true and fill every plan field. The app shows the plan and builds it a
 The final reply when ready should be one sentence confirming the plan, for example: "Got it - a 10-chapter literary mystery for adult readers. Here's the plan."`;
 
       const payload = {
-        model: preset.id,
         messages: [{ role: "system", content: systemPrompt }, ...messages],
         max_tokens: 1800,
         temperature: 0.65,
@@ -860,7 +411,7 @@ The final reply when ready should be one sentence confirming the plan, for examp
         },
       };
 
-      const { data, usedModel } = await openRouterChat(payload);
+      const { data, usedModel } = await openRouterChat(preset, payload);
       const rawText = extractTextFromMessageContent(
         data?.choices?.[0]?.message?.content
       );
@@ -919,9 +470,7 @@ The final reply when ready should be one sentence confirming the plan, for examp
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Book agent error:", error);
-      const formatted = formatApiError(error, "The book agent could not respond.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "The book agent could not respond.");
     }
   });
 
@@ -1071,7 +620,6 @@ Provide exactly 5 distinct, high-potential trends.`;
       }
 
       const trendsSchemaPayload = {
-        model: preset.id,
         plugins: [{ id: "web", max_results: 3 }],
         max_tokens: 2800,
         messages: [{ role: "user", content: promptText }],
@@ -1101,7 +649,7 @@ Provide exactly 5 distinct, high-potential trends.`;
         },
       };
 
-      const { data, usedModel } = await openRouterChat(trendsSchemaPayload, {
+      const { data, usedModel } = await openRouterChat(preset, trendsSchemaPayload, {
         firstTokenTimeoutMs: IS_SERVERLESS ? 25_000 : 45_000,
       });
 
@@ -1204,9 +752,7 @@ Provide exactly 5 distinct, high-potential trends.`;
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Trend research error:", error);
-      const formatted = formatApiError(error, "Failed to research trends.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to research trends.");
     }
   });
 
@@ -1287,8 +833,8 @@ Return ONLY valid JSON matching this schema (no markdown fences, no commentary):
 }`;
 
       const { data, usedModel } = await openRouterChat(
+        preset,
         {
-          model: preset.id,
           temperature: 0.1,
           messages: [
             {
@@ -1332,7 +878,6 @@ Return ONLY valid JSON matching this schema (no markdown fences, no commentary):
             },
           },
         },
-        { fallbackModel: "google/gemini-2.5-flash" }
       );
 
       const rawResponse = extractTextFromMessageContent(
@@ -1381,9 +926,7 @@ Return ONLY valid JSON matching this schema (no markdown fences, no commentary):
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Transcription error:", error);
-      const formatted = formatApiError(error, "Failed to transcribe audio.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to transcribe audio.");
     }
   });
 
@@ -1423,8 +966,8 @@ Return ONLY valid JSON matching this schema:
 }`;
 
       const { data, usedModel } = await openRouterChat(
+        preset,
         {
-          model: preset.id,
           temperature: 0.2,
           messages: [{ role: "user", content: prompt }],
           response_format: {
@@ -1444,7 +987,6 @@ Return ONLY valid JSON matching this schema:
             },
           },
         },
-        { fallbackModel: "google/gemini-2.5-flash" }
       );
 
       const rawOutput = extractTextFromMessageContent(
@@ -1471,9 +1013,7 @@ Return ONLY valid JSON matching this schema:
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Enhance transcript error:", error);
-      const formatted = formatApiError(error, "Failed to enhance voice note.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to enhance voice note.");
     }
   });
 
@@ -1509,7 +1049,6 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
       const contentParts = buildMultimodalUserParts(promptText, sources, 8000);
 
       const payload = {
-        model: preset.id,
         messages: [{ role: "user", content: contentParts }],
         response_format: {
           type: "json_schema",
@@ -1540,7 +1079,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         },
       };
 
-      const { data, usedModel } = await openRouterChat(payload);
+      const { data, usedModel } = await openRouterChat(preset, payload);
 
       const rawText = extractTextFromMessageContent(
         data?.choices?.[0]?.message?.content
@@ -1565,12 +1104,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Character extraction error:", error);
-      const formatted = formatApiError(
-        error,
-        "Failed to extract characters from notes."
-      );
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to extract characters from notes.");
     }
   });
 
@@ -1623,7 +1157,6 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
       ];
 
       const payload = {
-        model: preset.id,
         messages: [{ role: "user", content: contentParts }],
         response_format: {
           type: "json_schema",
@@ -1647,7 +1180,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         },
       };
 
-      const { data, usedModel } = await openRouterChat(payload);
+      const { data, usedModel } = await openRouterChat(preset, payload);
 
       const rawText = extractTextFromMessageContent(
         data?.choices?.[0]?.message?.content
@@ -1670,12 +1203,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Photo character analysis error:", error);
-      const formatted = formatApiError(
-        error,
-        "Failed to analyze uploaded character photo."
-      );
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to analyze uploaded character photo.");
     }
   });
 
@@ -1759,7 +1287,6 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
       ];
 
       const payload = {
-        model: preset.id,
         messages: [{ role: "user", content: contentParts }],
         response_format: {
           type: "json_schema",
@@ -1811,7 +1338,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         },
       };
 
-      const { data, usedModel } = await openRouterChat(payload);
+      const { data, usedModel } = await openRouterChat(preset, payload);
       const rawText = extractTextFromMessageContent(
         data?.choices?.[0]?.message?.content
       );
@@ -1852,12 +1379,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Character DNA extraction error:", error);
-      const formatted = formatApiError(
-        error,
-        "Failed to build Character Visual DNA."
-      );
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to build Character Visual DNA.");
     }
   });
 
@@ -1995,7 +1517,6 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
 
         const contentParts = buildMultimodalUserParts(promptText, sources, 8000);
         const storyboardPayload = {
-          model: preset.id,
           messages: [{ role: "user", content: contentParts }],
           response_format: {
             type: "json_schema",
@@ -2048,7 +1569,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
           },
         };
 
-        const { data, usedModel } = await openRouterChat(storyboardPayload);
+        const { data, usedModel } = await openRouterChat(preset, storyboardPayload);
 
         const rawText = extractTextFromMessageContent(
           data?.choices?.[0]?.message?.content
@@ -2143,7 +1664,6 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
       const contentParts = buildMultimodalUserParts(promptText, sources);
 
       const outlinePayload = {
-        model: preset.id,
         messages: [{ role: "user", content: contentParts }],
         response_format: {
           type: "json_schema",
@@ -2186,7 +1706,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         },
       };
 
-      const { data, usedModel } = await openRouterChat(outlinePayload);
+      const { data, usedModel } = await openRouterChat(preset, outlinePayload);
 
       const rawText = extractTextFromMessageContent(
         data?.choices?.[0]?.message?.content
@@ -2205,9 +1725,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Outline generation error:", error);
-      const formatted = formatApiError(error, "Failed to generate outline.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to generate outline.");
     }
   });
 
@@ -2271,7 +1789,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         finalPrompt = `STRICT MULTI-REFERENCE CHARACTER CONSISTENCY: Use the attached ordered turnaround reference image(s) to preserve exact character faces, left/right markings, proportions, colors, and outfits on this single flat 2D front cover scene. NEVER draw a split-screen grid or turnaround pose lineup.\n\n${refHeaderPrefix}${finalPrompt}`;
       }
 
-      const imageDeadline = Date.now() + (IS_SERVERLESS ? 52_000 : 110_000);
+      const imageDeadline = Date.now() + AI_REQUEST_BUDGET_MS;
 
       const buildPayload = (
         targetModelId: string,
@@ -2324,19 +1842,20 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
       };
 
       const callImageModel = async (targetModelId: string, timeoutMs: number) => {
+        const attemptDeadline = Date.now() + timeoutMs;
         const refSchedule = buildRefSchedule(safeRefs.length);
         let lastParamErr: any = null;
 
         for (let idx = 0; idx < refSchedule.length; idx++) {
           const refCount = refSchedule[idx];
-          const rem = imageDeadline - Date.now();
+          const rem = attemptDeadline - Date.now();
           if (idx > 0 && rem < 6000) break;
 
           try {
             const result = await openRouterPostJson(
               "/chat/completions",
               buildPayload(targetModelId, refCount, true),
-              Math.min(timeoutMs, Math.max(5000, rem - 1500))
+              rem
             );
             if (safeRefs.length > 0 && refCount < safeRefs.length) {
               warning =
@@ -2356,7 +1875,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         }
 
         // Final parameter fallback: retry without explicit image_config.aspect_ratio
-        const remFinal = imageDeadline - Date.now();
+        const remFinal = attemptDeadline - Date.now();
         if (lastParamErr && remFinal >= 6000) {
           warning =
             safeRefs.length > 0
@@ -2365,39 +1884,26 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
           return await openRouterPostJson(
             "/chat/completions",
             buildPayload(targetModelId, 0, false),
-            Math.min(timeoutMs, remFinal - 1500)
+            remFinal
           );
         }
 
         throw lastParamErr || new Error("Image model rejected request parameters.");
       };
 
-      let data: any;
       let warning: string | undefined;
-      let usedModelId = preset.id;
-      const canImageFallback = preset.id !== FAST_IMAGE_FALLBACK_MODEL;
-      const primaryImageTimeout = canImageFallback
-        ? IS_SERVERLESS
-          ? 34_000
-          : 70_000
-        : IS_SERVERLESS
-          ? 48_000
-          : 90_000;
-
-      try {
-        data = await callImageModel(preset.id, primaryImageTimeout);
-      } catch (imgErr: any) {
-        const rem = imageDeadline - Date.now();
-        if (canImageFallback && rem >= 12_000 && isTimeoutOrTransientError(imgErr)) {
-          console.warn(
-            `Image model ${preset.id} timed out/failed (${imgErr?.message}); falling back to ${FAST_IMAGE_FALLBACK_MODEL}.`
-          );
-          usedModelId = FAST_IMAGE_FALLBACK_MODEL;
-          warning = `Switched to fast image fallback (${FAST_IMAGE_FALLBACK_MODEL}) because ${preset.name} took too long.`;
-          data = await callImageModel(FAST_IMAGE_FALLBACK_MODEL, Math.max(10_000, rem - 1500));
-        } else {
-          throw imgErr;
-        }
+      const { data, usedModel: usedModelId } = await runWithModels(
+        preset,
+        safeRefs.length ? ["text", "image"] : ["text"],
+        async (target, timeout) => {
+          warning = undefined;
+          return { data: await callImageModel(target, timeout) };
+        },
+        imageDeadline - Date.now() - 3_000,
+      );
+      if (usedModelId !== preset.id) {
+        warning = [`Used ${usedModelId} because the selected image model was unavailable or slow.`, warning]
+          .filter(Boolean).join(" ");
       }
 
       const message = data?.choices?.[0]?.message;
@@ -2440,21 +1946,16 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         mimeType = match[1];
         base64Image = match[2];
       } else if (isSafeExternalHttpsUrl(imageSourceUrl)) {
-        const imgResp = await fetchWithTimeout(
-          imageSourceUrl,
-          { redirect: "error" },
-          Math.max(8_000, imageDeadline - Date.now())
-        );
-        if (!imgResp.ok) {
-          throw new Error("Failed to download generated image asset.");
-        }
-        const rawContentType = (imgResp.headers.get("content-type") || "image/png").split(";")[0].trim().toLowerCase();
-        if (!rawContentType.startsWith("image/")) {
-          throw new Error("Returned asset is not a valid image.");
-        }
-        mimeType = rawContentType;
-        const buf = Buffer.from(await imgResp.arrayBuffer());
-        base64Image = buf.toString("base64");
+        const asset = await fetchAndRead(imageSourceUrl, { redirect: "error" }, imageDeadline - Date.now(), async (response) => {
+          if (!response.ok) throw new OpenRouterError(502, "The generated image could not be downloaded.");
+          const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+          if (!contentType.startsWith("image/")) {
+            throw new OpenRouterError(502, "The generated asset was not a valid image.");
+          }
+          return { mimeType: contentType, bytes: Buffer.from(await response.arrayBuffer()) };
+        });
+        mimeType = asset.mimeType;
+        base64Image = asset.bytes.toString("base64");
       } else {
         throw new Error("Unsupported image URL returned by model.");
       }
@@ -2472,9 +1973,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         },
       });
     } catch (error: any) {
-      console.error("Image generation error:", error);
-      const formatted = formatApiError(error, "Failed to generate image.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to generate image.");
     }
   });
 
@@ -2540,13 +2039,11 @@ ${
 
       const contentParts = buildMultimodalUserParts(contextIntro, sources, 5000);
 
-      const chapterDeadline = Date.now() + (IS_SERVERLESS ? 52_000 : 120_000);
       const { data, usedModel } = await openRouterChat(
+        preset,
         {
-          model: preset.id,
           messages: [{ role: "user", content: contentParts }],
         },
-        { deadlineMs: chapterDeadline }
       );
 
       const content = extractTextFromMessageContent(
@@ -2558,9 +2055,7 @@ ${
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Chapter writing error:", error);
-      const formatted = formatApiError(error, "Failed to write chapter.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to write chapter.");
     }
   });
 
@@ -2614,8 +2109,7 @@ ${currentContent}
 
 Return ONLY the rewritten text in Markdown format. Do not add conversational filler.`;
 
-      const { data, usedModel } = await openRouterChat({
-        model: preset.id,
+      const { data, usedModel } = await openRouterChat(preset, {
         messages: [
           {
             role: "user",
@@ -2633,9 +2127,7 @@ Return ONLY the rewritten text in Markdown format. Do not add conversational fil
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
-      console.error("Refine text error:", error);
-      const formatted = formatApiError(error, "Failed to refine chapter text.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to refine chapter text.");
     }
   });
 
@@ -2656,50 +2148,20 @@ Return ONLY the rewritten text in Markdown format. Do not add conversational fil
       const preset = resolveAllowedModel("tts", model);
       const safeVoice = normalizeVoice(voiceName);
 
-      const response = await fetchWithTimeout(
-        `${OPENROUTER_BASE_URL}/audio/speech`,
-        {
-          method: "POST",
-          headers: getOpenRouterHeaders(true),
-          body: JSON.stringify({
-            model: preset.id,
-            input: text.slice(0, 4096),
-            voice: safeVoice,
-            response_format: "wav",
-          }),
-        },
-        IS_SERVERLESS ? 48_000 : 90_000
-      );
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        const err = new Error(
-          errData?.error?.message ||
-            `Speech generation failed (${response.status})`
-        ) as Error & { status?: number };
-        err.status = response.status;
-        throw err;
-      }
-
-      const audioBuffer = Buffer.from(await response.arrayBuffer());
-      if (audioBuffer.length === 0) {
-        res.status(500).json({ error: "No audio data generated." });
-        return;
-      }
+      const input = text.slice(0, 4096);
+      const { data, usedModel } = await runWithModels(preset, ["text"], async (target, timeout) => ({
+        data: await openRouterSpeech({
+          model: target, input, voice: safeVoice, response_format: "wav",
+        }, timeout),
+      }));
 
       res.json({
-        audio: audioBuffer.toString("base64"),
-        mimeType: response.headers.get("content-type") || "audio/wav",
-        usage: {
-          model: preset.id,
-          inputCount: text.length,
-          outputCount: 0,
-        },
+        audio: data.audio.toString("base64"),
+        mimeType: data.mimeType,
+        usage: { model: usedModel, inputCount: input.length, outputCount: 0 },
       });
     } catch (error: any) {
-      console.error("TTS generation error:", error);
-      const formatted = formatApiError(error, "Failed to generate speech.");
-      res.status(formatted.status).json({ error: formatted.message });
+      sendAiError(res, error, "Failed to generate speech.");
     }
   });
 
@@ -2791,6 +2253,10 @@ export function createApiApp(): express.Express {
   });
 
   const aiRouter = createAiRouter();
+  app.get("/api/ai/models", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ unavailable: await getUnavailablePresets() });
+  });
   app.use("/api/ai", aiRouter);
   app.use("/ai", aiRouter);
 

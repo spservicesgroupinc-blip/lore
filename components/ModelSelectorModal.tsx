@@ -29,6 +29,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
   const [prefs, setPrefs] = useState<ModelPreferences>(() => ModelPreferencesService.getPreferences());
   const [activeTask, setActiveTask] = useState<ModelTask>('writing');
   const [statusMessage, setStatusMessage] = useState('');
+  const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -36,6 +37,21 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
   useBodyScrollLock(isOpen);
 
   useEffect(() => ModelPreferencesService.subscribe(setPrefs), []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    void fetch('/api/ai/models', { signal: controller.signal, cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json() as { unavailable?: Array<{ task: string; id: string }> };
+        if (Array.isArray(data.unavailable) && !controller.signal.aborted) {
+          setUnavailable(new Set(data.unavailable.map(({ task, id }) => `${task}:${id}`)));
+        }
+      })
+      .catch(() => { /* Saved presets remain usable while the catalog is unreachable. */ });
+    return () => controller.abort();
+  }, [isOpen]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -50,6 +66,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
 
   const activeBundle = MODEL_BUNDLES.find((bundle) => TASKS.every(({ id }) => prefs[id] === bundle.models[id]));
   const taskMeta = MODEL_TASK_META[activeTask];
+  const requiresFallback = unavailable.has(`${activeTask}:${prefs[activeTask]}`);
 
   const selectTask = (task: ModelTask) => {
     setActiveTask(task);
@@ -115,6 +132,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
                   key={bundle.id}
                   type="button"
                   aria-pressed={activeBundle?.id === bundle.id}
+                  disabled={TASKS.some(({ id }) => unavailable.has(`${id}:${bundle.models[id]}`))}
                   onClick={() => {
                     ModelPreferencesService.savePreferences(bundle.models);
                     setStatusMessage(bundle.name + ' profile applied.');
@@ -131,8 +149,10 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
           <fieldset className="lore-model-options" aria-describedby="lore-model-task-description">
             <legend>{taskMeta.title}</legend>
             <p id="lore-model-task-description">{taskMeta.subtitle}</p>
+            {requiresFallback && <p role="status">Your selected model is unavailable. Lore will try a compatible preset.</p>}
             {getPresetsForTask(activeTask).map((preset, index) => {
               const selected = prefs[activeTask] === preset.id;
+              const disabled = unavailable.has(`${activeTask}:${preset.id}`);
               const modelNameId = 'lore-model-name-' + index;
               const modelDetailId = 'lore-model-detail-' + index;
               return (
@@ -142,6 +162,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
                     name={'lore-model-' + activeTask}
                     value={preset.id}
                     checked={selected}
+                    disabled={disabled}
                     aria-labelledby={modelNameId}
                     aria-describedby={modelDetailId}
                     onChange={() => {
@@ -156,7 +177,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
                       {preset.badge && <small data-free={preset.badge === 'Free'}>{preset.badge}</small>}
                     </span>
                     <span id={modelDetailId} className="lore-model-option-detail">
-                      <span>{preset.description}</span>
+                      <span>{disabled ? 'Currently unavailable on OpenRouter.' : preset.description}</span>
                       <span className="lore-model-option-pricing">{preset.pricing.label}</span>
                     </span>
                     <code>{preset.id}</code>
