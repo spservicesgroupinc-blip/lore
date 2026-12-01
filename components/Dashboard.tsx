@@ -428,36 +428,76 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <main className="library-main" id="content">
         <div className="library-page-title">
           <div>
-            <h1>{isLibraryTab ? 'My library' : libraryFilter === 'characters' ? 'Character vault' : 'Saved exports'}</h1>
-            {!isLibraryTab && (
-              <p>{libraryFilter === 'characters'
-                ? 'Build and reuse characters across your illustrated books.'
-                : 'Find the files you’ve backed up to Google Drive.'}</p>
+            <span className="library-page-eyebrow">Workspace</span>
+            <h1>{isLibraryTab ? 'Library' : libraryFilter === 'characters' ? 'Character vault' : 'Exports'}</h1>
+            <p>{isLibraryTab
+              ? 'Plan, write, illustrate, and export your books from one place.'
+              : libraryFilter === 'characters'
+                ? 'Build consistent characters to reuse across illustrated books.'
+                : 'Open the files you’ve backed up to Google Drive.'}</p>
+          </div>
+          <div className="library-page-actions">
+            {isLibraryTab && (
+              <button className="library-primary" type="button" onClick={() => setShowCreateSheet(true)}>
+                <Plus size={18} /> New book
+              </button>
+            )}
+            {libraryFilter === 'characters' && (
+              <button className="library-primary" type="button" onClick={handleOpenNewCharacter}>
+                <Plus size={18} /> New character
+              </button>
+            )}
+            {user && libraryFilter === 'exports' && (
+              <button className="library-sync" type="button" onClick={handleCloudSync} disabled={isSyncing} aria-label="Sync exports with Google Drive">
+                {isSyncing ? <Loader2 size={17} className="animate-spin" /> : <Cloud size={18} />}
+                <span>{isSyncing ? 'Syncing…' : 'Sync exports'}</span>
+              </button>
             )}
           </div>
-          {user && (
-            <button className="library-sync" type="button" onClick={handleCloudSync} disabled={isSyncing} aria-label="Sync to Google Drive">
-              {isSyncing ? <Loader2 size={17} className="animate-spin" /> : <Cloud size={18} />}
-              <span>{isSyncing ? 'Syncing…' : 'Sync to Drive'}</span>
-            </button>
-          )}
         </div>
 
-        {libraryFilter === 'all' && (
-          <section className="library-feature" aria-label={recentProject ? 'Recently edited' : 'Start a book'}>
-            <div className="library-feature-picture" aria-hidden="true" />
-            <div className="library-feature-copy">
-              <span className="library-feature-kicker">{recentProject ? 'Recently edited' : 'Your writing studio'}</span>
-              <h2>{recentProject?.title || 'Every book starts here.'}</h2>
-              <p>{recentProject ? getProjectStage(recentProject) : 'Start a manuscript or an illustrated picture book.'}</p>
-              <button type="button" className="library-feature-button" onClick={() => recentProject ? onSelectProject(recentProject) : setShowCreateSheet(true)}>
-                {recentProject ? 'Continue writing' : 'Create a project'} <ArrowRight size={17} />
+        {libraryFilter === 'all' && !recentProject && (
+          <section className="library-welcome" aria-labelledby="library-welcome-title">
+            <div className="library-welcome-intro">
+              <span className="library-page-eyebrow">Start a new book</span>
+              <h2 id="library-welcome-title">What would you like to create?</h2>
+              <p>Choose a format. Lore will guide you through the essentials first and keep advanced settings out of the way.</p>
+            </div>
+            <div className="library-create-grid">
+              <button type="button" className="library-create-choice" onClick={onCreateProject}>
+                <span className="library-create-icon"><Feather size={21} /></span>
+                <span className="library-create-copy">
+                  <strong>Manuscript</strong>
+                  <span>Novels, nonfiction, and other chapter-based books</span>
+                </span>
+                <ArrowRight size={18} aria-hidden="true" />
+              </button>
+              <button type="button" className="library-create-choice" onClick={onCreateChildrensProject}>
+                <span className="library-create-icon"><Palette size={21} /></span>
+                <span className="library-create-copy">
+                  <strong>Illustrated children’s book</strong>
+                  <span>Guided story, character, and picture-book creation</span>
+                </span>
+                <ArrowRight size={18} aria-hidden="true" />
               </button>
             </div>
           </section>
         )}
 
-        {isLibraryTab && (
+        {libraryFilter === 'all' && recentProject && (
+          <section className="library-continue" aria-label="Continue your recent project">
+            <div className="library-continue-copy">
+              <span className="library-page-eyebrow">Continue where you left off</span>
+              <h2>{recentProject.title}</h2>
+              <p>{getProjectStage(recentProject)} · Edited {formatDate(recentProject.lastModified)}</p>
+            </div>
+            <button type="button" className="library-primary" onClick={() => onSelectProject(recentProject)}>
+              Continue <ArrowRight size={17} />
+            </button>
+          </section>
+        )}
+
+        {isLibraryTab && (projects.length > 0 || libraryFilter !== 'all') && (
           <section className="library-shelf-tools" aria-labelledby="library-shelf-title">
             <div className="library-shelf-heading">
               <h2 id="library-shelf-title">Projects</h2>
@@ -660,20 +700,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
           </div>
         ) : filteredProjects.length === 0 ? (
-          <div className="library-empty">
-            <span className="library-empty-icon">{query ? <Search size={23} /> : <BookOpen size={24} />}</span>
-            <div>
-              <h3>{query ? 'No matching projects' : libraryFilter === 'childrens' ? 'No picture books yet' : libraryFilter === 'standard' ? 'No manuscripts yet' : 'Your library is empty'}</h3>
-              <p>{query ? 'Try a title or author name.' : 'Your projects will appear here as you create them.'}</p>
+          libraryFilter === 'all' && projects.length === 0 ? null : (
+            <div className="library-empty">
+              <span className="library-empty-icon">{query ? <Search size={23} /> : <BookOpen size={24} />}</span>
+              <div>
+                <h3>{query ? 'No matching projects' : libraryFilter === 'childrens' ? 'No picture books yet' : 'No manuscripts yet'}</h3>
+                <p>{query ? 'Try a title or author name.' : 'Choose a format above to start your first project in this collection.'}</p>
+              </div>
+              {query ? (
+                <button className="library-secondary" type="button" onClick={() => setQuery('')}>Clear search</button>
+              ) : (
+                <button className="library-secondary" type="button" onClick={libraryFilter === 'childrens' ? onCreateChildrensProject : onCreateProject}><Plus size={17} /> New project</button>
+              )}
             </div>
-            {query ? (
-              <button className="library-secondary" type="button" onClick={() => setQuery('')}>Clear search</button>
-            ) : libraryFilter !== 'all' ? (
-              <button className="library-secondary" type="button" onClick={libraryFilter === 'childrens' ? onCreateChildrensProject : onCreateProject}><Plus size={17} /> New project</button>
-            ) : onImportProject ? (
-              <button className="library-secondary" type="button" onClick={() => importInputRef.current?.click()}><Upload size={17} /> Import backup</button>
-            ) : null}
-          </div>
+          )
         ) : (
           <div className="library-project-list">
             {filteredProjects.map((project) => {
@@ -721,23 +761,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </main>
 
       {showCreateSheet && (
-        <LibraryDialog title="Create a project" onClose={() => setShowCreateSheet(false)}>
+        <LibraryDialog title="Start something new" onClose={() => setShowCreateSheet(false)}>
+          <p className="library-dialog-intro">Choose a book format, or create a reusable character for your next story.</p>
           <div className="library-action-list">
-            <LibraryAction icon={<Feather size={20} />} description="Outline, chapters, audiobook and print exports" onClick={() => { setShowCreateSheet(false); onCreateProject(); }}>
-              New manuscript
+            <LibraryAction icon={<Feather size={20} />} description="Chapter-based writing with a guided outline and manuscript editor" onClick={() => { setShowCreateSheet(false); onCreateProject(); }}>
+              Manuscript
             </LibraryAction>
-            <LibraryAction icon={<Palette size={20} />} description="Storyboards, illustrations and print-ready pages" onClick={() => { setShowCreateSheet(false); onCreateChildrensProject(); }}>
-              New children’s book
+            <LibraryAction icon={<Palette size={20} />} description="A simplified story setup, then storyboard and illustration" onClick={() => { setShowCreateSheet(false); onCreateChildrensProject(); }}>
+              Illustrated children’s book
             </LibraryAction>
-            <LibraryAction icon={<Users size={20} />} description="Build a reusable character model sheet" onClick={() => { setShowCreateSheet(false); setLibraryFilter('characters'); handleOpenNewCharacter(); }}>
-              New vault character
+            <LibraryAction icon={<Users size={20} />} description="Create a reusable character with a consistent visual identity" onClick={() => { setShowCreateSheet(false); setLibraryFilter('characters'); handleOpenNewCharacter(); }}>
+              Vault character
             </LibraryAction>
-            {onImportProject && (
-              <LibraryAction icon={<Upload size={20} />} onClick={() => { setShowCreateSheet(false); importInputRef.current?.click(); }}>
-                Import a JSON backup
-              </LibraryAction>
-            )}
           </div>
+          {onImportProject && (
+            <div className="library-dialog-secondary">
+              <button type="button" className="library-secondary" onClick={() => { setShowCreateSheet(false); importInputRef.current?.click(); }}>
+                <Upload size={17} /> Restore from JSON backup
+              </button>
+            </div>
+          )}
         </LibraryDialog>
       )}
 

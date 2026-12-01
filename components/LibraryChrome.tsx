@@ -47,7 +47,7 @@ export function LibraryChrome({ section, onSelect, onCreate, onTools, onResearch
           </Fragment>
         ))}
         <button type="button" className="library-nav-tools library-nav-item" onClick={onTools}>
-          <Settings2 size={19} strokeWidth={1.8} /> <span>Tools</span>
+          <Settings2 size={19} strokeWidth={1.8} /> <span>Settings</span>
         </button>
       </nav>
       <button type="button" className="library-rail-research" onClick={onResearch}>

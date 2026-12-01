@@ -3,12 +3,16 @@
 @tailwind utilities;
 
 :root {
-  --lore-ink: #172554;
-  --lore-paper: #fffdf8;
-  --lore-canvas: #f1f5f9;
+  --lore-ink: #0f172a;
+  --lore-paper: #ffffff;
+  --lore-canvas: #f8fafc;
   --lore-accent: #a98750;
   --lore-muted: #64748b;
   --lore-line: #e2e8f0;
+  --lore-primary: #1e40af;
+  --lore-primary-hover: #1e3a8a;
+  --lore-surface-subtle: #f1f5f9;
+  --lore-shadow-soft: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 24px rgb(15 23 42 / 4%);
   --lore-display: 'Instrument Serif', Georgia, serif;
   color-scheme: light;
   font-family: Inter, system-ui, sans-serif;
