@@ -77,18 +77,6 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
     setSelectedStyle(project.writingStyle || 'standard');
   }, [project.id, project.writingStyle]);
 
-  // Auto-start generation when entering Step 2 if chapters are empty or missing
-  useEffect(() => {
-    if (project.currentStep === 2 && project.outline) {
-       const needsGeneration = project.chapters.length === 0 || project.chapters.length < project.outline.chapters.length;
-       
-       if (needsGeneration && !isProcessing && !isGeneratingGlobal && !error) {
-         onStartGeneration(selectedStyle);
-       }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.currentStep, project.outline]);
-
   const updateProject = (updates: Partial<BookProject>) => {
     onUpdateProject({
       ...project,
@@ -99,12 +87,18 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
 
   const handleTitleBlur = () => {
      if (localTitle !== project.title) {
-       updateProject({ title: localTitle });
+       updateProject({
+         title: localTitle,
+         outline: project.outline ? { ...project.outline, title: localTitle } : project.outline,
+       });
      }
   };
 
   const handleCreateOutline = async () => {
     if (project.sources.length === 0) return;
+    if (project.outline && !window.confirm('Regenerate the outline? This replaces the current outline and removes all generated chapters.')) {
+      return;
+    }
     setIsProcessing(true);
     setError(null);
     try {
@@ -163,7 +157,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   };
 
   const handleUpdateOutline = (updatedOutline: BookOutline) => {
-    updateProject({ outline: updatedOutline });
+    setLocalTitle(updatedOutline.title);
+    updateProject({ title: updatedOutline.title, outline: updatedOutline });
   };
 
   const navigateStep = (step: number) => {

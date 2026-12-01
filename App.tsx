@@ -429,7 +429,7 @@ const App: React.FC = () => {
       };
     });
 
-    handleUpdateProject({ ...project, chapters: currentChapters });
+    handleUpdateProject({ ...project, chapters: currentChapters, currentStep: 2 });
 
     let hasFatalError = false;
 
