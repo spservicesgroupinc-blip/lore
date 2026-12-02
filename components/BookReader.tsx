@@ -18,6 +18,7 @@ import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { isPhoneLayout, usePhoneLayout } from '../hooks/usePhoneLayout';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { ManuscriptChapters } from './ManuscriptChapters';
+import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 
 interface BookReaderProps {
   projectId?: string;
@@ -176,8 +177,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
   useEffect(() => {
     stopAudio();
     readerContentRef.current?.scrollTo(0, 0);
-    if (window.matchMedia('(max-width: 767px)').matches) window.scrollTo(0, 0);
-  }, [currentChapterIndex]);
+    if (isMobileViewport) window.scrollTo(0, 0);
+  }, [currentChapterIndex, isMobileViewport]);
 
   useEffect(() => {
     stopAudio();
@@ -521,14 +522,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
       )}
 
       {leaveConfirmation && (
-        <LibraryDialog title="Save chapter changes?" onClose={closeLeaveConfirmation}>
-          <p className="mb-4 text-sm text-slate-700">Save your edits before leaving this chapter.</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className="library-secondary" onClick={closeLeaveConfirmation}>Keep editing</button>
-            <button type="button" className="library-secondary" onClick={() => finishNavigation(false)}>Discard</button>
-            <button type="button" className="library-primary" onClick={() => finishNavigation(true)}>Save</button>
-          </div>
-        </LibraryDialog>
+        <UnsavedChangesDialog title="Save chapter changes?" onKeepEditing={closeLeaveConfirmation}
+          onDiscard={() => finishNavigation(false)} onSave={() => finishNavigation(true)} />
       )}
 
       {showMovieStudio && (

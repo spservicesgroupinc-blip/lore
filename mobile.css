@@ -119,6 +119,7 @@
   .mobile-export-feedback a { margin-top: 6px; }
 
   .lore-editor .editor-workspace.is-studio { padding-inline: 0; }
+  .lore-editor[data-kind="manuscript"] .editor-reader { height: auto; min-height: calc(100dvh - 101px - env(safe-area-inset-top, 0px)); }
   .phone-reader-dock { z-index: 35; }
   .phone-reader-dock .library-primary { flex-grow: 1.45; }
   .phone-reader-dock button { align-content: center; padding: 6px 4px; gap: 4px; }
@@ -176,9 +177,92 @@
     min-width: 44px;
     place-content: center;
   }
+  .lore-auth-form .auth-field-error { color: var(--lore-danger); font-size: .875rem; }
+  .lore-auth-form input[aria-invalid="true"] { border-color: var(--lore-danger); }
+  .lore-auth:focus-within { padding-bottom: calc(28px + var(--phone-keyboard-inset)); }
+  .lore-auth-form:focus-within .phone-auth-action {
+    position: sticky; bottom: var(--phone-keyboard-inset); z-index: 1; background: var(--lore-paper); padding-block: 4px;
+  }
+  .lore-auth input { scroll-margin-block-end: calc(64px + var(--phone-keyboard-inset)); }
+  .character-vault-view button[aria-pressed], .character-vault-name, .character-vault-view input[type="search"] { min-height: 44px; }
+  .character-vault-art { aspect-ratio: auto; height: clamp(88px, 30vw, 136px); }
+  .character-builder-dialog { height: calc(100dvh - var(--phone-keyboard-inset)); max-height: none; margin-block: 0; }
+  .character-builder-dialog .character-builder { height: 100%; max-height: none; }
+  .character-builder-footer button { min-height: 44px; }
+  :is(.library-dialog, .lore-model-dialog, .character-builder-dialog, .agent-dialog, .movie-studio-dialog, .editor-sources) button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .lore-model-technical summary { min-height: 44px; align-content: center; }
+  .character-builder-step h3 { font-family: var(--phone-display); }
+  .lore-model-save-note { font-size: .75rem; }
+  .movie-studio-dialog {
+    height: calc(100dvh - var(--phone-keyboard-inset)); max-height: none;
+    margin-block: 0; width: 100%; max-width: none;
+  }
+  .movie-studio-dialog .movie-studio-layout { height: 100%; border-radius: 0; }
+  .movie-studio-workspace { flex-direction: column; overflow-y: auto; }
+  .movie-playback { flex: 0 0 auto; min-height: 0; }
+  .movie-playback > :first-child { height: clamp(160px, 52vw, 320px); flex: none; }
+  .movie-transport button { min-width: 44px; min-height: 44px; }
+  .movie-transport input[type=range] { min-height: 44px; }
+  .movie-studio-workspace .movie-scene-strip { padding-bottom: 8px; }
+  .movie-studio-workspace aside { width: 100%; }
+  .movie-studio-export { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .movie-studio-export button { width: 100%; background: var(--lore-action); color: var(--lore-on-action); }
+  .phone-settings { display: grid; gap: 12px; }
+  .phone-settings > section { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--lore-line); }
+  .phone-settings > section > h3 { font-size: .875rem; font-weight: 700; }
+  .phone-settings .library-appearance { margin: 0; }
+  .phone-settings .library-usage { border-color: transparent; }
+  .saved-export-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .phone-picture-fields > textarea { min-height: clamp(8rem, 29dvh, 18rem); }
+  .phone-picture-fields details { padding-bottom: 8px; }
+  .phone-picture-fields details:not([open]) { padding-bottom: 0; }
+  .phone-studio-dock { z-index: 35; }
+  .phone-studio-dock button { padding: 6px 4px; gap: 4px; }
+  .phone-studio-dock button > svg { flex: none; }
+  .phone-studio-dock .library-primary { flex-grow: 1.25; }
+  .phone-preview[open] {
+    display: grid;
+    grid-template-areas: 'head' 'page' 'foot';
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .phone-preview .picture-reader-canvas { position: relative; grid-area: page; min-height: 0; touch-action: pan-y pinch-zoom; }
+  .phone-preview .reader-page-transition { padding-block: 0; }
+  .phone-preview .reader-hud { position: relative; inset: auto; background: #171b23; }
+  .phone-preview .reader-hud-top {
+    grid-area: head;
+    padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px;
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  .phone-preview .reader-hud-bottom {
+    grid-area: foot;
+    display: grid;
+    gap: 6px;
+    padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left));
+  }
+  .phone-reader-turn-controls, .phone-reader-view-controls { display: flex; gap: 6px; justify-content: center; min-width: 0; }
+  .phone-reader-turn-controls button { flex: 1; padding-inline: 4px; }
+  .phone-reader-view-controls button { background: transparent; }
+  .phone-preview button:disabled { opacity: .47; }
+  .phone-preview .reader-message { grid-area: page; inset: auto 8px 8px; }
+  .phone-preview[data-immersive="true"] { grid-template-areas: 'page'; grid-template-rows: minmax(0, 1fr); }
+  .phone-reader-exit-full {
+    position: absolute; z-index: 2; inset: calc(8px + env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right)) auto auto;
+    display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px;
+    border-radius: 8px; background: #171b23; color: #fff; font-size: .875rem;
+  }
+  .phone-preview-pages { display: grid; gap: 6px; }
+  .phone-preview-pages button { width: 100%; justify-content: flex-start; text-align: start; }
+  .phone-preview-pages button[aria-current="page"] { background: var(--lore-primary-soft); color: var(--lore-primary); }
   .phone-outline-cover { border-top: 1px solid var(--lore-line); padding-top: 16px; }
   .phone-outline-cover h2 { font-weight: 700; margin-bottom: 10px; }
   .phone-outline-cover img { width: min(100%, 9rem); margin-bottom: 10px; border-radius: 6px; }
   .editor-outline button, .source-note-editor button { min-height: 44px; }
   .editor-outline button:is([aria-label^="Edit "], [aria-label^="Delete "]) { min-width: 44px; }
+  @media (max-height: 500px) and (orientation: landscape) {
+    .phone-preview .reader-hud-bottom { grid-template-columns: 1fr auto; }
+    .movie-playback > :first-child { height: clamp(140px, 42dvh, 220px); }
+  }
 }

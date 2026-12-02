@@ -45,6 +45,7 @@ const App: React.FC = () => {
   const phone = usePhoneLayout();
   const mobileLibraryPosition = useRef<LibraryPosition | null>(null);
   const phoneChapterPositions = useRef(new Map<string, number>());
+  const phonePagePositions = useRef(new Map<string, string>());
   const pictureCreationBack = useRef<(() => boolean) | null>(null);
   const leavingForLibrary = useRef(false);
   const [view, setView] = useState<AppView>(AppView.AUTH);
@@ -1228,6 +1229,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setPhoneVideoId(null);
     mobileLibraryPosition.current = null;
     phoneChapterPositions.current.clear();
+    phonePagePositions.current.clear();
     // Immediately detach any previous account's projects, characters & exports BEFORE switching users
     loadedUserKeyRef.current = null;
     dirtyProjectIdsRef.current.clear();
@@ -1349,6 +1351,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setPhoneVideoId(null);
     mobileLibraryPosition.current = null;
     phoneChapterPositions.current.clear();
+    phonePagePositions.current.clear();
     // Best-effort flush of any unsaved dirty projects for the departing user before detaching state
     const departingUser = userRef.current;
     if (departingUser && dirtyProjectIdsRef.current.size > 0) {
@@ -1534,7 +1537,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const openPictureEditor = (project: BookProject, pageId?: string) => {
     setPreviewPictureId(null);
     setPictureDraftId(project.id);
-    if (pageId) setPictureEditTarget({ id: project.id, pageId });
+    setPictureEditTarget(pageId ? { id: project.id, pageId } : null);
     handlePatchProject(project.id, (latest) => latest.currentStep === 2 ? latest : { ...latest, currentStep: 2 });
     if (activeProjectId !== project.id) handleSelectProject(project);
   };
@@ -1602,7 +1605,9 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               user={user}
               onOpenModels={() => setIsModelModalOpen(true)}
               vaultCharacters={vaultCharacters}
-              previewPageId={pictureEditTarget?.id === activeProject.id ? pictureEditTarget.pageId : undefined}
+              editPageRequest={pictureEditTarget?.id === activeProject.id ? pictureEditTarget : undefined}
+              onEditRequestHandled={() => setPictureEditTarget(null)}
+              phonePagePositions={phonePagePositions.current}
               onPreviewBook={canPreviewPictureBook(activeProject) ? () => openPicturePreview(activeProject) : undefined}
               onPhoneExport={phone ? () => setPhoneExport({ id: activeProject.id }) : undefined}
               onSaveVaultCharacter={handleSaveVaultCharacter}

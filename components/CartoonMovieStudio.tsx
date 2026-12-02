@@ -32,6 +32,7 @@ import {
 import { generateSpeech } from '../services/ai';
 import { toDataUri } from '../services/kidsPresets';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { EditorOptions } from './EditorChrome';
 import {
   CheckCircle2,
@@ -95,6 +96,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
   onVoiceChange,
 }) => {
   const dialogRef = useModalDialog();
+  const phone = usePhoneLayout();
 
   const [initialScenes] = useState(() => buildMovieScenesFromProject(project));
   const [scenes, setScenes] = useState<MovieScene[]>(initialScenes);
@@ -708,18 +710,73 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
   );
 
   const spec = VIDEO_ASPECT_SPECS[aspect];
+  const sceneStrip = (
+    <div className="movie-scene-strip px-4 pt-2 pb-safe border-t border-slate-200 bg-slate-50 shrink-0">
+      <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+        {scenes.map((scene, idx) => {
+          const isSelected = idx === safeSceneIdx;
+          return (
+            <button
+              key={scene.id}
+              type="button"
+              disabled={isExporting}
+              onClick={() => jumpToScene(idx)}
+              aria-current={isSelected ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-left transition-all shrink-0 w-44 ${
+                isSelected
+                  ? 'bg-white border-blue-500 ring-1 ring-blue-500/20 shadow-xs'
+                  : 'bg-white/70 border-slate-200 hover:bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="w-11 h-11 rounded-lg overflow-hidden bg-slate-200 shrink-0 flex items-center justify-center">
+                {scene.imageBase64 ? (
+                  <img
+                    src={toDataUri(scene.imageBase64)}
+                    alt={scene.label}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Film size={15} className="text-slate-400" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div
+                  className={`text-xs font-semibold truncate ${
+                    isSelected ? 'text-blue-900' : 'text-slate-800'
+                  }`}
+                >
+                  {scene.label}
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 flex items-center gap-1">
+                  <span>{scene.durationSec.toFixed(1)}s</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {voicingSceneId === scene.id
+                      ? 'Voicing...'
+                      : scene.audioBuffer
+                        ? 'Voiced'
+                        : 'Silent'}
+                  </span>
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <dialog
       ref={dialogRef}
-      className="fixed inset-0 m-auto h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-slate-950/80 sm:h-[92dvh] sm:w-[calc(100%_-_2rem)] sm:max-w-[1380px]"
+      className="movie-studio-dialog fixed inset-0 m-auto h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-slate-950/80 sm:h-[92dvh] sm:w-[calc(100%_-_2rem)] sm:max-w-[1380px]"
       aria-label="Animated Cartoon Movie Studio"
       onCancel={(event) => {
         event.preventDefault();
         if (!isExporting) onClose();
       }}
     >
-      <div className="bg-white w-full h-full sm:h-[92dvh] sm:max-w-[1380px] sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+      <div className="movie-studio-layout bg-white w-full h-full sm:h-[92dvh] sm:max-w-[1380px] sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Top Studio Bar */}
         <div className="px-3 sm:px-6 pb-2 pt-safe border-b border-slate-200 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 shrink-0 bg-white">
           <div className="flex flex-1 items-start gap-2 min-w-0 pt-2">
@@ -807,9 +864,9 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
         )}
 
         {/* Main 2-Column Workspace: Cinema Preview Stage (Left) + Director Controls (Right) */}
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
+        <div className="movie-studio-workspace flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
           {/* Left Cinema Viewport & Transport */}
-          <div className="flex-1 flex flex-col min-w-0 bg-slate-950 text-white min-h-[300px]">
+          <div className="movie-playback flex-1 flex flex-col min-w-0 bg-slate-950 text-white min-h-[300px]">
             {/* Canvas / Rendered Video Stage */}
             <div className="flex-1 relative flex items-center justify-center p-4 sm:p-6 overflow-hidden">
               {isAssetsLoading ? (
@@ -906,7 +963,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
             </div>
 
             {/* Playback Transport & Scrubber Bar */}
-            <div className="px-4 sm:px-6 py-3 bg-slate-900 border-t border-white/10 space-y-2.5 shrink-0">
+            <div className="movie-transport px-4 sm:px-6 py-3 bg-slate-900 border-t border-white/10 space-y-2.5 shrink-0">
               {/* Timeline Scrubber */}
               <div className="flex items-center gap-3">
                 <span className="text-[11px] font-mono tabular-nums text-slate-300 w-10 shrink-0">
@@ -1016,6 +1073,8 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
               </div>
             </div>
           </div>
+
+          {phone && sceneStrip}
 
           {/* Right Director Controls Panel */}
           <aside className="w-full lg:w-[360px] xl:w-[390px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0">
@@ -1306,7 +1365,7 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
           </aside>
         </div>
 
-        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-2 sm:flex sm:justify-end">
+        <div className="movie-studio-export shrink-0 border-t border-slate-200 bg-white px-4 py-2 sm:flex sm:justify-end">
           <button
             type="button"
             onClick={handleExportMovie}
@@ -1321,66 +1380,13 @@ export const CartoonMovieStudio: React.FC<CartoonMovieStudioProps> = ({
             ) : (
               <>
                 <Download size={16} />
-                Export Cartoon Video ({formatTimeClock(totalDurationSec)})
+                {phone ? 'Export video' : 'Export Cartoon Video'} ({formatTimeClock(totalDurationSec)})
               </>
             )}
           </button>
         </div>
 
-        {/* Bottom Scene Storyboard Strip */}
-        <div className="px-4 pt-2 pb-safe border-t border-slate-200 bg-slate-50 shrink-0">
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-            {scenes.map((scene, idx) => {
-              const isSelected = idx === safeSceneIdx;
-              return (
-                <button
-                  key={scene.id}
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => jumpToScene(idx)}
-                  aria-current={isSelected ? 'true' : undefined}
-                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-left transition-all shrink-0 w-44 ${
-                    isSelected
-                      ? 'bg-white border-blue-500 ring-1 ring-blue-500/20 shadow-xs'
-                      : 'bg-white/70 border-slate-200 hover:bg-white hover:border-slate-300'
-                  }`}
-                >
-                  <div className="w-11 h-11 rounded-lg overflow-hidden bg-slate-200 shrink-0 flex items-center justify-center">
-                    {scene.imageBase64 ? (
-                      <img
-                        src={toDataUri(scene.imageBase64)}
-                        alt={scene.label}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Film size={15} className="text-slate-400" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={`text-xs font-semibold truncate ${
-                        isSelected ? 'text-blue-900' : 'text-slate-800'
-                      }`}
-                    >
-                      {scene.label}
-                    </div>
-                    <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 flex items-center gap-1">
-                      <span>{scene.durationSec.toFixed(1)}s</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {voicingSceneId === scene.id
-                          ? 'Voicing...'
-                          : scene.audioBuffer
-                            ? 'Voiced'
-                            : 'Silent'}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {!phone && sceneStrip}
       </div>
     </dialog>
   );

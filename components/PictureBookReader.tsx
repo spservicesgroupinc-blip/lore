@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Film, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Film, Maximize2, Minimize2, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
 import type { BookProject, CloudExportRecord, User } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import type { DownloadProof } from './BookExportSheet';
 import { downloadKidsKdpPdfDocument } from '../services/kidsExport';
 import type { preparePictureBookProof } from '../services/pictureBookProof';
@@ -21,6 +22,9 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
   onExportSaved?: (record: CloudExportRecord) => void;
 }) {
   const dialog = useModalDialog();
+  const phone = usePhoneLayout();
+  const [immersive, setImmersive] = useState(false);
+  const [showPages, setShowPages] = useState(false);
   const [proof, setProof] = useState<Awaited<ReturnType<typeof preparePictureBookProof>> | null>(null);
   const [proofError, setProofError] = useState('');
   const [retryProof, setRetryProof] = useState(0);
@@ -32,6 +36,8 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
   const [isExporting, setIsExporting] = useState(false);
   const [readAloud, setReadAloud] = useState(false);
   const [message, setMessage] = useState('');
+  const fullScreenButton = useRef<HTMLButtonElement>(null);
+  const restoreFullScreenFocus = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const swipeTime = useRef(0);
   const audioContext = useRef<AudioContext | null>(null);
@@ -45,6 +51,11 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
   const firstReadAloudPage = pages.findIndex((item) => Boolean(item.storyText));
   const nextReadAloudPage = pages.findIndex((item, number) => number > index && Boolean(item.storyText));
 
+  useEffect(() => {
+    if (immersive || restoreFullScreenFocus.current) fullScreenButton.current?.focus({ preventScroll: true });
+    restoreFullScreenFocus.current = immersive;
+  }, [immersive]);
+
   const navigate = (next: number) => {
     if (!proof || next < 0 || next > last || next === index) return;
     setDirection(next > index ? 1 : -1);
@@ -57,18 +68,21 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
     setProof(null);
     setProofError('');
     setReadAloud(false);
-    setIndex(0);
+    if (!phone) setIndex(0);
 
     void import('../services/pictureBookProof').then(({ preparePictureBookProof }) =>
       preparePictureBookProof(project, controller.signal)
     ).then((result) => {
-      if (!controller.signal.aborted) setProof(result);
+      if (!controller.signal.aborted) {
+        if (phone) setIndex((current) => Math.min(current, result.pages.length));
+        setProof(result);
+      }
     }).catch(() => {
       if (!controller.signal.aborted) setProofError('Lore could not prepare the print preview.');
     });
 
     return () => controller.abort();
-  }, [project, retryProof]);
+  }, [project, retryProof, phone]);
 
   useEffect(() => () => { void audioContext.current?.close().catch(() => undefined); }, []);
 
@@ -162,9 +176,10 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
     <>
       <dialog
         ref={dialog}
-        className="picture-book-reader"
+        className={phone ? 'picture-book-reader phone-preview' : 'picture-book-reader'}
+        data-immersive={phone && immersive || undefined}
         aria-label={`Preview ${project.title}`}
-        onCancel={(event) => { event.preventDefault(); onClose(); }}
+        onCancel={(event) => { event.preventDefault(); if (phone && immersive) setImmersive(false); else onClose(); }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault();
@@ -172,7 +187,22 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
           }
         }}
       >
-        <button type="button" className="reader-keyboard-controls" onClick={() => setHud(!hud)}>{hud ? 'Hide reading controls' : 'Show reading controls'}</button>
+        {phone ? (
+          immersive ? (
+            <button type="button" ref={fullScreenButton} className="phone-reader-exit-full" onClick={() => setImmersive(false)}>
+              <Minimize2 size={18} aria-hidden="true" /> Exit full screen
+            </button>
+          ) : (
+            <header className="reader-hud reader-hud-top" data-visible="true">
+              <button type="button" aria-label="Close preview" onClick={onClose}><X size={20} aria-hidden="true" /></button>
+              <div><strong>{project.title}</strong><small>{label}</small></div>
+              {storyPageId && <button type="button" aria-label="Edit page" onClick={() => onEdit(storyPageId)}><Pencil size={18} aria-hidden="true" /></button>}
+              <button type="button" disabled={!proof} onClick={openExport}>Export</button>
+            </header>
+          )
+        ) : (
+          <button type="button" className="reader-keyboard-controls" onClick={() => setHud(!hud)}>{hud ? 'Hide reading controls' : 'Show reading controls'}</button>
+        )}
         <div className="picture-reader-canvas" onPointerDown={(event) => {
           if ((event.target as HTMLElement).closest('button')) return;
           pointer.current = { x: event.clientX, y: event.clientY };
@@ -188,6 +218,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
           }
         }} onClick={(event) => {
           if ((event.target as HTMLElement).closest('button') || Date.now() - swipeTime.current < 300) return;
+          if (phone) return;
           const rect = event.currentTarget.getBoundingClientRect();
           const x = event.clientX - rect.left;
           if (x < rect.width * 0.18) navigate(index - 1);
@@ -215,15 +246,15 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
             ) : page && <PictureBookProofPage key={page.label + page.pageNumber} page={page} />}
           </div>
         </div>
-        {index > 0 && <button type="button" className="reader-turn reader-previous" aria-label="Previous page" onClick={() => navigate(index - 1)}><ChevronLeft size={24} aria-hidden="true" /></button>}
-        {index < last && <button type="button" className="reader-turn reader-next" aria-label="Next page" onClick={() => navigate(index + 1)}><ChevronRight size={24} aria-hidden="true" /></button>}
-        <header className="reader-hud reader-hud-top" data-visible={hud} inert={!hud}>
+        {!phone && index > 0 && <button type="button" className="reader-turn reader-previous" aria-label="Previous page" onClick={() => navigate(index - 1)}><ChevronLeft size={24} aria-hidden="true" /></button>}
+        {!phone && index < last && <button type="button" className="reader-turn reader-next" aria-label="Next page" onClick={() => navigate(index + 1)}><ChevronRight size={24} aria-hidden="true" /></button>}
+        {!phone && <header className="reader-hud reader-hud-top" data-visible={hud} inert={!hud}>
           <button type="button" aria-label="Exit Preview" onClick={onClose}><X size={20} aria-hidden="true" /></button>
           <div><strong>{project.title}</strong><small>{label}</small></div>
           {storyPageId && <button type="button" aria-label="Edit page" onClick={() => onEdit(storyPageId)}><Pencil size={17} aria-hidden="true" /></button>}
           <button type="button" aria-label="Export" disabled={!proof} onClick={openExport}><Download size={18} aria-hidden="true" /></button>
-        </header>
-        <footer className="reader-hud reader-hud-bottom" data-visible={hud} inert={!hud}>
+        </header>}
+        {!phone && <footer className="reader-hud reader-hud-bottom" data-visible={hud} inert={!hud}>
           <div className="reader-scrubber" aria-label="Jump to a page">
             {pages.map((item, number) => (
               <button type="button" key={number} aria-current={number === index ? 'page' : undefined} aria-label={`${item.label}, preview page ${number + 1}`} onClick={() => navigate(number)}>
@@ -233,10 +264,43 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
             {proof && <button type="button" aria-current={index === last ? 'page' : undefined} onClick={() => navigate(last)}>Finish</button>}
           </div>
           {firstReadAloudPage !== -1 && <button type="button" aria-pressed={readAloud} onClick={() => void toggleReadAloud()}><Volume2 size={17} aria-hidden="true" /> {readAloud ? 'Stop' : 'Read aloud'}</button>}
-        </footer>
+        </footer>}
+        {phone && !immersive && <footer className="reader-hud reader-hud-bottom" data-visible="true">
+          <div className="phone-reader-turn-controls" aria-label="Page navigation">
+            <button type="button" disabled={!proof || index === 0} onClick={() => navigate(index - 1)}>
+              <ChevronLeft size={17} aria-hidden="true" /> Previous
+            </button>
+            <button type="button" aria-haspopup="dialog" disabled={!proof} onClick={() => setShowPages(true)}>Pages</button>
+            <button type="button" disabled={!proof || index === last} onClick={() => navigate(index + 1)}>
+              Next <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="phone-reader-view-controls">
+            {firstReadAloudPage !== -1 && <button type="button" aria-pressed={readAloud} onClick={() => void toggleReadAloud()}>
+              <Volume2 size={17} aria-hidden="true" /> {readAloud ? 'Stop reading' : 'Read aloud'}
+            </button>}
+            <button type="button" ref={fullScreenButton} disabled={!proof} onClick={() => setImmersive(true)}>
+              <Maximize2 size={17} aria-hidden="true" /> Full screen
+            </button>
+          </div>
+        </footer>}
         <p aria-live="polite" className="sr-only">{label}</p>
         {message && <p className="reader-message" role="status">{message}<button type="button" aria-label="Dismiss message" onClick={() => setMessage('')}><X size={16} aria-hidden="true" /></button></p>}
       </dialog>
+      {showPages && (
+        <LibraryDialog title="Preview pages" onClose={() => setShowPages(false)}>
+          {(dismiss) => (
+            <ul className="phone-preview-pages">
+              {pages.map((item, pageIndex) => (
+                <li key={pageIndex}><button type="button" className="library-secondary" aria-current={pageIndex === index ? 'page' : undefined}
+                  onClick={() => dismiss(() => navigate(pageIndex))}>{item.label}</button></li>
+              ))}
+              <li><button type="button" className="library-secondary" aria-current={index === last ? 'page' : undefined}
+                onClick={() => dismiss(() => navigate(last))}>Finish reading</button></li>
+            </ul>
+          )}
+        </LibraryDialog>
+      )}
       {exportOpen && (
         <LibraryDialog title="Export book" onClose={() => setExportOpen(false)}>
           {(dismiss) => (

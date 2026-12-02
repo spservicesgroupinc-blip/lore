@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown, Cloud, Eye, EyeOff, Feather, Link, Loader2, Lo
 import { User } from '../types';
 import { BACKEND_URL, CloudService } from '../services/cloud';
 import { PWAInstallButton } from './PWAInstallButton';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import './auth.css';
 
 interface AuthScreenProps {
@@ -17,12 +18,14 @@ function PasswordField({
   label,
   onChange,
   value,
+  error,
 }: {
   autoComplete: 'current-password' | 'new-password';
   id: string;
   label: string;
   onChange: (value: string) => void;
   value: string;
+  error?: string;
 }) {
   const [visible, setVisible] = useState(false);
   const toggleLabel = label.toLowerCase();
@@ -36,6 +39,8 @@ function PasswordField({
           name={id}
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={error ? id + '-error' : undefined}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           required
@@ -49,11 +54,14 @@ function PasswordField({
           {visible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
         </button>
       </div>
+      {error && <p id={id + '-error'} className="auth-field-error" role="alert">{error}</p>}
     </div>
   );
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
+  const phone = usePhoneLayout();
+  const [fieldError, setFieldError] = useState<{ id: string; message: string } | null>(null);
   const [mode, setMode] = useState<AuthMode>('login');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,27 +94,60 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     focusTitle.current = true;
     setMode(isLogin ? 'signup' : 'login');
     setError(null);
+    setFieldError(null);
   };
 
   const revealSetup = () => {
     if (setupRef.current) setupRef.current.open = true;
   };
 
+  const failField = (id: string, message: string) => {
+    if (!phone) {
+      setError(message);
+      return;
+    }
+    setFieldError({ id, message });
+    const field = document.getElementById(id);
+    const details = field?.closest('details');
+    if (details) details.open = true;
+    field?.focus();
+  };
+  const getFieldError = (id: string) => fieldError?.id === id ? fieldError.message : undefined;
+  const renderFieldError = (id: string) => {
+    const message = getFieldError(id);
+    return message && <p id={id + '-error'} className="auth-field-error" role="alert">{message}</p>;
+  };
+  const fieldA11y = (id: string) => getFieldError(id)
+    ? { 'aria-invalid': true as const, 'aria-describedby': id + '-error' }
+    : {};
+
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isLoading) return;
+    setError(null);
+    setFieldError(null);
 
     const endpoint = backendUrl.trim();
     if (!endpoint) {
       revealSetup();
-      setError('Enter the Google Apps Script web app URL in Cloud setup.');
+      failField('auth-backend', 'Enter the Google Apps Script web app URL.');
       backendUrlRef.current?.focus();
+      return;
+    }
+
+    if (phone && !configuredBackendUrl && backendUrlRef.current?.validity.typeMismatch) {
+      failField('auth-backend', 'Enter a valid web app URL.');
       return;
     }
 
     const trimmedUsername = username.trim();
     if (!trimmedUsername) {
-      setError('Please enter your username.');
+      failField('auth-username', 'Enter your username.');
+      return;
+    }
+
+    if (phone && isLogin && !password) {
+      failField('auth-password', 'Enter your password.');
       return;
     }
 
@@ -114,27 +155,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     const trimmedEmail = email.trim();
     if (!isLogin) {
       if (!trimmedFullName) {
-        setError('Please enter your full name so Lore can fill in your author credit.');
+        failField('signup-fullname', 'Enter the full name for your author profile.');
         return;
       }
       if (trimmedUsername.length < 3 || trimmedUsername.length > 40) {
-        setError('Username must be between 3 and 40 characters.');
+        failField('auth-username', 'Use 3 to 40 characters.');
         return;
       }
       if (!/^[a-zA-Z0-9._-]+$/.test(trimmedUsername)) {
-        setError('Username may only use letters, numbers, dots, hyphens, and underscores.');
+        failField('auth-username', 'Use letters, numbers, dots, hyphens, or underscores.');
         return;
       }
       if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-        setError('Please enter a valid email address.');
+        failField('signup-email', 'Enter a valid email address.');
         return;
       }
       if (password.length < 6) {
-        setError('Password must be at least 6 characters.');
+        failField('auth-password', 'Use at least 6 characters.');
         return;
       }
       if (password !== confirmPassword) {
-        setError('Passwords do not match.');
+        failField('auth-confirm-password', 'Passwords do not match.');
         return;
       }
     }
@@ -181,7 +222,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
             <p>{isLogin ? 'Open your library and pick up where you left off.' : 'Your author profile sets the default byline for new books.'}</p>
           </header>
 
-          <form onSubmit={handleSubmit} className="lore-auth-form">
+          <form onSubmit={handleSubmit} noValidate={phone} className="lore-auth-form" onChange={() => { if (fieldError) setFieldError(null); }}>
             {error && <p className="lore-auth-error" role="alert">{error}</p>}
 
             {!isLogin && (
@@ -189,12 +230,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 <label htmlFor="signup-fullname">Full name</label>
                 <input
                   id="signup-fullname"
+                  {...fieldA11y('signup-fullname')}
                   name="name"
                   autoComplete="name"
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
                   required
                 />
+                {renderFieldError('signup-fullname')}
               </div>
             )}
 
@@ -202,6 +245,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
               <label htmlFor="auth-username">Username</label>
               <input
                 id="auth-username"
+                {...fieldA11y('auth-username')}
                 name="username"
                 autoComplete="username"
                 autoCapitalize="none"
@@ -210,6 +254,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 onChange={(event) => setUsername(event.target.value)}
                 required
               />
+              {renderFieldError('auth-username')}
             </div>
 
             <div className="lore-auth-credentials">
@@ -219,6 +264,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 label="Password"
                 onChange={setPassword}
                 value={password}
+                error={getFieldError('auth-password')}
               />
               {!isLogin && (
                 <PasswordField
@@ -227,6 +273,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                   label="Confirm password"
                   onChange={setConfirmPassword}
                   value={confirmPassword}
+                  error={getFieldError('auth-confirm-password')}
                 />
               )}
             </div>
@@ -247,6 +294,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                       <label htmlFor="signup-email">Email</label>
                       <input
                         id="signup-email"
+                        {...fieldA11y('signup-email')}
                         name="email"
                         type="email"
                         autoComplete="email"
@@ -257,6 +305,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                           if (disclosure) disclosure.open = true;
                         }}
                       />
+                      {renderFieldError('signup-email')}
                     </div>
                   </div>
                 </details>
@@ -283,19 +332,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                       value={backendUrl}
                       onChange={(event) => setBackendUrl(event.target.value)}
                       onInvalid={revealSetup}
-                      aria-describedby="auth-backend-hint"
+                      aria-invalid={Boolean(getFieldError('auth-backend')) || undefined}
+                      aria-describedby={getFieldError('auth-backend') ? 'auth-backend-error auth-backend-hint' : 'auth-backend-hint'}
                       placeholder="https://script.google.com/…"
                     />
+                    {renderFieldError('auth-backend')}
                     <p id="auth-backend-hint">Deploy the provided Google Apps Script, then paste its web app URL.</p>
                   </div>
                 </div>
               </details>
             )}
 
+            <div className="phone-auth-action">
             <button type="submit" className="lore-auth-submit" disabled={isLoading}>
               {isLoading ? (isLogin ? 'Signing in…' : 'Creating account…') : (isLogin ? 'Sign in' : 'Create account')}
               {isLoading ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
             </button>
+            </div>
           </form>
 
           <p className="lore-auth-switch">

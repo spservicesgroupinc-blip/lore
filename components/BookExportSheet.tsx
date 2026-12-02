@@ -28,7 +28,6 @@ function pictureBookFormats(project: BookProject, user?: User, downloadProof?: D
   const pages = project.picturePages ?? [];
   const { hasCover, isInteriorComplete, missingArtwork, missingStoryText } = getKidsExportReadiness(project);
   const { needsPadding, rawTotalPages } = getKdpReadinessSummary(project);
-  const draft = isInteriorComplete ? '' : 'Draft ';
   const disabled = !pages.length;
   const formats: Format[] = [{
     id: 'pdf', label: isInteriorComplete ? 'Download PDF' : 'Download draft PDF',
@@ -37,7 +36,7 @@ function pictureBookFormats(project: BookProject, user?: User, downloadProof?: D
   }];
   if (!disabled && needsPadding) {
     formats.push({
-      id: 'padded', label: `${draft}paperback PDF (24 pages)`.replace(/^paperback/, 'Paperback'), icon: FileDown,
+      id: 'padded', label: isInteriorComplete ? 'Paperback PDF (24 pages)' : 'Draft paperback PDF (24 pages)', icon: FileDown,
       description: 'Adds endpapers to meet the KDP paperback page minimum',
       download: () => exportKidsBookToKdpPdf(project, { user, autoPadTo24: true }),
     });
@@ -136,34 +135,30 @@ export function BookExportSheet({ project, user, downloadProof, onClose, onVideo
 
   return (
     <LibraryDialog title="Export book" onClose={onClose}>
-      {(dismiss) => (
-        <>
-          <div className="mobile-export-readiness">
-            <strong>{ready ? (picture ? 'Interior ready' : 'Manuscript ready') : 'Draft'}</strong>
-            {!!problems.length && <ul>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>}
-          </div>
-          <div className="library-action-list">
-            {formats.map(({ id, label, icon: Icon, description, disabled, download }) => (
-              <div key={id}>
-                <LibraryAction icon={busy && result?.id === id ? <Loader2 size={18} className="animate-spin" /> : <Icon size={18} />}
-                  description={description} disabled={disabled || busy} onClick={() => void run(id, download)}>
-                  {result?.id === id && result.phase === 'error' ? `Retry ${label.toLowerCase()}` : label}
-                </LibraryAction>
-                {feedback(id)}
-              </div>
-            ))}
-            <div>
-              <LibraryAction icon={<FileText size={18} />} disabled={!user || !canExport || busy} onClick={() => void run('docs')}>
-                {ready ? 'Export to Google Docs' : 'Export draft to Google Docs'}
-              </LibraryAction>
-              {feedback('docs')}
-            </div>
-            <LibraryAction icon={<Film size={18} />} description="Choose scenes, narration, and video format" disabled={!canExport || busy} onClick={() => dismiss(onVideo)}>
-              Export video
+      <div className="mobile-export-readiness">
+        <strong>{ready ? (picture ? 'Interior ready' : 'Manuscript ready') : 'Draft'}</strong>
+        {!!problems.length && <ul>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>}
+      </div>
+      <div className="library-action-list">
+        {formats.map(({ id, label, icon: Icon, description, disabled, download }) => (
+          <div key={id}>
+            <LibraryAction icon={busy && result?.id === id ? <Loader2 size={18} className="animate-spin" /> : <Icon size={18} />}
+              description={description} disabled={disabled || busy} onClick={() => void run(id, download)}>
+              {result?.id === id && result.phase === 'error' ? `Retry ${label.toLowerCase()}` : label}
             </LibraryAction>
+            {feedback(id)}
           </div>
-        </>
-      )}
+        ))}
+        <div>
+          <LibraryAction icon={<FileText size={18} />} disabled={!user || !canExport || busy} onClick={() => void run('docs')}>
+            {ready ? 'Export to Google Docs' : 'Export draft to Google Docs'}
+          </LibraryAction>
+          {feedback('docs')}
+        </div>
+        <LibraryAction icon={<Film size={18} />} description="Choose scenes, narration, and video format" disabled={!canExport || busy} onClick={onVideo}>
+          Export video
+        </LibraryAction>
+      </div>
     </LibraryDialog>
   );
 }

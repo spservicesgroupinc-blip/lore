@@ -32,6 +32,7 @@ import { collectOrderedReferencesForCover } from '../services/characterVault';
 import { KidsProjectSetup } from './KidsProjectSetup';
 import { KidsStoryboardBuilder } from './KidsStoryboardBuilder';
 import { KidsBookStudio } from './KidsBookStudio';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { EditorChrome } from './EditorChrome';
 import {
   AlertTriangle,
@@ -50,7 +51,9 @@ interface KidsProjectEditorProps {
   onSaveVaultCharacter?: (character: VaultCharacter) => void;
   onExportSaved?: (record: CloudExportRecord) => void;
   onPreviewBook?: () => void;
-  previewPageId?: string;
+  editPageRequest?: { pageId: string };
+  onEditRequestHandled: () => void;
+  phonePagePositions?: Map<string, string>;
   onPhoneExport?: () => void;
 }
 
@@ -77,14 +80,20 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   onSaveVaultCharacter,
   onExportSaved,
   onPreviewBook,
-  previewPageId,
+  editPageRequest,
+  onEditRequestHandled,
+  phonePagePositions,
   onPhoneExport,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
   const [showBookSettings, setShowBookSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
-  const [selectedPageId, setSelectedPageId] = useState(previewPageId ?? '');
-  useEffect(() => { if (previewPageId) setSelectedPageId(previewPageId); }, [previewPageId]);
+  const phone = usePhoneLayout();
+  const [selectedPageId, setSelectedPageId] = useState(() => editPageRequest?.pageId ?? (phone ? phonePagePositions?.get(project.id) : '') ?? '');
+  const selectPage = (id: string) => {
+    setSelectedPageId(id);
+    if (phone) phonePagePositions?.set(project.id, id);
+  };
   const workspaceRef = useRef<HTMLElement>(null);
   const previousStep = useRef(project.currentStep);
   const latestTitle = useRef(localTitle);
@@ -428,7 +437,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             characterBible={characterBible}
             pages={picturePages}
             selectedPageId={selectedPageId}
-            onSelectPage={setSelectedPageId}
+            onSelectPage={selectPage}
             onUpdateOutline={handleUpdateOutline}
             onUpdateConfig={handleUpdateConfig}
             onUpdatePages={updateStoryboardPages}
@@ -447,8 +456,10 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             characterBible={characterBible}
             pages={picturePages}
             selectedPageId={selectedPageId}
-            onSelectPage={setSelectedPageId}
+            onSelectPage={selectPage}
             user={user}
+            editPageRequest={editPageRequest}
+            onEditRequestHandled={onEditRequestHandled}
             showExportModal={showExport}
             onCloseExport={() => setShowExport(false)}
             onOpenBookSettings={() => setShowBookSettings(true)}

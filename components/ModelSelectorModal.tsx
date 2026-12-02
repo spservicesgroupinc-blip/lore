@@ -9,7 +9,7 @@ import {
   ModelTask,
   getPresetsForTask,
 } from '../services/models';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { CostTracker } from './CostTracker';
 import './model-settings.css';
 
@@ -31,11 +31,9 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
   const [activeTask, setActiveTask] = useState<ModelTask>('writing');
   const [statusMessage, setStatusMessage] = useState('');
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useModalDialog(isOpen);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-
-  useBodyScrollLock(isOpen);
 
   useEffect(() => ModelPreferencesService.subscribe(setPrefs), []);
 
@@ -55,14 +53,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
   }, [isOpen]);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-      closeButtonRef.current?.focus();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
+    if (isOpen) closeButtonRef.current?.focus();
   }, [isOpen]);
 
   const activeBundle = MODEL_BUNDLES.find((bundle) => TASKS.every(({ id }) => prefs[id] === bundle.models[id]));
@@ -193,9 +184,8 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
         <button type="button" className="lore-model-reset" onClick={resetDefaults}>
           <RotateCcw size={16} aria-hidden="true" /> Reset defaults
         </button>
-        <span className="lore-model-save-note">Saved automatically</span>
+        <span className="lore-model-save-note" role="status">{statusMessage || 'Saved automatically'}</span>
         <button type="button" className="lore-model-done" onClick={onClose}>Done</button>
-        <span className="sr-only" role="status">{statusMessage}</span>
       </footer>
     </dialog>
   );

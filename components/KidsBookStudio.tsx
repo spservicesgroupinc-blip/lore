@@ -48,6 +48,8 @@ import { CartoonMovieStudio } from './CartoonMovieStudio';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { EditorOptions } from './EditorChrome';
 import { PicturePagesDialog } from './PicturePagesDialog';
+import { MobilePicturePageEditor } from './MobilePicturePageEditor';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import {
   BookOpen,
   ChevronDown,
@@ -56,6 +58,8 @@ import {
   FileDown,
   FileText,
   Film,
+  Ellipsis,
+  Pencil,
   Image as ImageIcon,
   Loader2,
   Menu,
@@ -81,6 +85,8 @@ interface KidsBookStudioProps {
   pages: PicturePage[];
   selectedPageId: string;
   onSelectPage: (id: string) => void;
+  editPageRequest?: { pageId: string };
+  onEditRequestHandled: () => void;
   showExportModal: boolean;
   onCloseExport: () => void;
   onOpenBookSettings: () => void;
@@ -106,6 +112,8 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   pages,
   selectedPageId,
   onSelectPage,
+  editPageRequest,
+  onEditRequestHandled,
   showExportModal,
   onCloseExport,
   onOpenBookSettings,
@@ -119,6 +127,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   isGeneratingCover,
   onExportSaved,
 }) => {
+  const phone = usePhoneLayout();
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [editCover, setEditCover] = useState(false);
   const [showPages, setShowPages] = useState(false);
   const [selectedCover, setSelectedCover] = useState(false);
   const fieldId = useId();
@@ -165,6 +176,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
   const safeIndex = Math.max(0, pages.findIndex((page) => page.id === selectedPageId));
   const activePage = pages[safeIndex];
+  const editingPage = pages.find(({ id }) => id === editingPageId);
   const trim = getTrimSpec(config.trimSize);
   const kdpSummary = getKdpReadinessSummary(project);
   const readiness = getKidsExportReadiness(project);
@@ -234,6 +246,16 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     setSelectedCover(false);
     onSelectPage(id);
   };
+
+  useEffect(() => {
+    if (!editPageRequest) return;
+    const page = pagesRef.current.find(({ id }) => id === editPageRequest.pageId);
+    if (page) {
+      selectPage(page.id);
+      if (phone) setEditingPageId(page.id);
+    }
+    onEditRequestHandled();
+  }, [editPageRequest]);
 
   const updatePageById = (pageId: string, updates: Partial<PicturePage>) =>
     onPatchPage(pageId, () => updates);
@@ -975,6 +997,20 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         />
       )}
 
+      {editingPage && <MobilePicturePageEditor key={editingPage.id} page={editingPage}
+        onSave={(updates) => { updatePageById(editingPage.id, updates); showNotice('Page saved.'); }} onClose={() => setEditingPageId(null)} />}
+      {editCover && (
+        <LibraryDialog title="Edit cover" onClose={() => setEditCover(false)}>
+          {(dismiss) => (
+            <div className="library-action-list">
+              <LibraryAction icon={<Wand2 size={18} />} disabled={isGeneratingCover || !project.outline} onClick={() => dismiss(onGenerateCover)}>
+                {project.outline?.coverImage ? 'Regenerate cover' : 'Generate cover'}
+              </LibraryAction>
+              <LibraryAction icon={<Settings size={18} />} onClick={() => dismiss(onOpenBookSettings)}>Book settings</LibraryAction>
+            </div>
+          )}
+        </LibraryDialog>
+      )}
       {showStudioTools && (
         <LibraryDialog title="Studio tools" onClose={() => setShowStudioTools(false)} wide>
           {(dismiss) => (
@@ -1173,7 +1209,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
             {/* Active Page Inspector & Live Editor */}
             {!selectedCover && activePage && (
               <div className="min-w-0" key={activePage.id}>
-                <EditorOptions title={`Edit page ${activePage.pageNumber}`}>
+                <EditorOptions title={phone ? 'Advanced page tools' : `Edit page ${activePage.pageNumber}`}>
                   <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1215,6 +1251,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       </button>
                     )}
 
+                    {!phone && (
                     <select
                       aria-label="Page layout"
                       value={getPicturePageLayout(activePage)}
@@ -1232,6 +1269,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                         </option>
                       ))}
                     </select>
+                    )}
                   </div>
                 </div>
 
@@ -1339,6 +1377,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   {/* Story Text + Inline AI Polish */}
                   <div className="space-y-2.5">
+                    {phone ? <h3 className="text-sm font-semibold">Polish story text</h3> : <>
                     <label htmlFor={`${fieldId}-story`} className="block text-sm font-semibold text-slate-800">
                       Story text
                     </label>
@@ -1353,6 +1392,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       rows={4}
                       className="w-full p-3 bg-amber-50/40 border border-slate-200 rounded-xl font-serif text-sm text-slate-800 leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
                     />
+                    </>}
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         type="text"
@@ -1380,6 +1420,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
                   {/* Illustration Prompt + Tweak & Regenerate */}
                   <div className="space-y-2.5">
+                    {phone ? <h3 className="text-sm font-semibold">Regenerate illustration</h3> : <>
                     <label htmlFor={`${fieldId}-prompt`} className="block text-sm font-semibold text-slate-800">
                       Illustration prompt
                     </label>
@@ -1394,6 +1435,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       rows={4}
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
                     />
+                    </>}
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         type="text"
@@ -1455,7 +1497,20 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
             </div>
           )}
         </div>
-        <div className="picture-studio-dock" role="group" aria-label="Studio controls">
+        {phone ? (
+          <nav className="mobile-action-bar phone-studio-dock" aria-label="Studio controls">
+            <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setShowPages(true)}><Menu size={17} aria-hidden="true" /> Pages</button>
+            <button type="button" className="library-primary" aria-haspopup="dialog" disabled={!selectedCover && !activePage}
+              onClick={() => { stopAudio(); if (selectedCover) setEditCover(true); else if (activePage) setEditingPageId(activePage.id); }}>
+              <Pencil size={16} aria-hidden="true" /> {selectedCover ? 'Edit cover' : 'Edit page'}
+            </button>
+            <button type="button" className="library-secondary" disabled={!onPreviewBook} onClick={() => { stopAudio(); onPreviewBook?.(); }}
+              aria-description={!onPreviewBook ? 'Available when the cover and story pages are complete' : undefined}>
+              <Play size={16} aria-hidden="true" /> Preview
+            </button>
+            <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setShowStudioTools(true)}><Ellipsis size={17} aria-hidden="true" /> More</button>
+          </nav>
+        ) : <div className="picture-studio-dock" role="group" aria-label="Studio controls">
           <div>
             <button type="button" className="picture-pager" onClick={() => setShowPages(true)} aria-haspopup="dialog" aria-label={selectedCover ? 'Pages, front cover selected' : `Pages, page ${activePage?.pageNumber ?? 0} of ${pages.length}`}>
               <Menu size={16} aria-hidden="true" /> {selectedCover ? 'Cover' : `Page ${activePage?.pageNumber ?? 0} / ${pages.length}`}
@@ -1473,7 +1528,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
               <Film size={16} aria-hidden="true" /> Movie
             </button>
           </div>
-        </div>
+        </div>}
       </div>
     </>
   );

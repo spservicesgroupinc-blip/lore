@@ -57,7 +57,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
     CHILDRENS_ART_STYLE_PRESETS.find((p) => p.id === presetId)?.label || presetId;
 
   return (
-    <div className="space-y-6">
+    <div className="character-vault-view space-y-6">
       {/* Toolbar */}
       {characters.length > 0 && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
@@ -145,7 +145,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                   type="button"
                   onClick={() => onEdit(char)}
                   aria-label={`Open ${char.name || 'untitled character'}`}
-                  className="w-full aspect-[16/10] bg-white border-b border-slate-100 relative flex items-center justify-center overflow-hidden group text-left"
+                  className="character-vault-art w-full aspect-[16/10] bg-white border-b border-slate-100 relative flex items-center justify-center overflow-hidden group text-left"
                 >
                   {char.turnaroundSheetUrl ? (
                     <img
@@ -170,7 +170,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEdit(char)}
-                      className="text-left group min-w-0"
+                      className="character-vault-name text-left group min-w-0"
                     >
                       <h3 className="font-serif font-bold text-lg text-slate-900 group-hover:text-blue-700 transition-colors leading-snug break-words">
                         {char.name || 'Untitled Character'}

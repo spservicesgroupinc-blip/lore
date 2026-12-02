@@ -169,6 +169,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [query, setQuery] = useState(restoredPosition.current?.query ?? '');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [projectDialog, setProjectDialog] = useState<ProjectDialog | null>(null);
+  const [exportToManage, setExportToManage] = useState<CloudExportRecord | null>(null);
   const [exportCategoryFilter, setExportCategoryFilter] = useState<'all' | CloudExportCategory>('all');
   const [isCharacterBuilderOpen, setIsCharacterBuilderOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<VaultCharacter | null>(null);
@@ -266,6 +267,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const buildProjects = phone ? orderedProjects.filter((project) =>
     isPictureBookBuilding(project.pictureBookBuild) || project.pictureBookBuild?.phase === 'needs-attention' || generatingProjectId === project.id,
   ) : [];
+  const showBuildProjects = buildProjects.length > 0 && libraryFilter === 'all' && !search;
   const buildProjectIds = new Set(buildProjects.map(({ id }) => id));
   const filteredProjects = orderedProjects.filter((p) => {
     if (search && !`${p.title} ${p.authorName || ''}`.toLocaleLowerCase().includes(search)) return false;
@@ -696,7 +698,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      <div className="saved-export-actions flex items-center gap-2 shrink-0 self-end sm:self-center">
                         {isSafeHttpUrl(item.url) && (
                           <a
                             href={item.url}
@@ -708,7 +710,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             Open in Drive
                           </a>
                         )}
-                        {onDeleteExport && (
+                        {phone && item.downloadUrl && isSafeHttpUrl(item.downloadUrl) && (
+                          <a className="library-secondary" href={item.downloadUrl} target="_blank" rel="noopener noreferrer"><Download size={16} aria-hidden="true" /> Download</a>
+                        )}
+                        {onDeleteExport && phone && (
+                          <button type="button" className="lore-icon-button" aria-haspopup="dialog" aria-label={`Manage ${item.fileName}`}
+                            onClick={() => setExportToManage(item)}><MoreHorizontal size={19} aria-hidden="true" /></button>
+                        )}
+                        {onDeleteExport && !phone && (
                           <button
                             type="button"
                             onClick={() => onDeleteExport(item.id)}
@@ -726,7 +735,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             )}
           </div>
-        ) : filteredProjects.length === 0 && !buildProjects.length ? (
+        ) : filteredProjects.length === 0 && !showBuildProjects ? (
           <div className="library-empty">
             <h2>{projects.length ? 'No matching books' : 'Your library is empty'}</h2>
             <p>{projects.length ? 'Try a different title, author, or book type.' : 'Start a picture book or manuscript.'}</p>
@@ -734,8 +743,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         ) : (
           <>
-          {[...(buildProjects.length && libraryFilter === 'all' && !search ? [{ label: 'In progress', books: buildProjects }] : []), {
-            label: 'Books', books: buildProjects.length && libraryFilter === 'all' && !search
+          {[...(showBuildProjects ? [{ label: 'In progress', books: buildProjects }] : []), {
+            label: 'Books', books: showBuildProjects
               ? filteredProjects.filter(({ id }) => !buildProjectIds.has(id)) : filteredProjects,
           }].filter(({ books }) => books.length).map(({ label, books }) => (
           <section key={label} aria-label={label}>
@@ -769,7 +778,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <progress value={pictureBuild.completed} max={pictureBuild.total} aria-label={`Creating ${project.title}`} />
                         </span>
                       )}
-                      {needsAttention && <span className="library-project-type">{phone ? 'Needs attention · View progress' : 'Creation needs attention'}</span>}
+                      {needsAttention && (phone || !canPreview) && <span className="library-project-type">{phone ? 'Needs attention · View progress' : 'Creation needs attention'}</span>}
                     </span>
                   </button>
                   {canPreview && <button type="button" className="library-preview-book" aria-label={`Preview ${project.title}`} onClick={() => onPreviewPictureBook(project)}><Play size={15} aria-hidden="true" /> Preview</button>}
@@ -786,6 +795,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
         )}
       </main>
 
+      {exportToManage && onDeleteExport && (
+        <LibraryDialog title={exportToManage.fileName} onClose={() => setExportToManage(null)}>
+          {(dismiss) => <LibraryAction icon={<Trash2 size={18} />} danger
+            onClick={() => dismiss(() => onDeleteExport(exportToManage.id))}>Remove from Drive</LibraryAction>}
+        </LibraryDialog>
+      )}
+
       {showCreateSheet && (
         <LibraryDialog title="New book" onClose={() => setShowCreateSheet(false)}>
           {(dismiss) => (
@@ -801,47 +817,67 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {showMenuSheet && (
         <LibraryDialog title="Settings" onClose={() => setShowMenuSheet(false)}>
-          {(dismiss) => (
-            <>
-          {user && (
-            <div className="library-settings-profile">
-              <strong>{user.fullName || user.penName || user.username}</strong>
-              <span>@{user.username}{user.penName && user.penName !== user.fullName ? ` · Pen name: ${user.penName}` : ''}</span>
-            </div>
-          )}
-          <AppearanceSettings />
-          <div className="library-action-list">
-            <PWAInstallButton variant="menu-row" onActionComplete={() => setShowMenuSheet(false)} />
-            {user && (
+          {(dismiss) => {
+            const profile = user && (
+              <div className="library-settings-profile">
+                <strong>{user.fullName || user.penName || user.username}</strong>
+                <span>@{user.username}{user.penName && user.penName !== user.fullName ? ` · Pen name: ${user.penName}` : ''}</span>
+              </div>
+            );
+            const install = <PWAInstallButton variant="menu-row" onActionComplete={() => setShowMenuSheet(false)} />;
+            const sync = user && (
               <LibraryAction icon={<Cloud size={20} />} description="Books, characters, exports, and settings in Google Drive" disabled={isSyncing || isRefreshingExports} onClick={() => { setShowMenuSheet(false); void handleCloudSync(); }}>
                 {isSyncing ? 'Syncing…' : 'Sync workspace'}
               </LibraryAction>
-            )}
-            {onOpenModels && (
+            );
+            const model = onOpenModels && (
               <LibraryAction icon={<Sliders size={20} />} description="Writing, image and editing models" onClick={() => dismiss(onOpenModels)}>
                 AI model presets
               </LibraryAction>
-            )}
-            {!phone && <LibraryAction icon={<TrendingUp size={20} />} description="Find e-book and picture-book ideas" onClick={() => dismiss(() => setShowTrends(true))}>
+            );
+            const market = !phone && <LibraryAction icon={<TrendingUp size={20} />} description="Find e-book and picture-book ideas" onClick={() => dismiss(() => setShowTrends(true))}>
               Market research
-            </LibraryAction>}
-            {onImportProject && (
+            </LibraryAction>;
+            const importBackup = onImportProject && (
               <LibraryAction icon={<Upload size={20} />} onClick={() => { setShowMenuSheet(false); importInputRef.current?.click(); }}>
                 Import a JSON backup
               </LibraryAction>
-            )}
-            <div className="library-usage">
+            );
+            const usage = <div className="library-usage">
               <Coins size={18} />
               <div><strong>AI usage</strong><span>Session {formatUsd(costs.sessionCost)} · Total {formatUsd(costs.totalCost)} · {formatTokenCount(costs.totalTokens)} tokens</span></div>
-            </div>
-            {user && onLogout && (
+            </div>;
+            const signOut = user && onLogout && (
               <LibraryAction danger icon={<LogOut size={20} />} onClick={() => { setShowMenuSheet(false); onLogout(); }}>
                 Sign out
               </LibraryAction>
-            )}
-          </div>
-            </>
-          )}
+            );
+            return phone ? (
+              <div className="phone-settings">
+                <section aria-labelledby="phone-settings-account">
+                  <h3 id="phone-settings-account">Account</h3>
+                  {profile}{signOut}
+                </section>
+                <AppearanceSettings />
+                <section aria-labelledby="phone-settings-ai">
+                  <h3 id="phone-settings-ai">AI</h3>
+                  {model}{usage}
+                </section>
+                <section aria-labelledby="phone-settings-storage">
+                  <h3 id="phone-settings-storage">App and storage</h3>
+                  {install}{sync}{importBackup}
+                </section>
+              </div>
+            ) : (
+              <>
+                {profile}
+                <AppearanceSettings />
+                <div className="library-action-list">
+                  {install}{sync}{model}{market}{importBackup}{usage}{signOut}
+                </div>
+              </>
+            );
+          }}
         </LibraryDialog>
       )}
 
