@@ -37,6 +37,8 @@ import {
   Coins,
   MoreHorizontal,
   Search,
+  Eye,
+  Pencil,
 } from 'lucide-react';
 import { researchBookTrends, TrendResult } from '../services/ai';
 import { CloudService, getUserDefaultAuthorName } from '../services/cloud';
@@ -44,7 +46,7 @@ import { ModelPreferencesService } from '../services/models';
 import { PricingService, CostSummary } from '../services/pricing';
 import { exportBookToDocx } from '../services/docxExporter';
 import { exportKidsBookToDocx, getKidsExportReadiness } from '../services/kidsExport';
-import { getTrimSpec } from '../services/kidsPresets';
+import { getTrimSpec, toDataUri } from '../services/kidsPresets';
 import { getManuscriptExportOutline, getManuscriptReadiness } from '../services/manuscript';
 import ReactMarkdown from 'react-markdown';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -80,6 +82,11 @@ interface DashboardProps {
 }
 
 type LibraryFilter = 'all' | 'standard' | 'childrens' | 'characters' | 'exports';
+type ProjectDialog = { id: string; view: 'actions' | 'preview' | 'export' };
+
+function getProjectArtwork(project: BookProject) {
+  return project.outline?.coverImage || project.picturePages?.find((page) => page.imageBase64)?.imageBase64;
+}
 
 function getProjectStage(project: BookProject) {
   if (project.bookType === 'childrens') {
@@ -139,7 +146,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 }) => {
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
   const [query, setQuery] = useState('');
-  const [projectActionsId, setProjectActionsId] = useState<string | null>(null);
+  const [projectDialog, setProjectDialog] = useState<ProjectDialog | null>(null);
   const [exportCategoryFilter, setExportCategoryFilter] = useState<'all' | CloudExportCategory>('all');
   const [isCharacterBuilderOpen, setIsCharacterBuilderOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<VaultCharacter | null>(null);
@@ -163,8 +170,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  const projectActions = projects.find(({ id }) => id === projectActionsId);
+  const projectActions = projects.find(({ id }) => id === projectDialog?.id);
   const docxAction = projectActions && getProjectDocxAction(projectActions);
+  const previewProject = projectDialog?.view === 'preview' ? projectActions : undefined;
+  const previewCover = previewProject?.outline?.coverImage;
+  const previewPage = previewCover ? undefined : previewProject?.picturePages?.find((page) => page.imageBase64);
+  const previewArtwork = previewCover || previewPage?.imageBase64;
+  const previewText = previewPage
+    ? previewPage.storyText?.trim() || previewProject?.outline?.description
+    : previewProject?.outline?.description || previewProject?.picturePages?.find((page) => page.storyText?.trim())?.storyText;
 
   useEffect(() => {
     const unsubscribe = PricingService.subscribe((summary) => {
@@ -222,7 +236,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const formatDate = (timestamp: number) => {
     return new Date(timestamp).toLocaleDateString('en-US', {
-      month: 'long',
+      month: 'short',
       day: 'numeric',
       year: 'numeric',
     });
@@ -259,7 +273,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       console.error('DOCX export failed:', err);
       setImportFeedback({ type: 'error', message: 'Could not download the DOCX. Try again.' });
     } finally {
-      setProjectActionsId((current) => current === project.id ? null : current);
+      setProjectDialog((current) => current?.id === project.id && current.view !== 'preview' ? null : current);
       setExportingDocxId(null);
     }
   };
@@ -451,30 +465,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
           window.scrollTo(0, 0);
         }}
         onCreate={() => setShowCreateSheet(true)}
-        onCreateNovel={onCreateProject}
-        onCreatePicture={onCreateChildrensProject}
         onTools={() => setShowMenuSheet(true)}
-        onResearch={() => setShowTrends(true)}
-        userName={user?.fullName || user?.penName || user?.username}
+        onPlan={onOpenAgent}
       />
 
       <main className="library-main" id="content">
         <div className="library-page-title">
           <div>
             <h1>{isLibraryTab ? 'Library' : libraryFilter === 'characters' ? 'Character vault' : 'Exports'}</h1>
-            {isLibraryTab ? (
-              <p>Manuscripts and picture books, side by side.</p>
-            ) : libraryFilter === 'characters' ? (
+            {libraryFilter === 'characters' ? (
               <p>Reuse characters across your picture books.</p>
-            ) : (
+            ) : libraryFilter === 'exports' ? (
               <p>Files backed up to Google Drive.</p>
-            )}
+            ) : null}
           </div>
-          {isLibraryTab && onOpenAgent && projects.length > 0 && (
-            <button className="library-secondary" type="button" onClick={onOpenAgent}>
-              <Sparkles size={17} aria-hidden="true" /> Plan with Lore
-            </button>
-          )}
           {libraryFilter === 'characters' && (
             <button className="library-primary" type="button" onClick={handleOpenNewCharacter}>
               <Plus size={18} aria-hidden="true" /> New character
@@ -488,6 +492,51 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </div>
 
+        {isLibraryTab && (
+          <>
+            <section className="library-composer" aria-label="Quick create">
+              <div className="library-composer-prompt">
+                <span className="library-composer-avatar" aria-hidden="true">
+                  {user ? (user.fullName || user.penName || user.username).trim().charAt(0).toUpperCase() : <Feather size={20} />}
+                </span>
+                <button type="button" onClick={() => setShowCreateSheet(true)} aria-haspopup="dialog">
+                  What story are you creating today?
+                  <Plus size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="library-quick-actions">
+                <button type="button" onClick={onCreateProject}><Feather size={18} aria-hidden="true" /> Manuscript</button>
+                <button type="button" onClick={onCreateChildrensProject}><Palette size={18} aria-hidden="true" /> Picture book</button>
+                <button type="button" onClick={() => { setLibraryFilter('characters'); window.scrollTo(0, 0); }}>
+                  <Users size={18} aria-hidden="true" /> Character vault
+                </button>
+              </div>
+            </section>
+
+            <section className="library-cast" aria-labelledby="library-cast-title">
+              <div className="library-shelf-heading">
+                <h2 id="library-cast-title">Your cast</h2>
+                <button type="button" className="library-text-button" onClick={() => { setLibraryFilter('characters'); window.scrollTo(0, 0); }}>View vault</button>
+              </div>
+              <div className="library-cast-tray">
+                <button type="button" className="library-cast-create" onClick={handleOpenNewCharacter} aria-haspopup="dialog">
+                  <Plus size={22} aria-hidden="true" /><span>New character</span>
+                </button>
+                {vaultCharacters.map((character) => {
+                  const image = character.turnaroundSheetUrl || character.sourcePhotoData;
+                  return (
+                    <button type="button" key={character.id} className="library-cast-character" onClick={() => handleOpenEditCharacter(character)} aria-haspopup="dialog">
+                      <span>{image ? <img src={toDataUri(image)} alt="" loading="lazy" /> : <Users size={24} aria-hidden="true" />}</span>
+                      <strong>{character.name || 'Unnamed character'}</strong>
+                    </button>
+                  );
+                })}
+                {vaultCharacters.length === 0 && <p>Add a reusable character for your picture books.</p>}
+              </div>
+            </section>
+          </>
+        )}
+
         {isLibraryTab && (projects.length > 0 || libraryFilter !== 'all') && (
           <section className="library-shelf-tools" aria-labelledby="library-shelf-title">
             <div className="library-shelf-heading">
@@ -497,7 +546,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div className="library-shelf-controls">
               <div className="library-filters" role="group" aria-label="Project type">
                 {([
-                  { id: 'all', name: 'All', count: projects.length },
+                  { id: 'all', name: 'All books', count: projects.length },
                   { id: 'standard', name: 'Manuscripts', count: standardCount },
                   { id: 'childrens', name: 'Picture books', count: kidsCount },
                 ] as const).map(({ id, name, count }) => (
@@ -683,45 +732,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ) : projects.length === 0 && !search && libraryFilter === 'all' ? (
           <section className="library-welcome" aria-labelledby="library-welcome-title">
             <div className="library-welcome-head">
-              <span className="lore-kicker"><Feather size={13} aria-hidden="true" /> Two crafts, one studio</span>
-              <h2 id="library-welcome-title">Your shelf is waiting.</h2>
-              <p>Lore writes both kinds of books — chapter-by-chapter manuscripts and illustrated picture books — from first note to print-ready file.</p>
+              <h2 id="library-welcome-title">Start your first book</h2>
             </div>
             <div className="library-format-grid">
               <button type="button" className="library-format-card is-novel" onClick={onCreateProject}>
                 <span className="library-format-art" aria-hidden="true"><Feather size={20} /></span>
                 <span className="library-format-copy">
                   <strong>Write a manuscript</strong>
-                  <small>Outline guided by your notes, then draft chapters in a full manuscript editor.</small>
+                  <small>Outline and draft your chapters.</small>
                 </span>
-                <span className="library-format-meta">Novels · Memoir · Nonfiction</span>
-                <ArrowRight size={18} className="library-format-arrow" aria-hidden="true" />
               </button>
               <button type="button" className="library-format-card is-picture" onClick={onCreateChildrensProject}>
                 <span className="library-format-art" aria-hidden="true"><Palette size={20} /></span>
                 <span className="library-format-copy">
                   <strong>Make a picture book</strong>
-                  <small>Storyboard for ages 0–8, illustrated characters, cover art and KDP-ready exports.</small>
+                  <small>Build a storyboard and illustrate it.</small>
                 </span>
-                <span className="library-format-meta">Ages 0–8 · Rhyme or prose</span>
-                <ArrowRight size={18} className="library-format-arrow" aria-hidden="true" />
               </button>
             </div>
-            <div className="library-welcome-extras">
-              {onOpenAgent && (
-                <button type="button" className="library-secondary" onClick={onOpenAgent}>
-                  <Sparkles size={16} aria-hidden="true" /> Plan with Lore
-                </button>
-              )}
-              <button type="button" className="library-secondary" onClick={() => setLibraryFilter('characters')}>
-                <Users size={16} aria-hidden="true" /> Character vault
-              </button>
-              {onImportProject && (
+            {onImportProject && (
+              <div>
                 <button type="button" className="library-secondary" onClick={() => importInputRef.current?.click()}>
                   <Upload size={16} aria-hidden="true" /> Restore a backup
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </section>
         ) : filteredProjects.length === 0 ? (
           <div className="library-empty">
@@ -740,44 +775,44 @@ export const Dashboard: React.FC<DashboardProps> = ({
               const pages = project.picturePages || [];
               const illustrated = pages.filter((page) => Boolean(page.imageBase64)).length;
               const trim = isKids ? getTrimSpec(project.childrensConfig?.trimSize) : null;
-              const cover = project.outline?.coverImage;
+              const artwork = getProjectArtwork(project);
+              const canPreview = Boolean(artwork || project.outline?.description || pages.some((page) => page.storyText?.trim()));
               const canContinue = project.id === recentProject?.id && libraryFilter === 'all' && !search;
 
               return (
                 <article key={project.id} className={`library-project ${isKids ? 'is-kids' : 'is-novel'}`}>
-                  <button type="button" className="library-project-open" onClick={() => onSelectProject(project)} aria-label={`${canContinue ? 'Continue' : 'Open'} ${project.title}`}>
-                    <span className={`library-cover ${isKids ? 'library-cover-picture' : ''}`} aria-hidden="true">
-                      {cover
-                        ? <img alt="" loading="lazy" src={cover.startsWith('data:image/') ? cover : `data:image/jpeg;base64,${cover}`} />
-                        : <><span>{isKids ? <Palette size={17} /> : <Feather size={17} />}</span><i /></>}
+                  <header className="library-project-head">
+                    <span className="library-project-icon" aria-hidden="true">
+                      {isKids ? <Palette size={19} /> : <Feather size={19} />}
                     </span>
-                    <span className="library-project-text">
+                    <div className="library-project-text">
+                      <h3 className="library-project-title">
+                        <button type="button" onClick={() => onSelectProject(project)}>{project.title}</button>
+                      </h3>
                       <span className="library-project-type">
                         {isKids ? 'Picture book' : 'Manuscript'}
                         {project.seriesId && ` · ${project.seriesIndex ? `Vol. ${project.seriesIndex}` : 'Series'}`}
+                        {' · Updated '}{formatDate(project.lastModified)}
                       </span>
-                      <span className="library-project-title">{project.title}</span>
-                      <span className="library-project-progress">
-                        {isGenerating ? <><Loader2 size={13} className="animate-spin" /> Writing chapters…</> : getProjectStage(project)}
-                      </span>
-                      {isKids && pages.length > 0 && (
-                        <span className="library-meter" aria-hidden="true">
-                          <i style={{ width: `${Math.round((illustrated / pages.length) * 100)}%` }} />
-                        </span>
-                      )}
-                      {trim && (
-                        <span className="library-project-meta">
-                          {trim.shortLabel} · Ages {project.childrensConfig?.ageGroup || '3-5'}
-                          {pages.length > 0 && ` · ${illustrated}/${pages.length} illustrated`}
-                        </span>
-                      )}
-                    </span>
-                    <span className="library-project-date">{formatDate(project.lastModified)}</span>
-                    {canContinue && <span className="library-row-continue" aria-hidden="true">Continue <ArrowRight size={15} /></span>}
-                  </button>
-                  <button type="button" className="lore-icon-button library-project-menu" aria-label={`Actions for ${project.title}`} onClick={() => setProjectActionsId(project.id)}>
-                    <MoreHorizontal size={21} />
-                  </button>
+                    </div>
+                    <button type="button" className="lore-icon-button" aria-label={`Actions for ${project.title}`} aria-haspopup="dialog" onClick={() => setProjectDialog({ id: project.id, view: 'actions' })}>
+                      <MoreHorizontal size={21} />
+                    </button>
+                  </header>
+                  {artwork && (
+                    <div className="library-project-art">
+                      <img src={toDataUri(artwork)} alt="" loading="lazy" />
+                    </div>
+                  )}
+                  <div className="library-project-status">
+                    <span>{isGenerating ? <><Loader2 size={14} className="animate-spin" /> Writing chapters…</> : getProjectStage(project)}</span>
+                    {trim && <span>{trim.shortLabel} · Ages {project.childrensConfig?.ageGroup || '3-5'}{pages.length > 0 && ` · ${illustrated}/${pages.length} illustrated`}</span>}
+                  </div>
+                  <footer className="library-project-actions">
+                    <button type="button" onClick={() => onSelectProject(project)} aria-label={`${canContinue ? 'Continue' : 'Edit'} ${project.title}`}><Pencil size={16} aria-hidden="true" /> {canContinue ? 'Continue' : 'Edit'}</button>
+                    {canPreview && <button type="button" onClick={() => setProjectDialog({ id: project.id, view: 'preview' })} aria-label={`Preview ${project.title}`} aria-haspopup="dialog"><Eye size={17} aria-hidden="true" /> Preview</button>}
+                    <button type="button" onClick={() => setProjectDialog({ id: project.id, view: 'export' })} aria-label={`Export ${project.title}`} aria-haspopup="dialog"><FileDown size={17} aria-hidden="true" /> Export</button>
+                  </footer>
                 </article>
               );
             })}
@@ -863,20 +898,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </LibraryDialog>
       )}
 
-      {projectActions && (
-        <LibraryDialog title={projectActions.title} onClose={() => setProjectActionsId(null)}>
+      {previewProject && (
+        <LibraryDialog title={previewProject.title} onClose={() => setProjectDialog(null)} wide>
+          <div className="library-preview">
+            {previewArtwork && <img src={toDataUri(previewArtwork)} alt={previewCover ? 'Book cover' : 'Story illustration'} />}
+            {previewText && <p>{previewText}</p>}
+          </div>
+        </LibraryDialog>
+      )}
+
+      {projectActions && projectDialog?.view !== 'preview' && (
+        <LibraryDialog title={projectDialog?.view === 'export' ? `Export ${projectActions.title}` : projectActions.title} onClose={() => setProjectDialog(null)}>
           <div className="library-action-list">
-            <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectActionsId(null); onSelectProject(projectActions); }}>Open project</LibraryAction>
+            <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectDialog(null); onSelectProject(projectActions); }}>
+              {projectDialog?.view === 'export' ? 'Open editor for more export options' : 'Open project'}
+            </LibraryAction>
             {docxAction && (
               <LibraryAction icon={exportingDocxId === projectActions.id ? <Loader2 size={20} className="animate-spin" /> : <FileDown size={20} />} description={docxAction.description} onClick={(event) => void handleDownloadDocx(event, projectActions)} disabled={Boolean(exportingDocxId)}>
                 {exportingDocxId === projectActions.id ? 'Preparing DOCX…' : docxAction.draft ? 'Download draft DOCX' : 'Download DOCX'}
               </LibraryAction>
             )}
-            {onCreateSequel && (projectActions.outline || (projectActions.bookType === 'childrens' && projectActions.picturePages?.length)) && (
-              <LibraryAction icon={<BookCopy size={20} />} onClick={() => { setProjectActionsId(null); onCreateSequel(projectActions); }}>Create sequel</LibraryAction>
+            {projectDialog?.view === 'actions' && onCreateSequel && (projectActions.outline || (projectActions.bookType === 'childrens' && projectActions.picturePages?.length)) && (
+              <LibraryAction icon={<BookCopy size={20} />} onClick={() => { setProjectDialog(null); onCreateSequel(projectActions); }}>Create sequel</LibraryAction>
             )}
-            <LibraryAction icon={<Download size={20} />} onClick={(event) => { handleBackup(event, projectActions); setProjectActionsId(null); }}>Download JSON backup</LibraryAction>
-            <LibraryAction danger icon={<Trash2 size={20} />} onClick={(event) => { onDeleteProject(projectActions.id, event); setProjectActionsId(null); }}>Delete project</LibraryAction>
+            <LibraryAction icon={<Download size={20} />} onClick={(event) => { handleBackup(event, projectActions); setProjectDialog(null); }}>Download JSON backup</LibraryAction>
+            {projectDialog?.view === 'actions' && (
+              <LibraryAction danger icon={<Trash2 size={20} />} onClick={(event) => { onDeleteProject(projectActions.id, event); setProjectDialog(null); }}>Delete project</LibraryAction>
+            )}
           </div>
         </LibraryDialog>
       )}

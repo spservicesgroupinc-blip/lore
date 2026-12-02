@@ -72,6 +72,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   onExportSaved,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
+  const [storyNote, setStoryNote] = useState('');
   const latestTitle = useRef(localTitle);
   latestTitle.current = localTitle;
   const latestProject = useRef(project);
@@ -355,6 +356,8 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             accountAuthorName={accountAuthorName}
             preferredLayoutMode={preferredLayoutMode}
             onPreferredLayoutModeChange={setPreferredLayoutMode}
+            storyNote={storyNote}
+            onStoryNoteChange={setStoryNote}
             onGenerateStoryboard={handleGenerateStoryboard}
             isGeneratingStoryboard={isGeneratingStoryboard}
             onError={setError}

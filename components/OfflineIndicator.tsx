@@ -11,10 +11,10 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2 rounded-full bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-xl border border-amber-500/50 max-w-[92vw]"
+      className="flex items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-2 text-xs font-semibold text-amber-950"
     >
       <WifiOff size={14} className="shrink-0" />
-      <span className="truncate">
+      <span className="min-w-0 break-words">
         Offline Mode — Saved manuscripts are available locally
       </span>
     </div>

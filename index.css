@@ -2,31 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
-/*
-  Lore design tokens — an ink-and-paper studio.
-  Two crafts live here: manuscripts (typeset ink blue) and picture books (marigold).
-  Gold is the shared craft accent: hairlines, marks and small details only.
-*/
 :root {
-  /* Ink & paper */
-  --lore-ink: #16233c;
+  --lore-ink: #192239;
   --lore-ink-deep: #0e1729;
-  --lore-paper: #fffdf7;
-  --lore-canvas: #f5efe2;
-  --lore-surface-subtle: #f1e9d7;
-  --lore-muted: #5f5847;
-  --lore-line: #e7dfcb;
+  --lore-paper: #fff;
+  --lore-canvas: #f0f3f9;
+  --lore-surface-subtle: #e8edf5;
+  --lore-muted: #536178;
+  --lore-line: #dce3ef;
+  --lore-control-line: #aebbd0;
 
-  /* Craft gold (decorative) + text-safe gold */
   --lore-accent: #b5873f;
   --lore-gold: #b5873f;
   --lore-gold-soft: #ead6ae;
   --lore-gold-deep: #855f22;
 
-  /* Manuscript ink blue */
-  --lore-primary: #2e4e8f;
-  --lore-primary-hover: #27427b;
-  --lore-primary-soft: #e9eef8;
+  --lore-primary: #344cc9;
+  --lore-primary-hover: #263aab;
+  --lore-primary-soft: #e9edff;
+  --lore-art: #167353;
+  --lore-art-soft: #e5f4ed;
+  --lore-voice: #875007;
+  --lore-voice-soft: #fdf1dc;
+  --lore-character: #6c3fc0;
+  --lore-character-soft: #f0e9fc;
 
   /* Picture-book marigold + sky */
   --lore-kids: #d9822b;
@@ -36,23 +35,26 @@
   --lore-sky: #4f7fb3;
   --lore-sky-soft: #e9f1f9;
 
-  --lore-shadow-soft: 0 1px 2px rgb(22 35 60 / 4%), 0 10px 30px rgb(22 35 60 / 6%);
+  --lore-shadow-soft: 0 1px 3px rgb(22 35 60 / 8%);
   --lore-shadow-lift: 0 2px 4px rgb(22 35 60 / 5%), 0 18px 40px rgb(22 35 60 / 10%);
 
-  --lore-display: 'Instrument Serif', Georgia, serif;
+  --lore-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lore-display: var(--lore-ui);
   --lore-playful: Fredoka, Nunito, Inter, sans-serif;
 
   color-scheme: light;
-  font-family: Inter, system-ui, sans-serif;
+  font-family: var(--lore-ui);
   background: var(--lore-canvas);
   color: var(--lore-ink);
 }
 
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { width: 100%; max-width: 100%; overflow-x: clip; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { min-height: 100dvh; overscroll-behavior-x: none; -webkit-tap-highlight-color: transparent; background: var(--lore-canvas); }
 button, a, [role='button'] { touch-action: manipulation; }
 button, a, input, textarea, select, summary { scroll-margin-block: 6rem; }
-:where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+:where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--lore-primary); outline-offset: 3px; }
 ::selection { background: #dbeafe; color: #172554; }
 button:disabled { cursor: not-allowed; }
 
@@ -67,7 +69,7 @@ button:disabled { cursor: not-allowed; }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .lore-loading { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 13px; padding: 20px; background: var(--lore-canvas); }
-.lore-loading p { font: 400 34px/1 var(--lore-display); }
+.lore-loading p { font: 750 26px/1.2 var(--lore-ui); }
 
 /* Small shared marks */
 .lore-kicker {

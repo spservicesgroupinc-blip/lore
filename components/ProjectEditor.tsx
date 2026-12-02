@@ -243,7 +243,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
       <main className={`editor-workspace ${project.currentStep === 2 ? 'is-studio' : 'has-stage-action'}`}>
         {project.currentStep === 0 && (
           <div className="editor-source-stage print:hidden no-print">
-            <section>
+            <section className="editor-compose-card">
               <div className="editor-heading">
                 <h1>Source material</h1>
                 <p>Add notes, recordings, and research for your book.</p>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Check, ChevronDown, ChevronLeft, Feather, Palette, Sliders, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Feather, Palette, Settings, type LucideIcon } from 'lucide-react';
 import './editor.css';
 
 interface EditorStage {
@@ -31,10 +31,9 @@ export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitl
       <div className="editor-chrome-inner">
         <div className="editor-titlebar">
           <button type="button" className="editor-top-button" aria-label="Back to Library" onClick={onBack}>
-            <ChevronLeft size={20} /> <span className="editor-back-label">Library</span>
+            <ChevronLeft size={21} aria-hidden="true" />
           </button>
           <div className="editor-title-field">
-            <BookOpen size={17} className="editor-title-icon" aria-hidden="true" />
             <input aria-label="Book title" value={title} onChange={(event) => onTitleChange(event.target.value)} onBlur={onTitleBlur} />
             <span className={`editor-format-chip${isPicture ? ' is-picture' : ''}`}>
               {isPicture ? <Palette size={13} aria-hidden="true" /> : <Feather size={13} aria-hidden="true" />}
@@ -42,8 +41,8 @@ export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitl
             </span>
           </div>
           {onOpenModels && (
-            <button type="button" className="editor-top-button editor-model-button" aria-label="AI model settings" onClick={onOpenModels}>
-              <Sliders size={17} /> <span>{modelName}</span>
+            <button type="button" className="editor-top-button" aria-label="AI model settings" aria-haspopup="dialog" title={`AI model settings · ${modelName}`} onClick={onOpenModels}>
+              <Settings size={19} aria-hidden="true" />
             </button>
           )}
         </div>

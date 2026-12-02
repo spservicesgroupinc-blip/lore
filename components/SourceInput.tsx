@@ -17,6 +17,7 @@ import {
   Sparkles,
   Volume2,
   ChevronDown,
+  Users,
 } from 'lucide-react';
 import { AudioNoteMode, Source, SourceType } from '../types';
 import {
@@ -31,7 +32,8 @@ import {
 import { useModalDialog } from '../hooks/useModalDialog';
 
 interface SourceInputProps {
-  compact?: boolean;
+  storyComposer?: { note: string; onNoteChange: (value: string) => void };
+  onOpenCast?: () => void;
   sources: Source[];
   onUpdate: (sources: Source[]) => void;
 }
@@ -76,7 +78,7 @@ const fillRoundedBar = (
   ctx.fill();
 };
 
-export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, compact = false }) => {
+export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, storyComposer, onOpenCast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -952,6 +954,16 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, com
     if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
+  const addTextNote = (content: string, title = '') => {
+    appendSource({
+      id: generateId(),
+      type: SourceType.TEXT,
+      name: title.trim() || `Text Note - ${new Date().toLocaleDateString()}`,
+      content: content.trim(),
+      isProcessing: false,
+    });
+  };
+
   const handleSaveNote = () => {
     if (!noteText.trim()) return;
 
@@ -971,16 +983,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, com
         });
       }
     } else {
-      const newSource: Source = {
-        id: generateId(),
-        type: SourceType.TEXT,
-        name:
-          noteTitle.trim() ||
-          `Text Note - ${new Date().toLocaleDateString()}`,
-        content: noteText.trim(),
-        isProcessing: false,
-      };
-      appendSource(newSource);
+      addTextNote(noteText, noteTitle);
     }
 
     setNoteTitle('');
@@ -1023,58 +1026,87 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, com
     editingSource.rawTranscript.trim() !==
       (editingSource.transcription || '').trim();
 
-  const otherSourceActions = (
-    <>
-        <button type="button" disabled={isRecording} onClick={() => beginMicCapture()}>
+  const startNewNote = () => {
+    setError(null);
+    setEditingSourceId(null);
+    setNoteTitle('');
+    setNoteText('');
+    setEditorTab('note');
+    setIsAddingNote(true);
+  };
+
+  const uploadAudioAction = (
+    <button
+      type="button"
+      disabled={isRecording}
+      onClick={() => {
+        setError(null);
+        fileInputRef.current?.click();
+      }}
+    >
+      <UploadCloud size={18} aria-hidden="true" /> Upload audio
+    </button>
+  );
+
+  return (
+    <div className="editor-sources">
+      {storyComposer && (
+        <form className="editor-story-note" onSubmit={(event) => {
+          event.preventDefault();
+          if (!storyComposer.note.trim() || isRecording) return;
+          addTextNote(storyComposer.note);
+          storyComposer.onNoteChange('');
+        }}>
+          <textarea
+            aria-label="Story note"
+            rows={4}
+            placeholder="Describe your characters, their adventure, or paste your notes…"
+            value={storyComposer.note}
+            onChange={(event) => storyComposer.onNoteChange(event.target.value)}
+          />
+          <div>
+            <button type="submit" disabled={!storyComposer.note.trim() || isRecording}><NotebookPen size={16} aria-hidden="true" /> Add story note</button>
+            {storyComposer.note && <button type="button" className="editor-story-note-clear" onClick={() => storyComposer.onNoteChange('')}>Clear</button>}
+          </div>
+        </form>
+      )}
+      <div className={`editor-source-actions${storyComposer ? ' is-compact' : ''}`} role="group" aria-label="Add source material">
+        {!storyComposer && (
+          <button type="button" className="editor-source-add" disabled={isRecording} onClick={startNewNote}>
+            <NotebookPen size={18} aria-hidden="true" /> Write note
+          </button>
+        )}
+        <button type="button" className="editor-record-source" disabled={isRecording} onClick={() => beginMicCapture()}>
           <Mic size={18} aria-hidden="true" /> Record audio
         </button>
+        {!storyComposer && uploadAudioAction}
         <button
           type="button"
-          disabled={isRecording}
-          onClick={() => {
-            setError(null);
-            fileInputRef.current?.click();
-          }}
-        >
-          <UploadCloud size={18} aria-hidden="true" /> Upload audio
-        </button>
-        <button
-          type="button"
+          className="editor-image-source"
           disabled={isRecording}
           onClick={() => {
             setError(null);
             imageInputRef.current?.click();
           }}
         >
-          <ImageIcon size={18} aria-hidden="true" /> Add image
+          <ImageIcon size={18} aria-hidden="true" /> {storyComposer ? 'Reference image' : 'Add image'}
         </button>
-    </>
-  );
-
-  return (
-    <div className="editor-sources">
-      <div className={`editor-source-actions${compact ? " is-compact" : ""}`} aria-label="Add source material">
-        <button
-          type="button"
-          className="editor-source-add"
-          disabled={isRecording}
-          onClick={() => {
-            setError(null);
-            setEditingSourceId(null);
-            setNoteTitle('');
-            setNoteText('');
-            setEditorTab('note');
-            setIsAddingNote(true);
-          }}
-        >
-          <NotebookPen size={18} aria-hidden="true" /> {compact ? 'Write a note' : 'Write note'}
-        </button>
-        {compact ? (
+        {onOpenCast && (
+          <button type="button" className="editor-cast-source" disabled={isRecording} onClick={onOpenCast} aria-haspopup="dialog">
+            <Users size={18} aria-hidden="true" /> Cast character
+          </button>
+        )}
+        {storyComposer && (
           <details className="editor-source-picker">
             <summary>Other sources <ChevronDown size={16} aria-hidden="true" /></summary>
-            <div className="editor-source-picker-items">{otherSourceActions}</div>
+            <div className="editor-source-picker-items">
+              {uploadAudioAction}
+              <button type="button" disabled={isRecording} onClick={startNewNote}>
+                <NotebookPen size={18} aria-hidden="true" /> Write a titled note
+              </button>
+            </div>
           </details>
-        ) : otherSourceActions}
+        )}
       </div>
 
       <input type="file" ref={fileInputRef} hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac" onChange={handleAudioUpload} />
@@ -1288,7 +1320,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, com
               </h3>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasDistinctRawTranscript && (
                 <div className="flex items-center bg-slate-100 p-0.5 rounded-lg text-xs">
                   <button
@@ -1350,7 +1382,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, com
               <div className="w-full p-4 bg-slate-50 text-slate-700 border border-slate-200 rounded-lg min-h-[220px] max-h-[360px] overflow-y-auto font-serif leading-relaxed text-base whitespace-pre-wrap">
                 {editingSource?.rawTranscript}
               </div>
-              <div className="flex items-center justify-between text-xs text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                 <span>Unedited word-for-word transcript captured from your audio.</span>
                 <button
                   type="button"
@@ -1387,7 +1419,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, com
       )}
 
       {/* Source List */}
-      {(!compact || sources.length > 0) && <div>
+      {(!storyComposer || sources.length > 0) && <div>
         <div className="editor-source-list-heading">
           <h3>Added materials</h3>
           <span>{sources.length}</span>

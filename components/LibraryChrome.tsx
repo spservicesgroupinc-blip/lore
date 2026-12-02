@@ -1,5 +1,5 @@
-import { Fragment, useId, type ReactNode } from 'react';
-import { Archive, BookOpen, Feather, Palette, Plus, Settings2, TrendingUp, Users, X } from 'lucide-react';
+import { useId, type ReactNode } from 'react';
+import { Archive, BookOpen, Feather, Plus, Settings, Sparkles, Users, X } from 'lucide-react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import './library.css';
 
@@ -9,65 +9,49 @@ interface NavigationProps {
   section: LibrarySection;
   onSelect: (section: LibrarySection) => void;
   onCreate: () => void;
-  onCreateNovel?: () => void;
-  onCreatePicture?: () => void;
   onTools: () => void;
-  onResearch: () => void;
-  userName?: string;
+  onPlan?: () => void;
 }
 
 const destinations = [
   { id: 'library', label: 'Library', icon: BookOpen },
   { id: 'characters', label: 'Characters', icon: Users },
+  { id: 'create', label: 'New book', icon: Plus },
   { id: 'exports', label: 'Exports', icon: Archive },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ] as const;
 
-export function LibraryChrome({ section, onSelect, onCreate, onCreateNovel, onCreatePicture, onTools, onResearch, userName }: NavigationProps) {
+export function LibraryChrome({ section, onSelect, onCreate, onTools, onPlan }: NavigationProps) {
   return (
-    <div className="library-navigation">
-      <header className="library-rail">
+    <header className="library-navigation">
+      <div className="library-topbar">
         <button type="button" className="library-brand" onClick={() => onSelect('library')} aria-label="Lore library">
-          <span className="library-brand-mark"><Feather size={18} /></span>
-          <span className="library-brand-copy">
-            <span>Lore</span>
-            <small>A studio for novels &amp; picture books</small>
-          </span>
+          <span className="library-brand-mark"><Feather size={18} aria-hidden="true" /></span>
+          Lore
         </button>
-        <div className="library-rail-start">
-          <button type="button" className="library-rail-create is-novel" onClick={onCreateNovel || onCreate}>
-            <Feather size={17} aria-hidden="true" /> New manuscript
-          </button>
-          <button type="button" className="library-rail-create is-picture" onClick={onCreatePicture || onCreate}>
-            <Palette size={17} aria-hidden="true" /> New picture book
-          </button>
-        </div>
-      </header>
-      <nav aria-label="Primary navigation" className="library-nav">
-        {destinations.map(({ id, label, icon: Icon }) => (
-          <Fragment key={id}>
-            <button type="button" onClick={() => onSelect(id)} aria-current={section === id ? 'page' : undefined} className={`library-nav-item library-nav-${id}`}>
-              <Icon size={19} strokeWidth={1.8} /> <span>{label}</span>
-            </button>
-            {id === 'characters' && (
-              <button type="button" className="library-nav-create" onClick={onCreate}>
-                <span><Plus size={22} aria-hidden="true" /></span><small>New book</small>
+        <nav aria-label="Primary navigation" className="library-nav">
+          {destinations.map(({ id, label, icon: Icon }) => {
+            const opensDialog = id === 'create' || id === 'settings';
+            const activate = id === 'create' ? onCreate : id === 'settings' ? onTools : () => onSelect(id);
+            return (
+              <button type="button" key={id} onClick={activate} aria-haspopup={opensDialog ? 'dialog' : undefined}
+                aria-current={section === id ? 'page' : undefined} className={`library-nav-item library-nav-${id}`}>
+                <Icon size={20} strokeWidth={1.8} aria-hidden="true" /><span>{label}</span>
               </button>
-            )}
-          </Fragment>
-        ))}
-        <button type="button" className="library-nav-tools library-nav-item" onClick={onTools}>
-          <Settings2 size={19} strokeWidth={1.8} /> <span>Settings</span>
-        </button>
-      </nav>
-      <button type="button" className="library-rail-research" onClick={onResearch}>
-        <TrendingUp size={18} /> Market research
-      </button>
-      <button type="button" className="library-account" onClick={onTools}>
-        <span className="library-account-avatar" aria-hidden="true">{userName?.trim().charAt(0).toUpperCase() || 'L'}</span>
-        <span className="library-account-copy"><strong>{userName || 'Lore'}</strong><small>Account &amp; settings</small></span>
-        <Settings2 size={17} />
-      </button>
-    </div>
+            );
+          })}
+        </nav>
+        <div className="library-header-actions">
+          <button type="button" className="lore-icon-button library-header-create" onClick={onCreate} aria-label="Quick create" aria-haspopup="dialog"><Plus size={20} /></button>
+          {onPlan && (
+            <button type="button" className="library-plan-button" onClick={onPlan} aria-haspopup="dialog">
+              <Sparkles size={18} aria-hidden="true" /><span>Plan with Lore</span>
+            </button>
+          )}
+          <button type="button" className="lore-icon-button library-header-settings" onClick={onTools} aria-label="Account and settings" aria-haspopup="dialog"><Settings size={19} /></button>
+        </div>
+      </div>
+    </header>
   );
 }
 

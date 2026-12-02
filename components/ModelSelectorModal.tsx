@@ -10,6 +10,7 @@ import {
   getPresetsForTask,
 } from '../services/models';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { CostTracker } from './CostTracker';
 import './model-settings.css';
 
 interface ModelSelectorModalProps {
@@ -104,18 +105,12 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
 
       <div className="lore-model-layout">
         <div className="lore-model-tasks" role="group" aria-label="Book workflow stage">
-          {TASKS.map(({ id, icon: Icon, label }) => {
-            const selectedPreset = getPresetsForTask(id).find((preset) => preset.id === prefs[id]);
-            return (
-              <button key={id} type="button" aria-pressed={activeTask === id} aria-label={label} onClick={() => selectTask(id)}>
-                <Icon size={20} aria-hidden="true" />
-                <span>
-                  <strong>{label}</strong>
-                  <small>{selectedPreset?.name || prefs[id]}</small>
-                </span>
-              </button>
-            );
-          })}
+          {TASKS.map(({ id, icon: Icon, label }) => (
+            <button key={id} type="button" aria-pressed={activeTask === id} onClick={() => selectTask(id)}>
+              <Icon size={16} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
         </div>
 
         <div className="lore-model-content" ref={contentRef}>
@@ -145,6 +140,7 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
               ))}
             </div>
           </details>
+          {isOpen && <CostTracker />}
 
           <fieldset className="lore-model-options" aria-describedby="lore-model-task-description">
             <legend>{taskMeta.title}</legend>
@@ -156,33 +152,37 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({ isOpen, 
               const modelNameId = 'lore-model-name-' + index;
               const modelDetailId = 'lore-model-detail-' + index;
               return (
-                <label className="lore-model-option" key={preset.id} data-selected={selected}>
-                  <input
-                    type="radio"
-                    name={'lore-model-' + activeTask}
-                    value={preset.id}
-                    checked={selected}
-                    disabled={disabled}
-                    aria-labelledby={modelNameId}
-                    aria-describedby={modelDetailId}
-                    onChange={() => {
-                      ModelPreferencesService.savePreferences({ [activeTask]: preset.id });
-                      setStatusMessage(preset.name + ' selected.');
-                    }}
-                  />
-                  <span className="lore-model-option-text">
-                    <span className="lore-model-option-heading">
-                      <strong id={modelNameId}>{preset.name}</strong>
-                      <small>{preset.provider}</small>
-                      {preset.badge && <small data-free={preset.badge === 'Free'}>{preset.badge}</small>}
+                <div className="lore-model-option" key={preset.id} data-selected={selected}>
+                  <label className="lore-model-choice">
+                    <input
+                      type="radio"
+                      name={'lore-model-' + activeTask}
+                      value={preset.id}
+                      checked={selected}
+                      disabled={disabled}
+                      aria-labelledby={modelNameId}
+                      aria-describedby={modelDetailId}
+                      onChange={() => {
+                        ModelPreferencesService.savePreferences({ [activeTask]: preset.id });
+                        setStatusMessage(preset.name + ' selected.');
+                      }}
+                    />
+                    <span className="lore-model-option-text">
+                      <span className="lore-model-option-heading">
+                        <strong id={modelNameId}>{preset.name}</strong>
+                        {preset.badge && <small data-free={preset.badge === 'Free'}>{preset.badge}</small>}
+                      </span>
+                      <span id={modelDetailId} className="lore-model-option-detail">
+                        {disabled ? 'Currently unavailable on OpenRouter.' : preset.description}
+                      </span>
                     </span>
-                    <span id={modelDetailId} className="lore-model-option-detail">
-                      <span>{disabled ? 'Currently unavailable on OpenRouter.' : preset.description}</span>
-                      <span className="lore-model-option-pricing">{preset.pricing.label}</span>
-                    </span>
+                  </label>
+                  <details className="lore-model-technical">
+                    <summary>Model details</summary>
+                    <p>{preset.provider} · {preset.pricing.label}</p>
                     <code>{preset.id}</code>
-                  </span>
-                </label>
+                  </details>
+                </div>
               );
             })}
           </fieldset>

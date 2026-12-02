@@ -1,5 +1,5 @@
 ﻿import React, { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, ChevronDown, Cloud, Eye, EyeOff, Feather, Link, Loader2, Lock } from 'lucide-react';
+import { ArrowRight, ChevronDown, Cloud, Eye, EyeOff, Feather, Link, Loader2, Lock } from 'lucide-react';
 import { User } from '../types';
 import { BACKEND_URL, CloudService } from '../services/cloud';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -168,10 +168,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           <span className="lore-auth-mark"><Feather size={19} aria-hidden="true" /></span>
           <span>Lore</span>
         </div>
-        <figure className="lore-auth-brand-note">
-          <BookOpen size={18} aria-hidden="true" />
-          <figcaption>A studio for manuscripts and picture books.</figcaption>
-        </figure>
+        <p className="lore-auth-brand-note">Write manuscripts and illustrate picture books in one studio.</p>
+        <div className="lore-auth-art" aria-hidden="true" />
       </div>
 
       <section className="lore-auth-panel" aria-labelledby="lore-auth-title">

@@ -1303,6 +1303,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
             <button type="button" className="editor-tool-button" aria-haspopup="dialog" onClick={() => setShowStudioTools(true)}>
               <Sliders size={16} aria-hidden="true" /> Tools
             </button>
+            <button type="button" className="editor-tool-button" aria-haspopup="dialog" disabled={!pages.length} onClick={() => { stopAudio(); setShowMovieStudio(true); }}>
+              <Film size={16} aria-hidden="true" /> Movie
+            </button>
             <button type="button" className="editor-tool-button ml-auto" aria-haspopup="dialog" onClick={() => setShowExportModal(true)}>
               <Download size={16} aria-hidden="true" /> Export
             </button>
@@ -1318,7 +1321,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
               <div className="space-y-3">
                 <div className="library-action-list">
                   {missingCount > 0 && <LibraryAction icon={<Wand2 size={18} />} disabled={isBatchGenerating} onClick={() => { setShowStudioTools(false); void handleGenerateAllMissing(); }}>Illustrate {missingCount} remaining {missingCount === 1 ? "page" : "pages"}</LibraryAction>}
-                  <LibraryAction icon={<Film size={18} />} disabled={!pages.length} onClick={() => { stopAudio(); setShowStudioTools(false); setShowMovieStudio(true); }}>Make a video</LibraryAction>
                 </div>
                 <EditorOptions title="Preview and print guides" group="studio-tools">
                   <div className="flex flex-wrap gap-2">

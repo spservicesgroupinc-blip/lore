@@ -39,6 +39,7 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChevronRight,
   Feather,
   Image as ImageIcon,
   Loader2,
@@ -70,6 +71,8 @@ interface KidsProjectSetupProps {
   accountAuthorName?: string;
   preferredLayoutMode: 'facing' | 'full-bleed';
   onPreferredLayoutModeChange: (mode: 'facing' | 'full-bleed') => void;
+  storyNote: string;
+  onStoryNoteChange: (note: string) => void;
   onGenerateStoryboard: () => void;
   isGeneratingStoryboard: boolean;
   onError: (msg: string | null) => void;
@@ -95,6 +98,8 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   accountAuthorName = '',
   preferredLayoutMode,
   onPreferredLayoutModeChange,
+  storyNote,
+  onStoryNoteChange,
   onGenerateStoryboard,
   isGeneratingStoryboard,
   onError,
@@ -406,25 +411,27 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 editor-kids-setup max-w-4xl mx-auto space-y-4 sm:space-y-5">
-      <div className="editor-heading">
-        <h1>Tell your story</h1>
-        <p>Add a note, recording, or image to start your storyboard.</p>
-      </div>
-
-      <section aria-label="Story sources">
+      <section className="editor-compose-card" aria-labelledby="kids-story-title">
+        <div className="editor-heading">
+          <h1 id="kids-story-title">Tell your story</h1>
+          <p>Add a note, recording, or image to start your storyboard.</p>
+        </div>
         <SourceInput
           sources={project.sources}
-          compact
+          storyComposer={{ note: storyNote, onNoteChange: onStoryNoteChange }}
+          onOpenCast={() => setShowVaultPicker(true)}
           onUpdate={(newSources) => onUpdateProject({ sources: newSources })}
         />
       </section>
 
       <button type="button" className="kids-settings-row" aria-haspopup="dialog" onClick={() => setShowCustomization(true)}>
-        <span>
+        <span className="kids-settings-icon"><Settings2 size={19} aria-hidden="true" /></span>
+        <span className="kids-settings-copy">
           <strong>Book settings</strong>
-          <small>{ageGroup?.label || `Ages ${config.ageGroup}`}, {config.targetPageCount} pages</small>
+          <small>{ageGroup?.label || `Ages ${config.ageGroup}`} · {config.targetPageCount} pages · {trimSpec.shortLabel}</small>
+          {artStyle && <small>{artStyle.label}</small>}
         </span>
-        <Settings2 size={18} aria-hidden="true" />
+        <ChevronRight size={18} aria-hidden="true" />
       </button>
 
       {showCustomization && (
@@ -1318,18 +1325,17 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         <button
           type="button"
           onClick={onGenerateStoryboard}
-          disabled={project.sources.length === 0 || isGeneratingStoryboard || hasProcessingSources || pageCountInvalid}
+          disabled={project.sources.length === 0 || isGeneratingStoryboard || hasProcessingSources || pageCountInvalid || Boolean(storyNote.trim())}
           className="editor-primary"
         >
           {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" /> : null}
           {isGeneratingStoryboard ? 'Creating storyboard…' : 'Create storyboard'}
           {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
         </button>
-        {project.sources.length === 0
-          ? <p>Add a story source to continue.</p>
-          : hasProcessingSources
-            ? <p>Waiting for your sources to finish processing.</p>
-            : <p>You’ll review the story and artwork plan before illustrating.</p>}
+        {storyNote.trim() ? <p>Add or clear your story note to continue.</p>
+          : project.sources.length === 0 ? <p>Add a story source to continue.</p>
+          : hasProcessingSources ? <p>Waiting for your sources to finish processing.</p>
+          : <p>You’ll review the story and artwork plan before illustrating.</p>}
       </div>
     </div>
   );

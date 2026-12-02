@@ -28,7 +28,6 @@ import { ModelPreferencesService } from './services/models';
 import { createDefaultChildrensConfig } from './services/kidsPresets';
 import { getManuscriptChapters, hasUsableChapterText } from './services/manuscript';
 import { Loader2 } from 'lucide-react';
-import { CostTracker } from './components/CostTracker';
 import { ModelSelectorModal } from './components/ModelSelectorModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -1424,7 +1423,6 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   return (
     <>
       <OfflineIndicator />
-      {user && view === AppView.EDITOR && activeProject && <CostTracker />}
       <ModelSelectorModal
         isOpen={isModelModalOpen}
         onClose={() => setIsModelModalOpen(false)}
