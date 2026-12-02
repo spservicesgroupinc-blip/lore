@@ -39,7 +39,6 @@ import {
   BookOpen,
   Camera,
   Check,
-  ChevronRight,
   Feather,
   Image as ImageIcon,
   Loader2,
@@ -49,7 +48,6 @@ import {
   Ruler,
   Shirt,
   Sparkles,
-  Settings2,
   Trash2,
   Unlock,
   User as UserIcon,
@@ -71,8 +69,18 @@ interface KidsProjectSetupProps {
   accountAuthorName?: string;
   preferredLayoutMode: 'facing' | 'full-bleed';
   onPreferredLayoutModeChange: (mode: 'facing' | 'full-bleed') => void;
+  showStory: boolean;
+  showBookSettings: boolean;
+  onCloseBookSettings: () => void;
+  bookTitle: string;
+  onBookTitleChange: (title: string) => void;
+  onBookTitleBlur: () => void;
+  storySourceId: string;
   storyNote: string;
   onStoryNoteChange: (note: string) => void;
+  onAddStoryNote: () => void;
+  onUpdateSources: (update: (sources: BookProject['sources']) => BookProject['sources']) => void;
+  onReviewStoryboard: () => void;
   onGenerateStoryboard: () => void;
   isGeneratingStoryboard: boolean;
   onError: (msg: string | null) => void;
@@ -98,14 +106,23 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   accountAuthorName = '',
   preferredLayoutMode,
   onPreferredLayoutModeChange,
+  showStory,
+  showBookSettings,
+  onCloseBookSettings,
+  bookTitle,
+  onBookTitleChange,
+  onBookTitleBlur,
+  storySourceId,
   storyNote,
   onStoryNoteChange,
+  onAddStoryNote,
+  onUpdateSources,
+  onReviewStoryboard,
   onGenerateStoryboard,
   isGeneratingStoryboard,
   onError,
 }) => {
   const [isExtractingChars, setIsExtractingChars] = useState(false);
-  const [showCustomization, setShowCustomization] = useState(false);
   const [generatingSheetId, setGeneratingSheetId] = useState<string | null>(null);
   const [sheetStatusLabel, setSheetStatusLabel] = useState<string>('Drawing...');
   const [showVaultPicker, setShowVaultPicker] = useState(false);
@@ -126,13 +143,12 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   }, [vaultCharacters]);
 
   const trimSpec = getTrimSpec(config.trimSize);
+  const artStyle = CHILDRENS_ART_STYLE_PRESETS.find(({ id }) => id === config.artStylePreset);
   const storySlots = Math.max(2, config.targetPageCount - 4);
   const expectedEntries =
     preferredLayoutMode === 'facing'
       ? Math.max(2, Math.floor(storySlots / 2))
       : storySlots;
-  const ageGroup = CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup);
-  const artStyle = CHILDRENS_ART_STYLE_PRESETS.find(({ id }) => id === config.artStylePreset);
   const pageCount = Number(pageCountDraft);
   const pageCountInvalid = pageCountDraft !== null && (!Number.isInteger(pageCount) || pageCount < 6 || pageCount > 48);
 
@@ -410,35 +426,27 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
   const hasProcessingSources = project.sources.some((s) => s.isProcessing);
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-2 editor-kids-setup max-w-4xl mx-auto space-y-4 sm:space-y-5">
-      <section className="editor-compose-card" aria-labelledby="kids-story-title">
-        <div className="editor-heading">
-          <h1 id="kids-story-title">Tell your story</h1>
-          <p>Add a note, recording, or image to start your storyboard.</p>
+    <>
+      {showStory && (
+        <div className="editor-kids-setup">
+          <SourceInput
+            sources={project.sources}
+            storyComposer={{ sourceId: storySourceId, note: storyNote, onNoteChange: onStoryNoteChange, onAddNote: onAddStoryNote }}
+            onOpenCast={() => setShowVaultPicker(true)}
+            onPatchSources={onUpdateSources}
+          />
         </div>
-        <SourceInput
-          sources={project.sources}
-          storyComposer={{ note: storyNote, onNoteChange: onStoryNoteChange }}
-          onOpenCast={() => setShowVaultPicker(true)}
-          onUpdate={(newSources) => onUpdateProject({ sources: newSources })}
-        />
-      </section>
+      )}
 
-      <button type="button" className="kids-settings-row" aria-haspopup="dialog" onClick={() => setShowCustomization(true)}>
-        <span className="kids-settings-icon"><Settings2 size={19} aria-hidden="true" /></span>
-        <span className="kids-settings-copy">
-          <strong>Book settings</strong>
-          <small>{ageGroup?.label || `Ages ${config.ageGroup}`} · {config.targetPageCount} pages · {trimSpec.shortLabel}</small>
-          {artStyle && <small>{artStyle.label}</small>}
-        </span>
-        <ChevronRight size={18} aria-hidden="true" />
-      </button>
-
-      {showCustomization && (
-        <LibraryDialog title="Book settings" onClose={() => { setPageCountDraft(null); setShowCustomization(false); }} wide>
+      {showBookSettings && (
+        <LibraryDialog title="Book settings" onClose={() => { setPageCountDraft(null); onCloseBookSettings(); }} wide>
           <div className="space-y-2">
       <EditorOptions title="Book details and print" summary={trimSpec.shortLabel} group="picture-book-settings">
         <div className="space-y-5">
+        <label className="grid gap-1 text-sm font-semibold">
+          Book title
+          <input className="editor-input" value={bookTitle} onChange={(event) => onBookTitleChange(event.target.value)} onBlur={onBookTitleBlur} />
+        </label>
         {/* Author Name */}
         <div>
           <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -1321,22 +1329,24 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </LibraryDialog>
       )}
 
-      <div className="editor-stage-action">
-        <button
-          type="button"
-          onClick={onGenerateStoryboard}
-          disabled={project.sources.length === 0 || isGeneratingStoryboard || hasProcessingSources || pageCountInvalid || Boolean(storyNote.trim())}
-          className="editor-primary"
-        >
-          {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" /> : null}
-          {isGeneratingStoryboard ? 'Creating storyboard…' : 'Create storyboard'}
-          {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
-        </button>
-        {storyNote.trim() ? <p>Add or clear your story note to continue.</p>
-          : project.sources.length === 0 ? <p>Add a story source to continue.</p>
-          : hasProcessingSources ? <p>Waiting for your sources to finish processing.</p>
-          : <p>You’ll review the story and artwork plan before illustrating.</p>}
-      </div>
-    </div>
+      {showStory && (
+        <div className="editor-stage-action picture-stage-action">
+          <button
+            type="button"
+            onClick={project.picturePages?.length ? onReviewStoryboard : onGenerateStoryboard}
+            disabled={isGeneratingStoryboard || (!project.picturePages?.length && (
+              !project.sources.some((source) => source.id !== storySourceId || source.content.trim()) ||
+              hasProcessingSources || pageCountInvalid
+            ))}
+            className="editor-primary"
+            aria-busy={isGeneratingStoryboard}
+          >
+            {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : null}
+            {isGeneratingStoryboard ? 'Creating storyboard…' : project.picturePages?.length ? 'Review storyboard' : 'Create storyboard'}
+            {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
+          </button>
+        </div>
+      )}
+    </>
   );
 };

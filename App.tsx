@@ -1472,6 +1472,11 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onCreateFromTrend={handleCreateProjectFromTrend}
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
+            onRenameProject={(id, title) => handlePatchProject(id, (latest) => ({
+              ...latest,
+              title,
+              outline: latest.outline ? { ...latest.outline, title } : null,
+            }))}
             onDeleteProject={handleDeleteProject}
             onCreateSequel={handleCreateSequel}
             onSyncProjects={handleSyncProjects}

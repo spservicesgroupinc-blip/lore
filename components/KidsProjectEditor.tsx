@@ -6,6 +6,8 @@ import {
   ChildrensConfig,
   CloudExportRecord,
   PicturePage,
+  Source,
+  SourceType,
   User,
   VaultCharacter,
 } from '../types';
@@ -49,9 +51,9 @@ interface KidsProjectEditorProps {
 }
 
 const KIDS_STEPS = [
-  { id: 0, title: 'Story setup', shortTitle: 'Story', icon: Sparkles },
-  { id: 1, title: 'Review storyboard', shortTitle: 'Review', icon: BookOpen },
-  { id: 2, title: 'Illustrate & export', shortTitle: 'Studio', icon: Palette },
+  { id: 0, title: 'Story', icon: Sparkles },
+  { id: 1, title: 'Review', icon: BookOpen },
+  { id: 2, title: 'Studio', icon: Palette },
 ];
 
 const generateId = () => {
@@ -72,7 +74,11 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   onExportSaved,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
-  const [storyNote, setStoryNote] = useState('');
+  const [showBookSettings, setShowBookSettings] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [selectedPageId, setSelectedPageId] = useState('');
+  const workspaceRef = useRef<HTMLElement>(null);
+  const previousStep = useRef(project.currentStep);
   const latestTitle = useRef(localTitle);
   latestTitle.current = localTitle;
   const latestProject = useRef(project);
@@ -108,6 +114,24 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
 
   const updateProject = (updates: Partial<BookProject>) => patchProject(() => updates);
 
+  const storySourceId = `story-note:${project.id}`;
+  const storyNote = project.sources.find((source) => source.id === storySourceId)?.content ?? '';
+  const updateSources = (update: (sources: Source[]) => Source[]) =>
+    patchProject((latest) => ({ sources: update(latest.sources) }));
+
+  const updateStoryNote = (content: string) => updateSources((sources) => {
+    const remaining = sources.filter((source) => source.id !== storySourceId);
+    if (!content) return remaining;
+    return [...remaining, { id: storySourceId, type: SourceType.TEXT, name: 'Story note', content, isProcessing: false }];
+  });
+
+  const addStoryNote = () => {
+    const id = generateId();
+    updateSources((sources) => sources.map((source) =>
+      source.id === storySourceId ? { ...source, id, content: source.content.trim() } : source
+    ));
+  };
+
   const handleUpdateConfig = (updates: Partial<ChildrensConfig>) => {
     patchProject((latest) => ({
       childrensConfig: createDefaultChildrensConfig({
@@ -136,7 +160,8 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   };
 
   const handleGenerateStoryboard = async () => {
-    if (storyboardPending.current || project.sources.length === 0) return;
+    const sources = project.sources.filter((source) => source.id !== storySourceId || source.content.trim());
+    if (storyboardPending.current || !sources.length || sources.some((source) => source.isProcessing)) return;
     if (picturePages.length > 0) {
       const confirmed = window.confirm(
         'Regenerate the entire storyboard? This replaces all page text, illustration prompts, character assignments, layouts, and generated artwork. Your cover image will be kept.'
@@ -148,7 +173,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
     setError(null);
     try {
       const result = await generateChildrensStoryboard(
-        project.sources,
+        sources,
         config,
         characterBible,
         project.customInstruction,
@@ -307,6 +332,10 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    if (previousStep.current !== project.currentStep) {
+      previousStep.current = project.currentStep;
+      workspaceRef.current?.focus({ preventScroll: true });
+    }
   }, [project.id, project.currentStep]);
 
   return (
@@ -314,10 +343,10 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
       <EditorChrome
         title={localTitle}
         kind="picture"
-        onTitleChange={setLocalTitle}
-        onTitleBlur={handleTitleBlur}
         onBack={onBack}
         onOpenModels={onOpenModels}
+        onOpenBookSettings={() => setShowBookSettings(true)}
+        onOpenExport={project.currentStep === 2 ? () => setShowExport(true) : undefined}
         modelName={project.currentStep === 2 ? activeImagePreset.name : activeWritingPreset.name}
         stages={KIDS_STEPS}
         currentStage={project.currentStep}
@@ -339,8 +368,8 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         </div>
       )}
 
-      <main className={`editor-workspace ${project.currentStep === 2 ? 'is-studio' : 'has-stage-action'}`}>
-        {project.currentStep === 0 && (
+      <main ref={workspaceRef} tabIndex={-1} aria-label={KIDS_STEPS[project.currentStep]?.title} className={`editor-workspace ${project.currentStep === 2 ? 'is-studio' : 'has-stage-action'}`}>
+        {(project.currentStep === 0 || showBookSettings) && (
           <KidsProjectSetup
             project={project}
             config={config}
@@ -356,8 +385,21 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             accountAuthorName={accountAuthorName}
             preferredLayoutMode={preferredLayoutMode}
             onPreferredLayoutModeChange={setPreferredLayoutMode}
+            showStory={project.currentStep === 0}
+            showBookSettings={showBookSettings}
+            onCloseBookSettings={() => {
+              handleTitleBlur();
+              setShowBookSettings(false);
+            }}
+            bookTitle={localTitle}
+            onBookTitleChange={setLocalTitle}
+            onBookTitleBlur={handleTitleBlur}
+            storySourceId={storySourceId}
             storyNote={storyNote}
-            onStoryNoteChange={setStoryNote}
+            onStoryNoteChange={updateStoryNote}
+            onAddStoryNote={addStoryNote}
+            onUpdateSources={updateSources}
+            onReviewStoryboard={() => navigateStep(1)}
             onGenerateStoryboard={handleGenerateStoryboard}
             isGeneratingStoryboard={isGeneratingStoryboard}
             onError={setError}
@@ -376,8 +418,8 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             config={config}
             characterBible={characterBible}
             pages={picturePages}
-            authorName={effectiveAuthorName}
-            onAuthorNameChange={handleAuthorNameChange}
+            selectedPageId={selectedPageId}
+            onSelectPage={setSelectedPageId}
             onUpdateOutline={handleUpdateOutline}
             onUpdateConfig={handleUpdateConfig}
             onUpdatePages={updateStoryboardPages}
@@ -395,7 +437,13 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             config={config}
             characterBible={characterBible}
             pages={picturePages}
+            selectedPageId={selectedPageId}
+            onSelectPage={setSelectedPageId}
             user={user}
+            showExportModal={showExport}
+            onCloseExport={() => setShowExport(false)}
+            onOpenBookSettings={() => setShowBookSettings(true)}
+            onOpenModels={onOpenModels}
             onUpdateProject={updateProject}
             onUpdateConfig={handleUpdateConfig}
             onPatchPage={patchPage}

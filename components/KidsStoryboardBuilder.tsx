@@ -15,10 +15,12 @@ import {
 import { getCharacterSheetImage } from '../services/characterVault';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   Image as ImageIcon,
   Loader2,
   Plus,
@@ -29,14 +31,16 @@ import {
   Wand2,
 } from 'lucide-react';
 import { EditorOptions } from './EditorChrome';
+import { LibraryAction, LibraryDialog } from './LibraryChrome';
+import { PicturePagesDialog } from './PicturePagesDialog';
 
 interface KidsStoryboardBuilderProps {
   outline: BookOutline;
   config: ChildrensConfig;
   characterBible: CharacterBibleEntry[];
   pages: PicturePage[];
-  authorName: string;
-  onAuthorNameChange: (name: string) => void;
+  selectedPageId: string;
+  onSelectPage: (id: string) => void;
   onUpdateOutline: (outline: BookOutline) => void;
   onUpdateConfig: (updates: Partial<ChildrensConfig>) => void;
   onUpdatePages: (pages: PicturePage[]) => void;
@@ -59,8 +63,8 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   config,
   characterBible,
   pages,
-  authorName,
-  onAuthorNameChange,
+  selectedPageId,
+  onSelectPage,
   onUpdateOutline,
   onUpdateConfig,
   onUpdatePages,
@@ -70,7 +74,8 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   isGeneratingCover,
   onContinueToStudio,
 }) => {
-  const [selectedPageId, setSelectedPageId] = useState(pages[0]?.id ?? '');
+  const [showPages, setShowPages] = useState(false);
+  const [showPageActions, setShowPageActions] = useState(false);
   const selectedPageIndex = Math.max(0, pages.findIndex((page) => page.id === selectedPageId));
   const page = pages[selectedPageIndex];
   const kdpSummary = calculateKdpInteriorPages(pages);
@@ -146,13 +151,13 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
       layout: defaultLayout,
       imageStatus: 'idle',
     };
-    setSelectedPageId(newPage.id);
+    onSelectPage(newPage.id);
     onUpdatePages(reindex([...pages, newPage]));
   };
 
   const deletePage = (id: string) => {
     if (!window.confirm('Delete this page from the storyboard?')) return;
-    setSelectedPageId(pages[selectedPageIndex + 1]?.id ?? pages[selectedPageIndex - 1]?.id ?? '');
+    onSelectPage(pages[selectedPageIndex + 1]?.id ?? pages[selectedPageIndex - 1]?.id ?? '');
     onUpdatePages(reindex(pages.filter((p) => p.id !== id)));
   };
 
@@ -166,78 +171,43 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   };
 
   return (
-    <div className="editor-storyboard max-w-5xl mx-auto space-y-5 sm:space-y-8">
-      <div className="editor-heading">
-        <h1>Review your story</h1>
-      </div>
-
-      <section className="space-y-3" aria-label="Story pages">
-        <div className="storyboard-page-nav">
-          {page && (
-            <>
-              <button type="button" className="editor-tool-button" aria-label="Previous story page" disabled={selectedPageIndex === 0} onClick={() => setSelectedPageId(pages[selectedPageIndex - 1].id)}><ChevronLeft size={18} aria-hidden="true" /></button>
-              <select className="editor-input" aria-label="Story page" value={page.id} onChange={(event) => setSelectedPageId(event.target.value)}>
-                {pages.map((item) => <option key={item.id} value={item.id}>Page {item.pageNumber} of {pages.length}</option>)}
-              </select>
-              <button type="button" className="editor-tool-button" aria-label="Next story page" disabled={selectedPageIndex >= pages.length - 1} onClick={() => setSelectedPageId(pages[selectedPageIndex + 1].id)}><ChevronRight size={18} aria-hidden="true" /></button>
-            </>
-          )}
-          {!page && <button type="button" className="editor-tool-button" onClick={addPage}><Plus size={16} aria-hidden="true" /> Add page</button>}
-        </div>
-        <div className="space-y-4">
-          {page && (
-            <div
-              key={page.id}
-              className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5"
-            >
-              {/* Top row */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="font-bold text-sm text-slate-800">
-                    {page.layout === 'facing-text-left-art-right'
-                      ? `Spread ${page.pageNumber}`
-                      : `Page ${page.pageNumber}`}
-                  </span>
-                </div>
-
-                <details className="storyboard-page-actions">
-                  <summary>Page actions</summary>
-                  <div className="editor-storyboard-page-tools">
-                  <button type="button" className="editor-tool-button" onClick={addPage}>Add page</button>
-                  <button
-                    type="button"
-                    disabled={selectedPageIndex === 0}
-                    onClick={() => movePage(selectedPageIndex, -1)}
-                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg disabled:opacity-30 transition-colors"
-                    aria-label="Move page up" title="Move page up"
-                  >
-                    <ArrowUp size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={selectedPageIndex === pages.length - 1}
-                    onClick={() => movePage(selectedPageIndex, 1)}
-                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg disabled:opacity-30 transition-colors"
-                    aria-label="Move page down" title="Move page down"
-                  >
-                    <ArrowDown size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deletePage(page.id)}
-                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    aria-label="Delete page" title="Delete page"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                  </div>
-                </details>
+    <div className="picture-review">
+      <section aria-label="Story pages">
+        {page ? (
+          <div className="picture-review-nav">
+            <button type="button" className="lore-icon-button" aria-label="Previous story page" disabled={selectedPageIndex === 0} onClick={() => onSelectPage(pages[selectedPageIndex - 1].id)}>
+              <ChevronLeft size={19} aria-hidden="true" />
+            </button>
+            <button type="button" className="picture-pager" aria-haspopup="dialog" onClick={() => setShowPages(true)}>
+              Page {page.pageNumber} of {pages.length} <ChevronDown size={15} aria-hidden="true" />
+            </button>
+            <button type="button" className="lore-icon-button" aria-label="Next story page" disabled={selectedPageIndex >= pages.length - 1} onClick={() => onSelectPage(pages[selectedPageIndex + 1].id)}>
+              <ChevronRight size={19} aria-hidden="true" />
+            </button>
+            <button type="button" className="lore-icon-button picture-page-actions" aria-label="Page actions" aria-haspopup="dialog" onClick={() => setShowPageActions(true)}>
+              <Ellipsis size={20} aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="editor-primary my-3" onClick={addPage}><Plus size={16} aria-hidden="true" /> Add page</button>
+        )}
+        {showPages && <PicturePagesDialog pages={pages} selectedId={page?.id} onSelect={onSelectPage} onClose={() => setShowPages(false)} />}
+        {showPageActions && page && (
+          <LibraryDialog title={`Page ${page.pageNumber} actions`} onClose={() => setShowPageActions(false)}>
+            {(dismiss) => (
+              <div className="library-action-list">
+                <LibraryAction icon={<Plus size={18} />} onClick={() => dismiss(addPage)}>Add page</LibraryAction>
+                <LibraryAction icon={<ArrowUp size={18} />} disabled={selectedPageIndex === 0} onClick={() => dismiss(() => movePage(selectedPageIndex, -1))}>Move page earlier</LibraryAction>
+                <LibraryAction icon={<ArrowDown size={18} />} disabled={selectedPageIndex >= pages.length - 1} onClick={() => dismiss(() => movePage(selectedPageIndex, 1))}>Move page later</LibraryAction>
+                <LibraryAction danger icon={<Trash2 size={18} />} onClick={() => dismiss(() => deletePage(page.id))}>Delete page</LibraryAction>
               </div>
-
-              <div>
-                <label htmlFor={`story-text-${page.id}`} className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Read-aloud text
-                </label>
+            )}
+          </LibraryDialog>
+        )}
+        {page && (
+          <div key={page.id}>
+              <div className="picture-review-paper">
+                <label htmlFor={`story-text-${page.id}`} className="sr-only">Read-aloud text</label>
                 <textarea
                   id={`story-text-${page.id}`}
                   value={page.storyText}
@@ -246,13 +216,13 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   }
                   rows={5}
                   placeholder="Write the read-aloud text for this page..."
-                  className="w-full p-3 bg-white border border-slate-200 rounded-lg font-serif text-sm sm:text-base text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none"
+                  className="picture-read-aloud font-serif"
                 />
               </div>
 
               <details className="storyboard-art-direction">
                 <summary>
-                  <span>Art direction &amp; characters <small>Optional</small></span>
+                  <span>Art direction &amp; characters</span>
                   <ChevronDown size={16} aria-hidden="true" />
                 </summary>
                 <div className="storyboard-art-direction-body">
@@ -385,13 +355,10 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
               )}
                 </div>
               </details>
-            </div>
-          )}
-        </div>
-
-
+          </div>
+        )}
       </section>
-      <EditorOptions title="Book details and cover">
+      <EditorOptions title="Book details & cover">
       <div className="min-w-0">
         <div className="flex flex-col-reverse md:flex-row gap-5 md:gap-8 items-start">
           {/* Cover Preview */}
@@ -455,35 +422,6 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
               </button>
             </div>
 
-            <div>
-              <label htmlFor="storyboard-title" className="mb-1 block text-sm font-semibold text-slate-700">
-                Book title
-              </label>
-              <input
-                type="text"
-                id="storyboard-title"
-                value={outline.title}
-                onChange={(e) =>
-                  onUpdateOutline({ ...outline, title: e.target.value })
-                }
-                className="w-full text-2xl sm:text-3xl font-serif font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="storyboard-byline" className="mb-1 block text-sm font-semibold text-slate-700">
-                  Author credit
-                </label>
-                <input
-                  type="text"
-                  id="storyboard-byline"
-                  value={authorName}
-                  onChange={(e) => onAuthorNameChange(e.target.value)}
-                  placeholder="Author / Creator name"
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
-                />
-              </div>
               <div>
                 <label htmlFor="storyboard-dedication" className="mb-1 block text-sm font-semibold text-slate-700">
                   Dedication
@@ -497,7 +435,6 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                   className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm italic text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none"
                 />
               </div>
-            </div>
 
             <div>
               <label htmlFor="storyboard-synopsis" className="mb-1 block text-sm font-semibold text-slate-700">
@@ -520,14 +457,14 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
 
         {hasFacingPages && <button type="button" className="editor-tool-button mt-3" onClick={convertAllToFullBleed}>Switch all spreads to full-page art</button>}
       </EditorOptions>
-      <div className="editor-stage-action">
+      <div className="editor-stage-action picture-stage-action">
         <button
           type="button"
           onClick={onContinueToStudio}
           disabled={pages.length === 0}
           className="editor-primary"
         >
-          Continue to illustration <Wand2 size={17} aria-hidden="true" />
+          Continue to Studio <ArrowRight size={17} aria-hidden="true" />
         </button>
       </div>
     </div>

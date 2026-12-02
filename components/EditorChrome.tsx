@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { Check, ChevronDown, ChevronLeft, Feather, Palette, Settings, type LucideIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Check, ChevronDown, ChevronLeft, Download, Ellipsis, Feather, Palette, Settings, Sliders, type LucideIcon } from 'lucide-react';
+import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import './editor.css';
 
 interface EditorStage {
@@ -12,10 +13,12 @@ interface EditorStage {
 interface EditorChromeProps {
   title: string;
   kind?: 'manuscript' | 'picture';
-  onTitleChange: (title: string) => void;
-  onTitleBlur: () => void;
+  onTitleChange?: (title: string) => void;
+  onTitleBlur?: () => void;
   onBack: () => void;
   onOpenModels?: () => void;
+  onOpenBookSettings?: () => void;
+  onOpenExport?: () => void;
   modelName: string;
   stages: EditorStage[];
   currentStage: number;
@@ -24,23 +27,38 @@ interface EditorChromeProps {
   onStageChange: (stage: number) => void;
 }
 
-export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitleBlur, onBack, onOpenModels, modelName, stages, currentStage, isStageReady, isStageComplete, onStageChange }: EditorChromeProps) {
+export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitleBlur, onBack, onOpenModels, onOpenBookSettings, onOpenExport, modelName, stages, currentStage, isStageReady, isStageComplete, onStageChange }: EditorChromeProps) {
   const isPicture = kind === 'picture';
+  const [showOptions, setShowOptions] = useState(false);
   return (
-    <header className="editor-chrome print:hidden no-print">
+    <header className={`editor-chrome print:hidden no-print${isPicture ? ' picture-chrome' : ''}`}>
       <div className="editor-chrome-inner">
         <div className="editor-titlebar">
           <button type="button" className="editor-top-button" aria-label="Back to Library" onClick={onBack}>
             <ChevronLeft size={21} aria-hidden="true" />
           </button>
           <div className="editor-title-field">
-            <input aria-label="Book title" value={title} onChange={(event) => onTitleChange(event.target.value)} onBlur={onTitleBlur} />
+            {isPicture ? (
+              <span className="picture-book-title" title={title}>{title}</span>
+            ) : (
+              <input aria-label="Book title" value={title} onChange={(event) => onTitleChange?.(event.target.value)} onBlur={onTitleBlur} />
+            )}
             <span className={`editor-format-chip${isPicture ? ' is-picture' : ''}`}>
               {isPicture ? <Palette size={13} aria-hidden="true" /> : <Feather size={13} aria-hidden="true" />}
               {isPicture ? 'Picture book' : 'Manuscript'}
             </span>
           </div>
-          {onOpenModels && (
+          {isPicture ? (
+            onOpenExport ? (
+              <button type="button" className="picture-header-export" onClick={onOpenExport} aria-haspopup="dialog">
+                <Download size={16} aria-hidden="true" /> Export
+              </button>
+            ) : (
+              <button type="button" className="editor-top-button" aria-label="Book options" aria-haspopup="dialog" onClick={() => setShowOptions(true)}>
+                <Ellipsis size={21} aria-hidden="true" />
+              </button>
+            )
+          ) : onOpenModels && (
             <button type="button" className="editor-top-button" aria-label="AI model settings" aria-haspopup="dialog" title={`AI model settings · ${modelName}`} onClick={onOpenModels}>
               <Settings size={19} aria-hidden="true" />
             </button>
@@ -63,6 +81,16 @@ export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitl
           })}
         </nav>
       </div>
+      {isPicture && showOptions && (
+        <LibraryDialog title="Book options" onClose={() => setShowOptions(false)}>
+          {(dismiss) => (
+            <div className="library-action-list">
+              {onOpenBookSettings && <LibraryAction icon={<Settings size={19} />} onClick={() => dismiss(onOpenBookSettings)}>Book settings</LibraryAction>}
+              {onOpenModels && <LibraryAction icon={<Sliders size={19} />} description={modelName} onClick={() => dismiss(onOpenModels)}>AI models</LibraryAction>}
+            </div>
+          )}
+        </LibraryDialog>
+      )}
     </header>
   );
 }

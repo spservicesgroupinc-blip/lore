@@ -1,62 +1,41 @@
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Archive, BookOpen, Feather, Plus, Settings, Sparkles, Users, X } from 'lucide-react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import './library.css';
 
-export type LibrarySection = 'library' | 'characters' | 'exports';
+type LibrarySection = 'library' | 'characters' | 'exports';
 
-interface NavigationProps {
+export function LibraryChrome({ section, onSelect, onPlan, onCreate, onSettings }: {
   section: LibrarySection;
   onSelect: (section: LibrarySection) => void;
-  onCreate: () => void;
-  onTools: () => void;
   onPlan?: () => void;
-}
-
-const destinations = [
-  { id: 'library', label: 'Library', icon: BookOpen },
-  { id: 'characters', label: 'Characters', icon: Users },
-  { id: 'create', label: 'New book', icon: Plus },
-  { id: 'exports', label: 'Exports', icon: Archive },
-  { id: 'settings', label: 'Settings', icon: Settings },
-] as const;
-
-export function LibraryChrome({ section, onSelect, onCreate, onTools, onPlan }: NavigationProps) {
+  onCreate: () => void;
+  onSettings: () => void;
+}) {
   return (
     <header className="library-navigation">
       <div className="library-topbar">
-        <button type="button" className="library-brand" onClick={() => onSelect('library')} aria-label="Lore library">
-          <span className="library-brand-mark"><Feather size={18} aria-hidden="true" /></span>
+        <span className="library-brand">
+          <span className="library-brand-mark"><Feather size={17} aria-hidden="true" /></span>
           Lore
-        </button>
-        <nav aria-label="Primary navigation" className="library-nav">
-          {destinations.map(({ id, label, icon: Icon }) => {
-            const opensDialog = id === 'create' || id === 'settings';
-            const activate = id === 'create' ? onCreate : id === 'settings' ? onTools : () => onSelect(id);
-            return (
-              <button type="button" key={id} onClick={activate} aria-haspopup={opensDialog ? 'dialog' : undefined}
-                aria-current={section === id ? 'page' : undefined} className={`library-nav-item library-nav-${id}`}>
-                <Icon size={20} strokeWidth={1.8} aria-hidden="true" /><span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
-        <div className="library-header-actions">
-          <button type="button" className="lore-icon-button library-header-create" onClick={onCreate} aria-label="Quick create" aria-haspopup="dialog"><Plus size={20} /></button>
-          {onPlan && (
-            <button type="button" className="library-plan-button" onClick={onPlan} aria-haspopup="dialog">
-              <Sparkles size={18} aria-hidden="true" /><span>Plan with Lore</span>
-            </button>
-          )}
-          <button type="button" className="lore-icon-button library-header-settings" onClick={onTools} aria-label="Account and settings" aria-haspopup="dialog"><Settings size={19} /></button>
-        </div>
+        </span>
+        {onPlan && <button type="button" className="library-text-button" onClick={onPlan} aria-haspopup="dialog"><Sparkles size={16} aria-hidden="true" /> Plan</button>}
       </div>
+      <nav className="library-nav" aria-label="Workspace">
+        <button type="button" aria-current={section === 'library' ? 'page' : undefined} onClick={() => onSelect('library')}><BookOpen size={19} aria-hidden="true" /> Library</button>
+        <button type="button" aria-current={section === 'characters' ? 'page' : undefined} onClick={() => onSelect('characters')}><Users size={19} aria-hidden="true" /> Characters</button>
+        <button type="button" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
+        <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}><Archive size={19} aria-hidden="true" /> Exports</button>
+        <button type="button" aria-haspopup="dialog" onClick={onSettings}><Settings size={19} aria-hidden="true" /> Settings</button>
+      </nav>
     </header>
   );
 }
 
+type DismissDialog = (afterClose?: () => void) => void;
+
 interface DialogProps {
-  children: ReactNode;
+  children: ReactNode | ((dismiss: DismissDialog) => ReactNode);
   title: string;
   onClose: () => void;
   wide?: boolean;
@@ -65,21 +44,53 @@ interface DialogProps {
 export function LibraryDialog({ children, title, onClose, wide = false }: DialogProps) {
   const ref = useModalDialog();
   const titleId = useId();
+  const [entered, setEntered] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const pendingClose = useRef<number | null>(null);
+
+  useEffect(() => {
+    let enterFrame = 0;
+    const initialFrame = requestAnimationFrame(() => {
+      enterFrame = requestAnimationFrame(() => setEntered(true));
+    });
+    return () => {
+      cancelAnimationFrame(initialFrame);
+      cancelAnimationFrame(enterFrame);
+      if (pendingClose.current !== null) window.clearTimeout(pendingClose.current);
+    };
+  }, []);
+
+  const dismiss: DismissDialog = (afterClose) => {
+    if (pendingClose.current !== null) return;
+    const finish = () => {
+      onClose();
+      afterClose?.();
+    };
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finish();
+      return;
+    }
+    setClosing(true);
+    pendingClose.current = window.setTimeout(finish, 180);
+  };
 
   return (
     <dialog
       ref={ref}
       className={`library-dialog${wide ? ' library-dialog-wide' : ''}`}
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      data-entered={entered || undefined}
+      data-closing={closing || undefined}
+      onClickCapture={(event) => { if (closing) event.stopPropagation(); }}
+      onCancel={(event) => { event.preventDefault(); dismiss(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}
     >
       <div className="library-dialog-content">
         <div className="library-dialog-head">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="lore-icon-button" onClick={onClose} aria-label="Close dialog"><X size={21} /></button>
+          <button type="button" className="lore-icon-button" onClick={() => dismiss()} aria-label="Close dialog"><X size={21} /></button>
         </div>
-        {children}
+        {typeof children === 'function' ? children(dismiss) : children}
       </div>
     </dialog>
   );

@@ -17,6 +17,7 @@ import {
   Sparkles,
   Volume2,
   ChevronDown,
+  Ellipsis,
   Users,
 } from 'lucide-react';
 import { AudioNoteMode, Source, SourceType } from '../types';
@@ -30,13 +31,16 @@ import {
   formatAudioDuration,
 } from '../services/audioRecorder';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { LibraryAction, LibraryDialog } from './LibraryChrome';
 
-interface SourceInputProps {
-  storyComposer?: { note: string; onNoteChange: (value: string) => void };
+type SourceInputProps = {
+  storyComposer?: { sourceId: string; note: string; onNoteChange: (value: string) => void; onAddNote: () => void };
   onOpenCast?: () => void;
   sources: Source[];
-  onUpdate: (sources: Source[]) => void;
-}
+} & (
+  { onUpdate: (sources: Source[]) => void; onPatchSources?: never }
+  | { onUpdate?: never; onPatchSources: (update: (sources: Source[]) => Source[]) => void }
+);
 
 const generateId = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -78,7 +82,7 @@ const fillRoundedBar = (
   ctx.fill();
 };
 
-export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, storyComposer, onOpenCast }) => {
+export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onPatchSources, storyComposer, onOpenCast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -86,34 +90,26 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, sto
   const sourcesRef = useRef<Source[]>(sources);
   sourcesRef.current = sources;
 
-  const appendSource = useCallback(
-    (src: Source) => {
-      const next = [...sourcesRef.current, src];
-      sourcesRef.current = next;
-      onUpdate(next);
-    },
-    [onUpdate]
-  );
+  const [showMoreMaterials, setShowMoreMaterials] = useState(false);
+  const [openAudioMaterial, setOpenAudioMaterial] = useState<string | null>(null);
+  const updateSources = useCallback((update: (current: Source[]) => Source[]) => {
+    const next = update(sourcesRef.current);
+    sourcesRef.current = next;
+    if (onPatchSources) onPatchSources(update);
+    else onUpdate(next);
+  }, [onPatchSources, onUpdate]);
 
-  const patchSource = useCallback(
-    (id: string, patch: Partial<Source>) => {
-      const next = sourcesRef.current.map((s) =>
-        s.id === id ? { ...s, ...patch } : s
-      );
-      sourcesRef.current = next;
-      onUpdate(next);
-    },
-    [onUpdate]
-  );
+  const appendSource = useCallback((source: Source) => {
+    updateSources((current) => [...current, source]);
+  }, [updateSources]);
 
-  const deleteSourceById = useCallback(
-    (id: string) => {
-      const next = sourcesRef.current.filter((s) => s.id !== id);
-      sourcesRef.current = next;
-      onUpdate(next);
-    },
-    [onUpdate]
-  );
+  const patchSource = useCallback((id: string, patch: Partial<Source>) => {
+    updateSources((current) => current.map((source) => source.id === id ? { ...source, ...patch } : source));
+  }, [updateSources]);
+
+  const deleteSourceById = useCallback((id: string) => {
+    updateSources((current) => current.filter((source) => source.id !== id));
+  }, [updateSources]);
 
   // Editor state
   const [noteTitle, setNoteTitle] = useState('');
@@ -1014,6 +1010,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, sto
       setIsAddingNote(false);
       setEditingSourceId(null);
     }
+    if (openAudioMaterial === id) setOpenAudioMaterial(null);
     deleteSourceById(id);
   };
 
@@ -1035,79 +1032,53 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, sto
     setIsAddingNote(true);
   };
 
-  const uploadAudioAction = (
-    <button
-      type="button"
-      disabled={isRecording}
-      onClick={() => {
-        setError(null);
-        fileInputRef.current?.click();
-      }}
-    >
-      <UploadCloud size={18} aria-hidden="true" /> Upload audio
-    </button>
-  );
+  const uploadAudio = () => {
+    setError(null);
+    fileInputRef.current?.click();
+  };
+  const uploadImage = () => {
+    setError(null);
+    imageInputRef.current?.click();
+  };
+  const materials = sources.filter((source) => source.id !== storyComposer?.sourceId);
 
   return (
     <div className="editor-sources">
-      {storyComposer && (
-        <form className="editor-story-note" onSubmit={(event) => {
-          event.preventDefault();
-          if (!storyComposer.note.trim() || isRecording) return;
-          addTextNote(storyComposer.note);
-          storyComposer.onNoteChange('');
-        }}>
+      {storyComposer ? (
+        <div className="picture-composer">
           <textarea
             aria-label="Story note"
-            rows={4}
+            rows={6}
             placeholder="Describe your characters, their adventure, or paste your notes…"
             value={storyComposer.note}
             onChange={(event) => storyComposer.onNoteChange(event.target.value)}
           />
-          <div>
-            <button type="submit" disabled={!storyComposer.note.trim() || isRecording}><NotebookPen size={16} aria-hidden="true" /> Add story note</button>
-            {storyComposer.note && <button type="button" className="editor-story-note-clear" onClick={() => storyComposer.onNoteChange('')}>Clear</button>}
+          <div className="picture-source-strip" role="group" aria-label="Story materials">
+            <button type="button" disabled={isRecording} onClick={() => beginMicCapture()} aria-label="Record audio"><Mic size={16} aria-hidden="true" /> Audio</button>
+            <button type="button" disabled={isRecording} onClick={uploadImage} aria-label="Add reference image"><ImageIcon size={16} aria-hidden="true" /> Image</button>
+            {onOpenCast && <button type="button" onClick={onOpenCast} aria-haspopup="dialog"><Users size={16} aria-hidden="true" /> Cast</button>}
+            <button type="button" onClick={() => setShowMoreMaterials(true)} aria-haspopup="dialog" aria-label="More story materials"><Ellipsis size={17} aria-hidden="true" /> More</button>
+            <button type="button" disabled={!storyComposer.note.trim() || isRecording} onClick={storyComposer.onAddNote}>Add note</button>
           </div>
-        </form>
+          {showMoreMaterials && (
+            <LibraryDialog title="Add material" onClose={() => setShowMoreMaterials(false)}>
+              {(dismiss) => (
+                <div className="library-action-list">
+                  <LibraryAction icon={<UploadCloud size={18} />} disabled={isRecording} onClick={() => { uploadAudio(); dismiss(); }}>Upload audio</LibraryAction>
+                  <LibraryAction icon={<NotebookPen size={18} />} disabled={isRecording} onClick={() => dismiss(startNewNote)}>Write a titled note</LibraryAction>
+                </div>
+              )}
+            </LibraryDialog>
+          )}
+        </div>
+      ) : (
+        <div className="editor-source-actions" role="group" aria-label="Add source material">
+          <button type="button" className="editor-source-add" disabled={isRecording} onClick={startNewNote}><NotebookPen size={18} aria-hidden="true" /> Write note</button>
+          <button type="button" className="editor-record-source" disabled={isRecording} onClick={() => beginMicCapture()}><Mic size={18} aria-hidden="true" /> Record audio</button>
+          <button type="button" disabled={isRecording} onClick={uploadAudio}><UploadCloud size={18} aria-hidden="true" /> Upload audio</button>
+          <button type="button" className="editor-image-source" disabled={isRecording} onClick={uploadImage}><ImageIcon size={18} aria-hidden="true" /> Add image</button>
+        </div>
       )}
-      <div className={`editor-source-actions${storyComposer ? ' is-compact' : ''}`} role="group" aria-label="Add source material">
-        {!storyComposer && (
-          <button type="button" className="editor-source-add" disabled={isRecording} onClick={startNewNote}>
-            <NotebookPen size={18} aria-hidden="true" /> Write note
-          </button>
-        )}
-        <button type="button" className="editor-record-source" disabled={isRecording} onClick={() => beginMicCapture()}>
-          <Mic size={18} aria-hidden="true" /> Record audio
-        </button>
-        {!storyComposer && uploadAudioAction}
-        <button
-          type="button"
-          className="editor-image-source"
-          disabled={isRecording}
-          onClick={() => {
-            setError(null);
-            imageInputRef.current?.click();
-          }}
-        >
-          <ImageIcon size={18} aria-hidden="true" /> {storyComposer ? 'Reference image' : 'Add image'}
-        </button>
-        {onOpenCast && (
-          <button type="button" className="editor-cast-source" disabled={isRecording} onClick={onOpenCast} aria-haspopup="dialog">
-            <Users size={18} aria-hidden="true" /> Cast character
-          </button>
-        )}
-        {storyComposer && (
-          <details className="editor-source-picker">
-            <summary>Other sources <ChevronDown size={16} aria-hidden="true" /></summary>
-            <div className="editor-source-picker-items">
-              {uploadAudioAction}
-              <button type="button" disabled={isRecording} onClick={startNewNote}>
-                <NotebookPen size={18} aria-hidden="true" /> Write a titled note
-              </button>
-            </div>
-          </details>
-        )}
-      </div>
 
       <input type="file" ref={fileInputRef} hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac" onChange={handleAudioUpload} />
       <input type="file" ref={imageInputRef} hidden accept="image/*" onChange={handleImageUpload} />
@@ -1419,16 +1390,16 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, sto
       )}
 
       {/* Source List */}
-      {(!storyComposer || sources.length > 0) && <div>
+      {(!storyComposer || materials.length > 0) && <div>
         <div className="editor-source-list-heading">
           <h3>Added materials</h3>
-          <span>{sources.length}</span>
+          {!storyComposer && <span>{materials.length}</span>}
         </div>
 
-        {sources.length === 0 && <p className="editor-source-empty">Your notes, recordings, and images will appear here.</p>}
+        {materials.length === 0 && <p className="editor-source-empty">Your notes, recordings, and images will appear here.</p>}
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-          {sources.map((source) => {
+        <div className={storyComposer ? 'picture-material-list' : 'grid grid-cols-1 xl:grid-cols-2 gap-3'}>
+          {materials.map((source) => {
             const isPlaying = playingSourceId === source.id;
             const liveStep = processingStatus[source.id];
             const canPolish =
@@ -1438,10 +1409,31 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, sto
               !!(source.transcription || source.rawTranscript) &&
               source.noteMode !== 'book-note';
 
+            if (storyComposer && openAudioMaterial !== source.id) {
+              const isImage = source.type === SourceType.IMAGE;
+              const isAudio = source.type === SourceType.AUDIO;
+              return (
+                <div className="picture-material-row" key={source.id}>
+                  {isImage ? (
+                    <img src={`data:${source.mimeType};base64,${source.content}`} alt="" />
+                  ) : isAudio ? <Mic size={17} aria-hidden="true" /> : <FileText size={17} aria-hidden="true" />}
+                  {isAudio ? (
+                    <button type="button" className="picture-material-title" aria-expanded={false} onClick={() => setOpenAudioMaterial(source.id)}>
+                      {source.name}<small>{source.isProcessing ? ` — ${liveStep || 'Processing'}` : source.transcriptionError ? ' — Needs attention' : ''}</small>
+                    </button>
+                  ) : (
+                    <span title={source.name}>{source.name}{!isImage && <small> — {source.content}</small>}</span>
+                  )}
+                  {!isImage && !source.isProcessing && <button type="button" className="lore-icon-button" aria-label={`Edit ${source.name}`} onClick={() => startEditingNote(source)}><Pencil size={15} aria-hidden="true" /></button>}
+                  <button type="button" className="lore-icon-button" aria-label={`Delete ${source.name}`} onClick={() => removeSource(source.id)}><Trash2 size={15} aria-hidden="true" /></button>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={source.id}
-                className="bg-white p-4 rounded-xl border border-slate-200 flex items-start gap-3.5 group hover:border-slate-300 transition-colors relative"
+                className={storyComposer ? 'picture-material-audio' : 'bg-white p-4 rounded-xl border border-slate-200 flex items-start gap-3.5 group hover:border-slate-300 transition-colors relative'}
               >
                 <div
                   className={`p-2.5 rounded-lg shrink-0 ${
@@ -1460,9 +1452,11 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, sto
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 truncate text-sm">
-                        {source.name}
-                      </h4>
+                      {storyComposer ? (
+                        <button type="button" className="picture-material-title" aria-expanded={true} onClick={() => setOpenAudioMaterial(null)}>{source.name}</button>
+                      ) : (
+                        <h4 className="font-bold text-slate-900 truncate text-sm">{source.name}</h4>
+                      )}
                       {source.type === SourceType.AUDIO && (
                         <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                           {source.durationSec
