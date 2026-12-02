@@ -51,6 +51,7 @@ interface KidsProjectEditorProps {
   onExportSaved?: (record: CloudExportRecord) => void;
   onPreviewBook?: () => void;
   previewPageId?: string;
+  onPhoneExport?: () => void;
 }
 
 const KIDS_STEPS = [
@@ -77,6 +78,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   onExportSaved,
   onPreviewBook,
   previewPageId,
+  onPhoneExport,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
   const [showBookSettings, setShowBookSettings] = useState(false);
@@ -353,7 +355,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         onBack={onBack}
         onOpenModels={onOpenModels}
         onOpenBookSettings={() => setShowBookSettings(true)}
-        onOpenExport={project.currentStep === 2 ? () => setShowExport(true) : undefined}
+        onOpenExport={project.currentStep === 2 ? onPhoneExport ?? (() => setShowExport(true)) : undefined}
         modelName={project.currentStep === 2 ? activeImagePreset.name : activeWritingPreset.name}
         stages={KIDS_STEPS}
         currentStage={project.currentStep}

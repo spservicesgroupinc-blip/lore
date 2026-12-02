@@ -22,13 +22,14 @@ export function PictureBookBuildProgress({ project, queued, onBack, onRetry, onE
         <button type="button" className="lore-icon-button" aria-label="Back to Library" onClick={onBack}><ChevronLeft size={21} aria-hidden="true" /></button>
         <span>Book creation</span>
       </header>
-      <main className="creation-main">
+      <main className="creation-main mobile-action-content">
         <h1>{project.title}</h1>
         <div className="picture-build-meter">
           <p role="status">{queued ? 'Queued to create your book' : label}</p>
           <progress value={completed} max={total} aria-label="Book creation progress" />
           <p className="creation-muted">{illustrated} of {target} pages illustrated</p>
         </div>
+        {running && !queued && <p className="creation-muted">You can return to the Library while Lore works.</p>}
         {pages.length > 0 && (
           <div className="picture-build-thumbnails" aria-label="Completed illustrations">
             {project.outline?.coverImage && <span><img src={toDataUri(project.outline.coverImage)} alt="Front cover" /></span>}
@@ -46,9 +47,9 @@ export function PictureBookBuildProgress({ project, queued, onBack, onRetry, onE
             {!!failed.length && <p>{failed.length === 1 ? `Page ${failed[0].pageNumber} needs another try.` : `Pages ${failed.map((page) => page.pageNumber).join(', ')} need another try.`}</p>}
           </div>
         )}
-        <div className="picture-build-actions">
+        <div className="picture-build-actions mobile-action-bar">
           {running ? (
-            <button type="button" className="library-primary" onClick={onBack}>Go to Library (runs in background)</button>
+            <button type="button" className="library-primary" onClick={onBack}>Go to Library</button>
           ) : (
             <>
               <button type="button" className="library-primary" onClick={onRetry}>Retry {pages.length ? 'unfinished work' : 'writing'}</button>

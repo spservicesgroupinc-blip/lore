@@ -106,7 +106,7 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
            <button 
              onClick={onGenerateCover}
              disabled={Boolean(pendingAction)}
-             className="editor-link flex items-center gap-1.5"
+             className="editor-link phone-hide flex items-center gap-1.5"
              title="Generate Cover Art"
            >
              {pendingAction === 'cover' ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ImageIcon size={14} aria-hidden="true" />}
@@ -167,7 +167,7 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
 
         {/* Cover Image Preview */}
         {outline.coverImage && (
-          <div className="mt-5 max-w-[11rem] rounded-lg overflow-hidden border border-slate-200 shadow-sm">
+          <div className="phone-hide mt-5 max-w-[11rem] rounded-lg overflow-hidden border border-slate-200 shadow-sm">
             <img src={`data:image/jpeg;base64,${outline.coverImage}`} alt="Book Cover" className="w-full h-auto" />
           </div>
         )}
@@ -269,6 +269,13 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
             </button>
         </div>
       </div>
+      <section className="phone-only phone-outline-cover" aria-label="Cover artwork">
+        <h2>Cover artwork</h2>
+        {outline.coverImage && <img src={outline.coverImage.startsWith('data:') ? outline.coverImage : `data:image/jpeg;base64,${outline.coverImage}`} alt="Book cover" />}
+        <button type="button" className="library-secondary" onClick={onGenerateCover} disabled={Boolean(pendingAction)}>
+          <ImageIcon size={16} aria-hidden="true" /> {pendingAction === 'cover' ? 'Creating cover…' : outline.coverImage ? 'Regenerate cover' : 'Create cover art'}
+        </button>
+      </section>
     </div>
   );
 };

@@ -19,12 +19,12 @@ export function LibraryChrome({ section, onSelect, onPlan, onCreate, onSettings 
           <span className="library-brand-mark"><Feather size={17} aria-hidden="true" /></span>
           Lore
         </span>
-        {onPlan && <button type="button" className="library-text-button" onClick={onPlan} aria-haspopup="dialog"><Sparkles size={16} aria-hidden="true" /> Plan</button>}
+        {onPlan && <button type="button" className="library-text-button library-plan-desktop" onClick={onPlan} aria-haspopup="dialog"><Sparkles size={16} aria-hidden="true" /> Plan</button>}
       </div>
       <nav className="library-nav" aria-label="Workspace">
         <button type="button" aria-current={section === 'library' ? 'page' : undefined} onClick={() => onSelect('library')}><BookOpen size={19} aria-hidden="true" /> Library</button>
         <button type="button" aria-current={section === 'characters' ? 'page' : undefined} onClick={() => onSelect('characters')}><Users size={19} aria-hidden="true" /> Characters</button>
-        <button type="button" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
+        <button type="button" className="library-new" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
         <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}><Archive size={19} aria-hidden="true" /> Exports</button>
         <button type="button" aria-haspopup="dialog" onClick={onSettings}><Settings size={19} aria-hidden="true" /> Settings</button>
       </nav>

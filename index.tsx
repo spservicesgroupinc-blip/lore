@@ -5,6 +5,7 @@ import App from './App';
 import { initializeAppearance } from './services/appearance';
 import './index.css';
 import './appearance.css';
+import './mobile.css';
 
 initializeAppearance();
 

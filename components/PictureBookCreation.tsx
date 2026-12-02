@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { ArrowRight, ChevronLeft, Plus, Users, X } from 'lucide-react';
 import {
   SourceType, type BookProject, type CharacterBibleEntry, type ChildrensConfig,
@@ -36,6 +37,7 @@ interface Props {
   onSaveCharacter: (character: VaultCharacter) => void;
   onBack: () => void;
   onCreate: () => void;
+  phoneBack?: RefObject<(() => boolean) | null>;
 }
 
 function CharacterAvatar({ name, image }: { name: string; image?: string }) {
@@ -88,7 +90,9 @@ function VaultPicker({ vault, roster, onDone, onClose }: {
   );
 }
 
-export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveCharacter, onBack, onCreate }: Props) {
+export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveCharacter, onBack, onCreate, phoneBack }: Props) {
+  const phone = usePhoneLayout();
+  const [showCharacterForm, setShowCharacterForm] = useState(false);
   const step = project.pictureBookCreationStep ?? 0;
   const [returnToReview, setReturnToReview] = useState(false);
   const [showVault, setShowVault] = useState(false);
@@ -144,6 +148,24 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
     else goTo(nextStep);
   };
 
+  const goBack = () => {
+    if (returnToReview) {
+      setReturnToReview(false);
+      if (step === 0) saveDraft(3);
+      else goTo(3);
+      return true;
+    }
+    if (step === 0) return false;
+    goTo((step - 1) as PictureBookCreationStep);
+    return true;
+  };
+
+  useLayoutEffect(() => {
+    if (!phoneBack || !phone) return;
+    phoneBack.current = goBack;
+    return () => { phoneBack.current = null; };
+  });
+
   const updateConfig = (patch: Partial<ChildrensConfig>) => onPatch((current) => ({
     ...current, childrensConfig: createDefaultChildrensConfig({ ...current.childrensConfig, ...patch }),
   }));
@@ -174,17 +196,27 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
     setCharacterName('');
     setCharacterDescription('');
     setSaveToVault(false);
+    setShowCharacterForm(false);
   };
 
   const nextLabel = returnToReview ? 'Back to review' : ['Next: Characters', 'Next: Style & Length', 'Review Book'][step];
+  const roster = characters.length > 0 && (
+    <section className="creation-roster">
+      <h2>In your story</h2>
+      <CharacterRoster characters={characters} onRemove={(id) => onPatch((current) => ({
+        ...current, characterBible: current.characterBible?.filter((character) => character.id !== id),
+      }))} />
+    </section>
+  );
   const nextAction = (
-    <div className="editor-stage-action">
-      {step === 3 && <p>{processing ? 'Waiting for your materials to finish processing.' : !canBuild ? 'Add a story note or usable reference material to continue.' : 'Lore will write and illustrate every page in the background.'}</p>}
+    <div className="editor-stage-action mobile-action-bar">
+      {step === 0 && phone && !hasSource && <p>Add a story note or recording to continue.</p>}
+      {step === 3 && <p role="status">{processing ? 'Waiting for your materials to finish processing.' : !canBuild ? 'Add a story note or usable reference material to continue.' : 'Lore will write and illustrate every page in the background.'}</p>}
       <button
         type="button" className="editor-primary" disabled={step === 0 ? !hasSource : step === 3 && !canBuild}
         onClick={step === 3 ? onCreate : advance}
       >
-        {step === 3 ? 'Create Complete Book' : nextLabel} <ArrowRight size={17} aria-hidden="true" />
+        {step === 3 ? (phone ? 'Create book' : 'Create Complete Book') : nextLabel} <ArrowRight size={17} aria-hidden="true" />
       </button>
     </div>
   );
@@ -192,41 +224,37 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
   return (
     <div className="picture-creation lore-editor" data-kind="picture">
       <header className="creation-header">
-        <button type="button" className="lore-icon-button" aria-label={step ? 'Previous step' : 'Back to Library'} onClick={() => {
-          if (step && returnToReview) { setReturnToReview(false); goTo(3); }
-          else if (step) goTo((step - 1) as PictureBookCreationStep);
-          else onBack();
-        }}><ChevronLeft size={21} aria-hidden="true" /></button>
+        <button type="button" className="lore-icon-button" aria-label={returnToReview ? 'Back to review' : step ? 'Previous step' : 'Back to Library'} onClick={() => { if (!goBack()) onBack(); }}><ChevronLeft size={21} aria-hidden="true" /></button>
         <span>Step {step + 1} of 4</span>
-        {step > 0 && <button type="button" className="library-text-button" onClick={onBack}>Library</button>}
+        {(step > 0 || returnToReview) && <button type="button" className="library-text-button" onClick={onBack}>Library</button>}
       </header>
-      <main className="creation-main">
+      <main className="creation-main mobile-action-content">
         <h1 ref={heading} tabIndex={-1}>{STEPS[step]}</h1>
         {step === 0 && (
           <>
             <p className="creation-intro">Describe your story idea, scenes, or details below. You can add more than one note—each note helps shape your book.</p>
-            <SourceInput sources={project.sources} onPatchSources={updateSources} afterComposer={nextAction} storyComposer={{
+            <SourceInput sources={project.sources} onPatchSources={updateSources} afterComposer={phone ? undefined : nextAction} storyComposer={{
               sourceId: draftId, note: draft, onNoteChange: updateDraft, onAddNote: () => saveDraft(), showNoteCount: true,
             }} />
           </>
         )}
         {step === 1 && (
           <>
-            <p className="creation-intro">Describe the characters in your story, or choose characters you’ve already saved to keep their look consistent.</p>
+            <p className="creation-intro">{phone && <strong>Optional. </strong>}Describe the characters in your story, or choose characters you’ve already saved to keep their look consistent.</p>
             <button type="button" className="library-secondary creation-vault-button" aria-haspopup="dialog" onClick={() => setShowVault(true)}>
               <Users size={18} aria-hidden="true" /> Open Saved Characters <span>{vaultCharacters.length}</span>
             </button>
             {showVault && <VaultPicker vault={vaultCharacters} roster={characters} onDone={saveVaultSelection} onClose={() => setShowVault(false)} />}
-            <form className="creation-form" onSubmit={addCharacter}>
+            {phone && roster}
+            {phone && <button type="button" className="library-secondary creation-add-character" aria-expanded={showCharacterForm} onClick={() => setShowCharacterForm(!showCharacterForm)}><Plus size={17} aria-hidden="true" /> {showCharacterForm ? 'Hide character form' : 'Add a character'}</button>}
+            {(!phone || showCharacterForm) && <form className="creation-form" onSubmit={addCharacter}>
               <label>Character Name<input className="editor-input" value={characterName} maxLength={100} onChange={(event) => setCharacterName(event.target.value)} /></label>
               <label>Appearance &amp; Personality<textarea className="editor-input" rows={3} value={characterDescription} maxLength={1600} onChange={(event) => setCharacterDescription(event.target.value)} /></label>
               <label className="creation-checkbox"><input type="checkbox" checked={saveToVault} onChange={(event) => setSaveToVault(event.target.checked)} /> Save to Character Vault</label>
               <button type="submit" className="library-secondary" disabled={!characterName.trim() || !characterDescription.trim()}><Plus size={17} aria-hidden="true" /> Add character</button>
-            </form>
-            {nextAction}
-            {characters.length > 0 && <section className="creation-roster"><h2>In your story</h2><CharacterRoster characters={characters} onRemove={(id) => onPatch((current) => ({
-              ...current, characterBible: current.characterBible?.filter((character) => character.id !== id),
-            }))} /></section>}
+            </form>}
+            {!phone && nextAction}
+            {!phone && roster}
           </>
         )}
         {step === 2 && (
@@ -256,7 +284,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
               </div>
               {!STYLES.some(({ id }) => id === config.artStylePreset) && <p className="creation-muted">Saved style: {style?.label}</p>}
             </section>
-            {nextAction}
+            {!phone && nextAction}
             <details className="creation-more">
               <summary>More book options</summary>
               <div className="creation-form">
@@ -275,7 +303,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
         )}
         {step === 3 && (
           <>
-            {nextAction}
+            {!phone && nextAction}
             <div className="creation-summary">
               <section>
                 <div className="creation-summary-heading"><h2>Story Notes <small>{noteCount}</small></h2><button type="button" className="library-text-button" aria-label="Edit story notes" onClick={() => { setReturnToReview(true); goTo(0); }}>Edit</button></div>
@@ -299,6 +327,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
             </div>
           </>
         )}
+        {phone && nextAction}
       </main>
     </div>
   );

@@ -18,6 +18,7 @@ import {
   Volume2,
   ChevronDown,
   Ellipsis,
+  Plus,
   Users,
 } from 'lucide-react';
 import { AudioNoteMode, Source, SourceType } from '../types';
@@ -31,6 +32,7 @@ import {
   formatAudioDuration,
 } from '../services/audioRecorder';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 
 type SourceInputProps = {
@@ -84,6 +86,7 @@ const fillRoundedBar = (
 };
 
 export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onPatchSources, storyComposer, afterComposer, onOpenCast }) => {
+  const phone = usePhoneLayout();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -1057,31 +1060,38 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
           />
           <div className="picture-source-strip" role="group" aria-label="Story materials">
             <button type="button" disabled={isRecording} onClick={() => beginMicCapture()} aria-label="Record audio"><Mic size={16} aria-hidden="true" /> Audio</button>
-            <button type="button" disabled={isRecording} onClick={uploadImage} aria-label="Add reference image"><ImageIcon size={16} aria-hidden="true" /> Image</button>
+            {!phone && <button type="button" disabled={isRecording} onClick={uploadImage} aria-label="Add reference image"><ImageIcon size={16} aria-hidden="true" /> Image</button>}
             {onOpenCast && <button type="button" onClick={onOpenCast} aria-haspopup="dialog"><Users size={16} aria-hidden="true" /> Cast</button>}
-            <button type="button" onClick={() => setShowMoreMaterials(true)} aria-haspopup="dialog" aria-label="More story materials"><Ellipsis size={17} aria-hidden="true" /> More</button>
+            <button type="button" onClick={() => setShowMoreMaterials(true)} aria-haspopup="dialog" aria-label="Add material"><Ellipsis size={17} aria-hidden="true" /> {phone ? 'Add material' : 'More'}</button>
             <button type="button" disabled={!storyComposer.note.trim() || isRecording} onClick={storyComposer.onAddNote}>{storyComposer.showNoteCount ? '+ Add note' : 'Add note'}</button>
           </div>
-          {showMoreMaterials && (
-            <LibraryDialog title="Add material" onClose={() => setShowMoreMaterials(false)}>
-              {(dismiss) => (
-                <div className="library-action-list">
-                  <LibraryAction icon={<UploadCloud size={18} />} disabled={isRecording} onClick={() => { uploadAudio(); dismiss(); }}>Upload audio</LibraryAction>
-                  <LibraryAction icon={<NotebookPen size={18} />} disabled={isRecording} onClick={() => dismiss(startNewNote)}>Write a titled note</LibraryAction>
-                </div>
-              )}
-            </LibraryDialog>
-          )}
         </div>
       ) : (
         <div className="editor-source-actions" role="group" aria-label="Add source material">
           <button type="button" className="editor-source-add" disabled={isRecording} onClick={startNewNote}><NotebookPen size={18} aria-hidden="true" /> Write note</button>
           <button type="button" className="editor-record-source" disabled={isRecording} onClick={() => beginMicCapture()}><Mic size={18} aria-hidden="true" /> Record audio</button>
-          <button type="button" disabled={isRecording} onClick={uploadAudio}><UploadCloud size={18} aria-hidden="true" /> Upload audio</button>
-          <button type="button" className="editor-image-source" disabled={isRecording} onClick={uploadImage}><ImageIcon size={18} aria-hidden="true" /> Add image</button>
+          {phone ? (
+            <button type="button" className="source-more-button" onClick={() => setShowMoreMaterials(true)} aria-haspopup="dialog"><Plus size={18} aria-hidden="true" /> Add material</button>
+          ) : (
+            <>
+              <button type="button" disabled={isRecording} onClick={uploadAudio}><UploadCloud size={18} aria-hidden="true" /> Upload audio</button>
+              <button type="button" className="editor-image-source" disabled={isRecording} onClick={uploadImage}><ImageIcon size={18} aria-hidden="true" /> Add image</button>
+            </>
+          )}
         </div>
       )}
 
+      {showMoreMaterials && (
+        <LibraryDialog title="Add material" onClose={() => setShowMoreMaterials(false)}>
+          {(dismiss) => (
+            <div className="library-action-list">
+              <LibraryAction icon={<UploadCloud size={18} />} disabled={isRecording} onClick={() => { uploadAudio(); dismiss(); }}>Upload audio</LibraryAction>
+              {phone && <LibraryAction icon={<ImageIcon size={18} />} disabled={isRecording} onClick={() => { uploadImage(); dismiss(); }}>Add reference image</LibraryAction>}
+              {storyComposer && <LibraryAction icon={<NotebookPen size={18} />} disabled={isRecording} onClick={() => dismiss(startNewNote)}>Write a titled note</LibraryAction>}
+            </div>
+          )}
+        </LibraryDialog>
+      )}
       <input type="file" ref={fileInputRef} hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac" onChange={handleAudioUpload} />
       <input type="file" ref={imageInputRef} hidden accept="image/*" onChange={handleImageUpload} />
 
@@ -1284,7 +1294,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
 
       {/* Note Input / Edit Area */}
       {isAddingNote && (
-        <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 relative z-10">
+        <div className="source-note-editor bg-white p-4 sm:p-6 rounded-xl border border-slate-200 relative z-10">
           <div className="flex flex-wrap justify-between items-center gap-3 mb-4 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-2.5">
               <div className="p-1.5 bg-emerald-50 rounded-md text-emerald-700">

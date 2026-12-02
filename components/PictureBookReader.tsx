@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Film, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
 import type { BookProject, CloudExportRecord, User } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
+import type { DownloadProof } from './BookExportSheet';
 import { downloadKidsKdpPdfDocument } from '../services/kidsExport';
 import type { preparePictureBookProof } from '../services/pictureBookProof';
 import { PictureBookProofPage } from './PictureBookProofPage';
@@ -11,11 +12,12 @@ import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { CartoonMovieStudio } from './CartoonMovieStudio';
 import './picture-reader.css';
 
-export function PictureBookReader({ project, user, onClose, onEdit, onExportSaved }: {
+export function PictureBookReader({ project, user, onClose, onEdit, onExportSaved, onPhoneExport }: {
   project: BookProject;
   user?: User;
   onClose: () => void;
   onEdit: (pageId?: string) => void;
+  onPhoneExport?: (downloadProof: DownloadProof) => void;
   onExportSaved?: (record: CloudExportRecord) => void;
 }) {
   const dialog = useModalDialog();
@@ -135,6 +137,12 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
     }
   };
 
+  const openExport = () => {
+    setReadAloud(false);
+    if (onPhoneExport && proof) onPhoneExport(() => downloadKidsKdpPdfDocument(project, proof.interior, user));
+    else setExportOpen(true);
+  };
+
   const downloadPdf = async () => {
     if (!proof || isExporting) return;
     setIsExporting(true);
@@ -202,7 +210,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
                 <h1>Finished reading</h1>
                 <button type="button" onClick={() => navigate(0)}><RotateCcw size={17} aria-hidden="true" /> Read Again</button>
                 <button type="button" onClick={() => onEdit()}><Pencil size={17} aria-hidden="true" /> Edit Book</button>
-                <button type="button" onClick={() => { setReadAloud(false); setExportOpen(true); }}><Download size={17} aria-hidden="true" /> Export PDF / Video</button>
+                <button type="button" onClick={openExport}><Download size={17} aria-hidden="true" /> Export PDF / Video</button>
               </div>
             ) : page && <PictureBookProofPage key={page.label + page.pageNumber} page={page} />}
           </div>
@@ -213,7 +221,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
           <button type="button" aria-label="Exit Preview" onClick={onClose}><X size={20} aria-hidden="true" /></button>
           <div><strong>{project.title}</strong><small>{label}</small></div>
           {storyPageId && <button type="button" aria-label="Edit page" onClick={() => onEdit(storyPageId)}><Pencil size={17} aria-hidden="true" /></button>}
-          <button type="button" aria-label="Export" disabled={!proof} onClick={() => { setReadAloud(false); setExportOpen(true); }}><Download size={18} aria-hidden="true" /></button>
+          <button type="button" aria-label="Export" disabled={!proof} onClick={openExport}><Download size={18} aria-hidden="true" /></button>
         </header>
         <footer className="reader-hud reader-hud-bottom" data-visible={hud} inert={!hud}>
           <div className="reader-scrubber" aria-label="Jump to a page">

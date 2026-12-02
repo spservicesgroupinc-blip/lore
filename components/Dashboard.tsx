@@ -1,5 +1,6 @@
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, type RefObject } from 'react';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import {
   BookProject,
   CloudExportCategory,
@@ -69,6 +70,7 @@ interface DashboardProps {
   onImportProject?: (project: BookProject) => void;
   onSelectProject: (project: BookProject) => void;
   onPreviewPictureBook: (project: BookProject) => void;
+  onPhoneExport?: (project: BookProject) => void;
   onRenameProject: (id: string, title: string) => void;
   onDeleteProject: (id: string, e: React.MouseEvent) => void;
   onCreateSequel?: (project: BookProject) => void;
@@ -84,9 +86,17 @@ interface DashboardProps {
   onLogout?: () => void;
   onOpenModels?: () => void;
   generatingProjectId?: string | null;
+  mobileLibraryPosition?: RefObject<LibraryPosition | null>;
 }
 
 type LibraryFilter = 'all' | 'standard' | 'childrens' | 'characters' | 'exports';
+export interface LibraryPosition {
+  filter: LibraryFilter;
+  query: string;
+  scrollY: number;
+  projectId: string;
+}
+
 type ProjectDialog = { id: string; view: 'actions' | 'preview' | 'export' | 'rename' };
 
 function getProjectArtwork(project: BookProject) {
@@ -135,6 +145,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onImportProject,
   onSelectProject,
   onPreviewPictureBook,
+  onPhoneExport,
   onRenameProject,
   onDeleteProject,
   onCreateSequel,
@@ -150,9 +161,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onLogout,
   onOpenModels,
   generatingProjectId,
+  mobileLibraryPosition,
 }) => {
-  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
-  const [query, setQuery] = useState('');
+  const phone = usePhoneLayout();
+  const restoredPosition = useRef(phone ? mobileLibraryPosition?.current : null);
+  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>(restoredPosition.current?.filter ?? 'all');
+  const [query, setQuery] = useState(restoredPosition.current?.query ?? '');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [projectDialog, setProjectDialog] = useState<ProjectDialog | null>(null);
   const [exportCategoryFilter, setExportCategoryFilter] = useState<'all' | CloudExportCategory>('all');
@@ -177,6 +191,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
     message: string;
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const projectButtons = useRef(new Map<string, HTMLButtonElement>());
+
+  useEffect(() => {
+    const position = restoredPosition.current;
+    if (!position) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, position.scrollY);
+      projectButtons.current.get(position.projectId)?.focus({ preventScroll: true });
+      if (mobileLibraryPosition) mobileLibraryPosition.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mobileLibraryPosition]);
+
+  const openProject = (project: BookProject, open = onSelectProject) => {
+    if (phone && mobileLibraryPosition) {
+      mobileLibraryPosition.current = { filter: libraryFilter, query, scrollY: window.scrollY, projectId: project.id };
+    }
+    open(project);
+  };
 
   const projectActions = projects.find(({ id }) => id === projectDialog?.id);
   const docxAction = projectActions && getProjectDocxAction(projectActions);
@@ -230,6 +263,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const search = (projects.length >= 4 ? query : '').trim().toLocaleLowerCase();
   const orderedProjects = [...projects].sort((a, b) => b.lastModified - a.lastModified);
+  const buildProjects = phone ? orderedProjects.filter((project) =>
+    isPictureBookBuilding(project.pictureBookBuild) || project.pictureBookBuild?.phase === 'needs-attention' || generatingProjectId === project.id,
+  ) : [];
+  const buildProjectIds = new Set(buildProjects.map(({ id }) => id));
   const filteredProjects = orderedProjects.filter((p) => {
     if (search && !`${p.title} ${p.authorName || ''}`.toLocaleLowerCase().includes(search)) return false;
     const isKids = p.bookType === 'childrens';
@@ -538,7 +575,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <button
               type="button"
               onClick={() => setImportFeedback(null)}
-              className="p-1 opacity-70 hover:opacity-100 rounded"
+              className="library-export-manage p-1 opacity-70 hover:opacity-100 rounded"
               aria-label="Dismiss notice"
             >
               <X size={14} />
@@ -689,14 +726,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             )}
           </div>
-        ) : filteredProjects.length === 0 ? (
+        ) : filteredProjects.length === 0 && !buildProjects.length ? (
           <div className="library-empty">
             <h2>{projects.length ? 'No matching books' : 'Your library is empty'}</h2>
-            <p>{projects.length ? 'Try a different title, author, or book type.' : 'Tap New to start a picture book or manuscript.'}</p>
+            <p>{projects.length ? 'Try a different title, author, or book type.' : 'Start a picture book or manuscript.'}</p>
+            {phone && !projects.length && <button type="button" className="library-primary" onClick={() => setShowCreateSheet(true)}><Plus size={18} aria-hidden="true" /> New book</button>}
           </div>
         ) : (
-          <div className="library-project-list" aria-label="Books">
-            {filteredProjects.map((project) => {
+          <>
+          {[...(buildProjects.length && libraryFilter === 'all' && !search ? [{ label: 'In progress', books: buildProjects }] : []), {
+            label: 'Books', books: buildProjects.length && libraryFilter === 'all' && !search
+              ? filteredProjects.filter(({ id }) => !buildProjectIds.has(id)) : filteredProjects,
+          }].filter(({ books }) => books.length).map(({ label, books }) => (
+          <section key={label} aria-label={label}>
+            {label === 'In progress' && <h2 className="library-build-heading">In progress</h2>}
+            <div className="library-project-list">
+            {books.map((project) => {
               const isGenerating = generatingProjectId === project.id;
               const isKids = project.bookType === 'childrens';
               const pages = project.picturePages || [];
@@ -704,11 +749,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
               const pictureBuild = isPictureBookBuilding(project.pictureBookBuild) ? getPictureBookBuildProgress(project) : null;
               const needsAttention = project.pictureBookBuild?.phase === 'needs-attention';
               const canPreview = canPreviewPictureBook(project);
-              const progress = isKids && pages.length ? `${pages.length}p` : getProjectStage(project);
+              const progress = isKids && pages.length && !phone ? `${pages.length}p` : getProjectStage(project);
 
               return (
                 <article key={project.id} className="library-project-row">
-                  <button type="button" className="library-project-open" onClick={() => onSelectProject(project)}>
+                  <button type="button" className="library-project-open" ref={(element) => {
+                    if (element) projectButtons.current.set(project.id, element);
+                    else projectButtons.current.delete(project.id);
+                  }} onClick={() => openProject(project)}>
                     <span className={`library-project-cover${isKids ? ' is-picture' : ''}`} aria-hidden="true">
                       {artwork ? <img src={toDataUri(artwork)} alt="" loading="lazy" /> : isKids ? <Palette size={19} /> : <BookOpen size={19} />}
                     </span>
@@ -721,7 +769,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <progress value={pictureBuild.completed} max={pictureBuild.total} aria-label={`Creating ${project.title}`} />
                         </span>
                       )}
-                      {needsAttention && !canPreview && <span className="library-project-type">Creation needs attention</span>}
+                      {needsAttention && <span className="library-project-type">{phone ? 'Needs attention · View progress' : 'Creation needs attention'}</span>}
                     </span>
                   </button>
                   {canPreview && <button type="button" className="library-preview-book" aria-label={`Preview ${project.title}`} onClick={() => onPreviewPictureBook(project)}><Play size={15} aria-hidden="true" /> Preview</button>}
@@ -731,7 +779,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </article>
               );
             })}
-          </div>
+            </div>
+          </section>
+          ))}
+          </>
         )}
       </main>
 
@@ -741,6 +792,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div className="library-action-list">
               <LibraryAction icon={<Palette size={20} />} description="Write and illustrate a story page by page" onClick={() => dismiss(onCreateChildrensProject)}>Picture book</LibraryAction>
               <LibraryAction icon={<Feather size={20} />} description="Outline and write chapters" onClick={() => dismiss(onCreateProject)}>Manuscript</LibraryAction>
+              {phone && onOpenAgent && <LibraryAction icon={<Sparkles size={20} />} description="Talk through a book idea" onClick={() => dismiss(onOpenAgent)}>Plan with AI</LibraryAction>}
+              {phone && <LibraryAction icon={<TrendingUp size={20} />} description="Explore book ideas and audiences" onClick={() => dismiss(() => setShowTrends(true))}>Market research</LibraryAction>}
             </div>
           )}
         </LibraryDialog>
@@ -769,9 +822,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 AI model presets
               </LibraryAction>
             )}
-            <LibraryAction icon={<TrendingUp size={20} />} description="Find e-book and picture-book ideas" onClick={() => dismiss(() => setShowTrends(true))}>
+            {!phone && <LibraryAction icon={<TrendingUp size={20} />} description="Find e-book and picture-book ideas" onClick={() => dismiss(() => setShowTrends(true))}>
               Market research
-            </LibraryAction>
+            </LibraryAction>}
             {onImportProject && (
               <LibraryAction icon={<Upload size={20} />} onClick={() => { setShowMenuSheet(false); importInputRef.current?.click(); }}>
                 Import a JSON backup
@@ -821,7 +874,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {projectActions && (projectDialog?.view === 'actions' || projectDialog?.view === 'export') && (
         <LibraryDialog title={projectDialog?.view === 'export' ? `Export ${projectActions.title}` : projectActions.title} onClose={() => setProjectDialog(null)}>
           <div className="library-action-list">
-            <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectDialog(null); onSelectProject(projectActions); }}>
+            <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectDialog(null); openProject(projectActions); }}>
               {projectDialog?.view === 'export' ? 'Open editor for more export options' : 'Open project'}
             </LibraryAction>
             {projectDialog.view === 'actions' && (
@@ -830,7 +883,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {!canPreviewPictureBook(projectActions) && (getProjectArtwork(projectActions) || projectActions.outline?.description || projectActions.picturePages?.some((page) => page.storyText?.trim())) && (
                   <LibraryAction icon={<Eye size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'preview' })}>Preview book</LibraryAction>
                 )}
-                <LibraryAction icon={<FileDown size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'export' })}>Export book</LibraryAction>
+                <LibraryAction icon={<FileDown size={20} />} onClick={() => {
+                  if (onPhoneExport) { setProjectDialog(null); onPhoneExport(projectActions); }
+                  else setProjectDialog({ id: projectActions.id, view: 'export' });
+                }}>Export book</LibraryAction>
               </>
             )}
             {projectDialog.view === 'export' && docxAction && (

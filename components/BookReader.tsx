@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { ChapterContent, BookOutline, BookProject, CloudExportRecord, User } from '../types';
-import { ChevronLeft, ChevronRight, Loader2, Download, PenLine, Save, Play, Square, FileText, FileDown, Film, Image as ImageIcon, Wand2, Menu, ChevronDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Download, PenLine, Save, Play, Square, FileText, FileDown, Film, Image as ImageIcon, Wand2, Menu, ChevronDown, Ellipsis, Settings, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { generateSpeech, generateImage, refineChapterText } from '../services/ai';
 import { Notification } from './Notification';
@@ -14,7 +14,9 @@ import {
 } from '../services/pdfExporter';
 import { exportBookToDocx } from '../services/docxExporter';
 import { getChapterGenerationError, getManuscriptExportOutline, getManuscriptReadiness, hasUsableChapterText } from '../services/manuscript';
-import { LibraryDialog } from './LibraryChrome';
+import { LibraryAction, LibraryDialog } from './LibraryChrome';
+import { isPhoneLayout, usePhoneLayout } from '../hooks/usePhoneLayout';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { ManuscriptChapters } from './ManuscriptChapters';
 
 interface BookReaderProps {
@@ -33,6 +35,8 @@ interface BookReaderProps {
   authorName?: string;
   onAuthorNameChange?: (name: string) => void;
   onExportSaved?: (record: CloudExportRecord) => void;
+  onOpenModels?: () => void;
+  phoneChapterPositions?: Map<string, number>;
 }
 
 // Audio Cache
@@ -121,27 +125,21 @@ export const BookReader: React.FC<BookReaderProps> = ({
   user,
   authorName = '',
   onAuthorNameChange,
-  onExportSaved
+  onExportSaved,
+  onOpenModels,
+  phoneChapterPositions
 }) => {
-  const [currentChapterIndex, setCurrentChapterIndex] = useState(0);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
-  );
-  const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
+  const isMobileViewport = usePhoneLayout();
+  const [currentChapterIndex, setCurrentChapterIndex] = useState(() => {
+    const remembered = isPhoneLayout() && projectId ? phoneChapterPositions?.get(projectId) : undefined;
+    return Math.max(0, chapters.findIndex(({ chapterNumber }) => chapterNumber === remembered));
+  });
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isPhoneLayout());
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 767px)');
-    const onChange = (event: MediaQueryListEvent) => {
-      setIsMobileViewport(event.matches);
-      setIsSidebarOpen(!event.matches);
-    };
-    setIsMobileViewport(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
+    setIsSidebarOpen(!isMobileViewport);
+  }, [isMobileViewport]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
@@ -169,6 +167,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const currentError = currentChapter ? getChapterGenerationError(currentChapter) : undefined;
   const isChapterWriting = Boolean(currentChapter?.isGenerating && isWriting);
   const isEditing = Boolean(draft && draft.chapterNumber === currentChapter?.chapterNumber);
+  const writingDialog = useModalDialog(isMobileViewport && isEditing);
+  const canEdit = currentChapter && !isChapterWriting && (!isWriting || hasUsableChapterText(currentChapter));
   const hasUnsavedDraft = Boolean(draft && draft.original !== draft.content);
   const readiness = getManuscriptReadiness({ outline, chapters });
   const exportOutline = getManuscriptExportOutline(outline, readiness.ready);
@@ -375,7 +375,10 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
   const selectChapter = (index: number) => {
     if (isMobileViewport) setIsSidebarOpen(false);
-    if (index !== currentChapterIndex) requestChapterNavigation(() => setCurrentChapterIndex(index));
+    if (index !== currentChapterIndex) requestChapterNavigation(() => {
+      if (isMobileViewport && projectId && chapters[index]) phoneChapterPositions?.set(projectId, chapters[index].chapterNumber);
+      setCurrentChapterIndex(index);
+    });
   };
 
   const closeLeaveConfirmation = () => {
@@ -443,6 +446,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
     }
   };
 
+  const closeEditing = () => requestChapterNavigation(() => setDraft(null));
+
   const chapterList = (
     <ManuscriptChapters
       chapters={chapters}
@@ -459,7 +464,59 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
   return (
     <>
-      {notification && (
+      {isMobileViewport && isEditing && draft && (
+        <dialog ref={writingDialog} className="phone-writing-dialog" aria-labelledby="phone-chapter-title"
+          onCancel={(event) => { event.preventDefault(); closeEditing(); }}>
+          <div className="phone-writing-layout">
+            <header className="phone-writing-header">
+              <button type="button" className="lore-icon-button" aria-label="Close chapter editor" onClick={closeEditing}><X size={20} aria-hidden="true" /></button>
+              <h2 id="phone-chapter-title">Edit chapter</h2>
+            </header>
+            <main className="phone-writing-content">
+              <label htmlFor="phone-chapter-text">{currentChapter?.title}</label>
+              <textarea id="phone-chapter-text" className="editor-input" aria-label="Chapter manuscript" value={draft.content}
+                onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
+              <details className="phone-refine">
+                <summary>Refine with AI</summary>
+                <label htmlFor="phone-refinement">Refinement instructions</label>
+                <textarea id="phone-refinement" className="editor-input" rows={3} value={polishInstruction}
+                  onChange={(event) => setPolishInstruction(event.target.value)} />
+                <button type="button" className="library-secondary" onClick={handlePolish}
+                  disabled={isPolishing || !draft.content.trim() || !polishInstruction.trim()}>
+                  {isPolishing ? 'Refining…' : 'Refine'}
+                </button>
+              </details>
+              {notification && <p role={notification.type === 'error' ? 'alert' : 'status'}>{notification.message}</p>}
+            </main>
+            <footer className="phone-writing-footer">
+              <button type="button" className="library-primary" disabled={isPolishing} onClick={saveEditing}>Save chapter</button>
+            </footer>
+          </div>
+        </dialog>
+      )}
+      {isMobileViewport && moreOpen && (
+        <LibraryDialog title="Chapter tools" onClose={() => setMoreOpen(false)}>
+          {(dismiss) => (
+            <div className="library-action-list">
+              {currentChapter && <LibraryAction icon={<ImageIcon size={18} />} disabled={isChapterImageGenerating || !hasUsableChapterText(currentChapter)}
+                onClick={() => dismiss(() => void handleGenerateChapterImage())}>
+                {currentChapter.image ? 'Replace chapter illustration' : 'Generate illustration'}
+              </LibraryAction>}
+              {currentChapter && <LibraryAction icon={isPlaying ? <Square size={18} /> : <Play size={18} />}
+                disabled={audioLoading || !hasUsableChapterText(currentChapter)} onClick={() => dismiss(() => void playChapterAudio())}>
+                {audioLoading ? 'Preparing narration…' : isPlaying ? 'Stop narration' : 'Read chapter aloud'}
+              </LibraryAction>}
+              {selectedVoice && onVoiceChange && <label className="phone-voice-choice">Narration voice
+                <select className="editor-input" value={resolveVoice(selectedVoice)} onChange={(event) => onVoiceChange(event.target.value)}>
+                  {['Kore', 'Puck', 'Fenrir', 'Charon', 'Zephyr', 'Aoede'].map((voice) => <option key={voice}>{voice}</option>)}
+                </select>
+              </label>}
+              {onOpenModels && <LibraryAction icon={<Settings size={18} />} onClick={() => dismiss(onOpenModels)}>AI models</LibraryAction>}
+            </div>
+          )}
+        </LibraryDialog>
+      )}
+      {notification && !(isMobileViewport && isEditing) && (
         <Notification message={notification.message} type={notification.type} onClose={() => setNotification(null)} />
       )}
 
@@ -524,7 +581,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
         {/* Main Content */}
         <div className="flex-1 min-w-0 min-h-0 editor-reading-surface relative md:h-full md:overflow-hidden flex flex-col">
-             <div className="editor-reader-toolbar">
+             {!isMobileViewport && <div className="editor-reader-toolbar">
                 {(isMobileViewport || !isSidebarOpen) && (
                   <button type="button" onClick={() => setIsSidebarOpen(true)} className="editor-tool-button" aria-label="Open Table of Contents">
                     <Menu size={18} aria-hidden="true" /> <span>Chapters</span>
@@ -585,10 +642,15 @@ export const BookReader: React.FC<BookReaderProps> = ({
                     )}
                   </div>
                 )}
-             </div>
-
-             {/* Content Area */}
-             <div ref={readerContentRef} className="flex-1 min-h-0 md:overflow-y-auto scroll-touch px-4 py-6 sm:p-8 md:p-12 pb-14 pb-safe">
+             </div>}
+             {isMobileViewport && chapters.length > 0 && (
+               <nav className="mobile-action-bar phone-reader-dock" aria-label="Manuscript controls">
+                 <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setIsSidebarOpen(true)}><Menu size={17} aria-hidden="true" /> Chapters</button>
+                 <button type="button" className="library-primary" disabled={!canEdit} onClick={startEditing}><PenLine size={17} aria-hidden="true" /> Edit chapter</button>
+                 <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><Ellipsis size={17} aria-hidden="true" /> More</button>
+               </nav>
+             )}
+             <div ref={readerContentRef} className="mobile-action-content flex-1 min-h-0 md:overflow-y-auto scroll-touch px-4 py-6 sm:p-8 md:p-12 pb-14 pb-safe">
                 {!currentChapter ? (
                   <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
                      <h1 className="editor-outline-title">Your manuscript</h1>
@@ -597,7 +659,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
                   </div>
                 ) : (
                   <div className="max-w-[68ch] mx-auto">
-                     <div className="mb-8 border-b border-slate-100 pb-8 text-center">
+                     <div className="chapter-reading-heading mb-8 border-b border-slate-100 pb-8 text-center">
+                        {isMobileViewport && currentChapter.chapterNumber !== 0 && <p>Chapter {currentChapter.chapterNumber}</p>}
                         <h1 className="editor-outline-title">
                           {stripChapterPrefix(currentChapter.title, currentChapter.chapterNumber) || (currentChapter.chapterNumber === 0 ? 'Introduction' : `Chapter ${currentChapter.chapterNumber}`)}
                         </h1>
@@ -618,7 +681,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
                         </div>
                      ) : (
                         <>
-                           {isEditing && draft ? (
+                           {isEditing && draft && !isMobileViewport ? (
                               <div className="space-y-4">
                                  {/* Edit Toolbar */}
                                  <div className="editor-manuscript-editbar">
@@ -659,13 +722,13 @@ export const BookReader: React.FC<BookReaderProps> = ({
                                 </button>
                               </div>
                             ) : (
-                              <div className="prose prose-slate sm:prose-lg max-w-none font-serif leading-relaxed break-words prose-headings:font-sans prose-headings:font-bold prose-p:text-slate-700">
+                              <div className="mobile-manuscript-prose prose prose-slate sm:prose-lg max-w-none font-serif leading-relaxed break-words prose-headings:font-sans prose-headings:font-bold prose-p:text-slate-700">
                                  {/* Chapter Image/Sketch */}
                                  {currentChapter.image ? (
-                                    <div className="my-8 rounded-xl overflow-hidden shadow-lg border border-slate-100">
+                                    <div className="chapter-illustration my-8 rounded-xl overflow-hidden shadow-lg border border-slate-100">
                                        <img src={`data:image/jpeg;base64,${currentChapter.image}`} alt="Chapter Sketch" className="w-full h-auto" />
                                     </div>
-                                 ) : (
+                                 ) : !isMobileViewport && (
                                     <div className="flex justify-center my-6 group">
                                        <button 
                                           onClick={handleGenerateChapterImage}
@@ -699,7 +762,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
                                  </button>
 
                                  {/* Audio Player */}
-                                 <div className="flex items-center gap-2 sm:gap-3">
+                                 <div className="phone-hide flex items-center gap-2 sm:gap-3">
                                      {selectedVoice && onVoiceChange && (
                                          <select 
                                            aria-label="Narration voice"

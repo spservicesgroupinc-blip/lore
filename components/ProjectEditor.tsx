@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { BookProject, BookOutline, ChapterContent, CloudExportRecord, WritingStyle, User } from '../types';
 import { generateOutline, generateImage } from '../services/ai';
 import { getUserDefaultAuthorName } from '../services/cloud';
@@ -26,6 +27,8 @@ interface ProjectEditorProps {
   navigationGuard: React.RefObject<((proceed: () => void, stay?: () => void) => void) | null>;
   user?: User;
   onOpenModels?: () => void;
+  onPhoneExport?: () => void;
+  phoneChapterPositions?: Map<string, number>;
   onExportSaved?: (record: CloudExportRecord) => void;
 }
 
@@ -54,8 +57,11 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   navigationGuard,
   user,
   onOpenModels,
+  onPhoneExport,
+  phoneChapterPositions,
   onExportSaved
 }) => {
+  const phone = usePhoneLayout();
   const [pendingAction, setPendingAction] = useState<'outline' | 'cover' | null>(null);
   const pendingActionRef = useRef(false);
   const [localTitle, setLocalTitle] = useState(project.title);
@@ -223,6 +229,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
         onTitleBlur={handleTitleBlur}
         onBack={() => requestNavigation(onBack)}
         onOpenModels={onOpenModels}
+        onOpenExport={project.currentStep === 2 ? onPhoneExport : undefined}
         modelName={activeWritingPreset.name}
         stages={STEPS}
         currentStage={project.currentStep}
@@ -240,7 +247,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
         </div>
       )}
 
-      <main className={project.currentStep === 2 ? 'editor-workspace is-studio' : 'editor-workspace'}>
+      <main className={project.currentStep === 2 ? 'editor-workspace is-studio' : 'editor-workspace mobile-action-content'}>
         {project.currentStep === 0 && (
           <div className="editor-source-stage print:hidden no-print">
             <section className="editor-compose-card">
@@ -251,8 +258,9 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
               <SourceInput sources={project.sources} onUpdate={(sources) => updateProject({ sources })} />
             </section>
 
-            <aside className="editor-source-options" aria-label="Book preferences">
-              <h2>Book preferences</h2>
+            <details className="editor-source-options manuscript-book-settings" open={phone ? undefined : true}>
+              {phone ? <summary>Book settings</summary> : <summary className="phone-only">Book preferences</summary>}
+              {!phone && <h2>Book preferences</h2>}
               <EditorOptions title="Author byline" summary={effectiveAuthorName || 'Optional'}>
                 <label className="sr-only" htmlFor="editor-author-name">Author byline</label>
                 <input
@@ -316,8 +324,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
                   rows={4}
                 />
               </EditorOptions>
-            </aside>
-            <div className="editor-stage-action">
+            </details>
+            <div className="editor-stage-action mobile-action-bar">
               <button
                 type="button"
                 className="editor-primary"
@@ -346,7 +354,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
               authorName={effectiveAuthorName}
               onSaveDetails={handleSaveDetails}
             />
-            <div className="editor-stage-action">
+            <div className="editor-stage-action mobile-action-bar">
               <button
                 type="button"
                 className="editor-primary"
@@ -374,6 +382,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
             isWriting={isGeneratingGlobal}
             isGenerationBusy={isGenerationBusy || pendingAction === 'outline'}
             navigationGuard={navigationGuard}
+            onOpenModels={onOpenModels}
+            phoneChapterPositions={phoneChapterPositions}
             user={user}
             authorName={effectiveAuthorName}
             onAuthorNameChange={handleAuthorNameChange}

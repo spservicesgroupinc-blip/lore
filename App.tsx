@@ -16,7 +16,11 @@ import {
   AgentBuildResult,
   PicturePage,
 } from './types';
-import { Dashboard } from './components/Dashboard';
+import { Dashboard, type LibraryPosition } from './components/Dashboard';
+import { BookExportSheet, type DownloadProof } from './components/BookExportSheet';
+import { CartoonMovieStudio } from './components/CartoonMovieStudio';
+import { isPhoneLayout, usePhoneLayout, usePhoneViewport } from './hooks/usePhoneLayout';
+import { cancelTopDialog } from './hooks/useModalDialog';
 import { ProjectEditor } from './components/ProjectEditor';
 import { PictureBookCreation } from './components/PictureBookCreation';
 import { PictureBookBuildProgress } from './components/PictureBookBuildProgress';
@@ -29,7 +33,7 @@ import { StorageService, getUserStorageKey } from './services/storage';
 import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/cloud';
 import { ModelPreferencesService } from './services/models';
 import { createDefaultChildrensConfig } from './services/kidsPresets';
-import { getManuscriptChapters, hasUsableChapterText } from './services/manuscript';
+import { getManuscriptChapters, getManuscriptReadiness, hasUsableChapterText } from './services/manuscript';
 import { Loader2, Play, X } from 'lucide-react';
 import { usePictureBookBuilds } from './hooks/usePictureBookBuilds';
 import { canPreviewPictureBook, isPictureBookBuilding, preparePictureBookRetry } from './services/pictureBookBuild';
@@ -37,6 +41,12 @@ import { ModelSelectorModal } from './components/ModelSelectorModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const App: React.FC = () => {
+  usePhoneViewport();
+  const phone = usePhoneLayout();
+  const mobileLibraryPosition = useRef<LibraryPosition | null>(null);
+  const phoneChapterPositions = useRef(new Map<string, number>());
+  const pictureCreationBack = useRef<(() => boolean) | null>(null);
+  const leavingForLibrary = useRef(false);
   const [view, setView] = useState<AppView>(AppView.AUTH);
   const [projects, setProjects] = useState<BookProject[]>([]);
   const [vaultCharacters, setVaultCharacters] = useState<VaultCharacter[]>([]);
@@ -72,6 +82,8 @@ const App: React.FC = () => {
   // Conversational book agent
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const [previewPictureId, setPreviewPictureId] = useState<string | null>(null);
+  const [phoneExport, setPhoneExport] = useState<{ id: string; downloadProof?: DownloadProof } | null>(null);
+  const [phoneVideoId, setPhoneVideoId] = useState<string | null>(null);
   const [readyPictureId, setReadyPictureId] = useState<string | null>(null);
   const [pictureDraftId, setPictureDraftId] = useState<string | null>(null);
   const [pictureEditTarget, setPictureEditTarget] = useState<{ id: string; pageId: string } | null>(null);
@@ -290,7 +302,12 @@ const App: React.FC = () => {
         if (lastActiveId && hydratedProjects.find((p) => p.id === lastActiveId)) {
           setActiveProjectId(lastActiveId);
           setView(AppView.EDITOR);
-          window.history.replaceState({ view: AppView.EDITOR, projectId: lastActiveId }, '');
+          if (isPhoneLayout() && !window.history.state?.fromLibrary) {
+            window.history.replaceState({ view: AppView.DASHBOARD, loreRoot: true }, '');
+            window.history.pushState({ view: AppView.EDITOR, projectId: lastActiveId, fromLibrary: true }, '');
+          } else if (!isPhoneLayout()) {
+            window.history.replaceState({ view: AppView.EDITOR, projectId: lastActiveId }, '');
+          }
         } else {
           setActiveProjectId(null);
           setView(AppView.DASHBOARD);
@@ -404,9 +421,24 @@ const App: React.FC = () => {
     };
   }, [flushDirtyProjects]);
 
+  useEffect(() => {
+    if (!isLoaded || !user || !isPhoneLayout() || view !== AppView.DASHBOARD || window.history.state?.loreRoot) return;
+    window.history.replaceState({ view: AppView.DASHBOARD }, '');
+    window.history.pushState({ view: AppView.DASHBOARD, loreRoot: true }, '');
+  }, [isLoaded, user, view]);
+
   // Handle Browser Back Button
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
+      const current = activeProjectId
+        ? { view: AppView.EDITOR, projectId: activeProjectId, fromLibrary: event.state?.view === AppView.DASHBOARD }
+        : { view: AppView.DASHBOARD, loreRoot: true };
+      if (isPhoneLayout() && user && !leavingForLibrary.current &&
+          (cancelTopDialog() || pictureCreationBack.current?.())) {
+        window.history.pushState(current, '');
+        return;
+      }
+      leavingForLibrary.current = false;
       if (!user) {
         setView(AppView.AUTH);
         return;
@@ -418,7 +450,7 @@ const App: React.FC = () => {
       };
       if (activeProjectId && activeProjectId !== projectId && manuscriptNavigationRef.current) {
         manuscriptNavigationRef.current(navigate, () => {
-          window.history.pushState({ view: AppView.EDITOR, projectId: activeProjectId }, '');
+          window.history.pushState(current, '');
         });
         return;
       }
@@ -543,7 +575,7 @@ const App: React.FC = () => {
     markProjectDirty(newProject.id);
     setActiveProjectId(newProject.id);
     setView(AppView.EDITOR);
-    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+    window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId: newProject.id }, '');
   };
 
   const handleCreateChildrensProject = () => {
@@ -569,7 +601,7 @@ const App: React.FC = () => {
     markProjectDirty(newProject.id);
     setActiveProjectId(newProject.id);
     setView(AppView.EDITOR);
-    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+    window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId: newProject.id }, '');
   };
 
   const handleImportProject = (imported: BookProject) => {
@@ -690,7 +722,7 @@ const App: React.FC = () => {
     markProjectDirty(newProject.id);
     setActiveProjectId(newProject.id);
     setView(AppView.EDITOR);
-    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+    window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId: newProject.id }, '');
   };
 
   const handleCreateSequel = (originalProject: BookProject) => {
@@ -765,7 +797,7 @@ ${priorBeats}
        markProjectDirty(newKidsSequel.id);
        setActiveProjectId(newKidsSequel.id);
        setView(AppView.EDITOR);
-       window.history.pushState({ view: AppView.EDITOR, projectId: newKidsSequel.id }, '');
+       window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId: newKidsSequel.id }, '');
        return;
      }
 
@@ -803,7 +835,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     markProjectDirty(newProject.id);
     setActiveProjectId(newProject.id);
     setView(AppView.EDITOR);
-    window.history.pushState({ view: AppView.EDITOR, projectId: newProject.id }, '');
+    window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId: newProject.id }, '');
   };
 
   const handleUpdateProject = (updatedProject: BookProject) => {
@@ -1143,7 +1175,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setIsAgentOpen(false);
     setActiveProjectId(projectId);
     setView(AppView.EDITOR);
-    window.history.pushState({ view: AppView.EDITOR, projectId }, '');
+    window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId }, '');
   };
 
   const handleDeleteProject = (id: string, e: React.MouseEvent) => {
@@ -1168,14 +1200,20 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const handleSelectProject = (project: BookProject) => {
     setActiveProjectId(project.id);
     setView(AppView.EDITOR);
-    window.history.pushState({ view: AppView.EDITOR, projectId: project.id }, '');
+    window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId: project.id }, '');
   };
 
   const handleBackToDashboard = () => {
     setPictureDraftId(null);
+    if (isPhoneLayout() && window.history.state?.fromLibrary) {
+      leavingForLibrary.current = true;
+      window.history.back();
+      return;
+    }
     setActiveProjectId(null);
     setView(AppView.DASHBOARD);
-    window.history.pushState({ view: AppView.DASHBOARD }, '');
+    if (isPhoneLayout()) window.history.replaceState({ view: AppView.DASHBOARD }, '');
+    else window.history.pushState({ view: AppView.DASHBOARD }, '');
   };
 
   const handleLogin = async (
@@ -1186,6 +1224,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setReadyPictureId(null);
     setPictureDraftId(null);
     setPictureEditTarget(null);
+    setPhoneExport(null);
+    setPhoneVideoId(null);
+    mobileLibraryPosition.current = null;
+    phoneChapterPositions.current.clear();
     // Immediately detach any previous account's projects, characters & exports BEFORE switching users
     loadedUserKeyRef.current = null;
     dirtyProjectIdsRef.current.clear();
@@ -1303,6 +1345,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setReadyPictureId(null);
     setPictureDraftId(null);
     setPictureEditTarget(null);
+    setPhoneExport(null);
+    setPhoneVideoId(null);
+    mobileLibraryPosition.current = null;
+    phoneChapterPositions.current.clear();
     // Best-effort flush of any unsaved dirty projects for the departing user before detaching state
     const departingUser = userRef.current;
     if (departingUser && dirtyProjectIdsRef.current.size > 0) {
@@ -1496,6 +1542,8 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const activeProject = projects.find(p => p.id === activeProjectId);
   const readyPicture = projects.find((project) => project.id === readyPictureId);
   const previewPicture = projects.find((project) => project.id === previewPictureId);
+  const exportingBook = projects.find(({ id }) => id === phoneExport?.id);
+  const videoBook = projects.find(({ id }) => id === phoneVideoId);
 
   if (!isLoaded || isLoggingIn) {
     return (
@@ -1542,6 +1590,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
                   onSaveCharacter={handleSaveVaultCharacter}
                   onPatch={(update) => handlePatchProject(activeProject.id, update)}
                   onBack={handleBackToDashboard}
+                  phoneBack={pictureCreationBack}
                   onCreate={() => startPictureBookBuild(activeProject.id)}
                 />
               ) : (
@@ -1555,6 +1604,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               vaultCharacters={vaultCharacters}
               previewPageId={pictureEditTarget?.id === activeProject.id ? pictureEditTarget.pageId : undefined}
               onPreviewBook={canPreviewPictureBook(activeProject) ? () => openPicturePreview(activeProject) : undefined}
+              onPhoneExport={phone ? () => setPhoneExport({ id: activeProject.id }) : undefined}
               onSaveVaultCharacter={handleSaveVaultCharacter}
               onExportSaved={handleExportSaved}
             />
@@ -1569,6 +1619,8 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               isGeneratingGlobal={generatingProjectId === activeProject.id}
               isGenerationBusy={generatingProjectId !== null}
               navigationGuard={manuscriptNavigationRef}
+              phoneChapterPositions={phoneChapterPositions.current}
+              onPhoneExport={phone ? () => setPhoneExport({ id: activeProject.id }) : undefined}
               user={user}
               onOpenModels={() => setIsModelModalOpen(true)}
               onExportSaved={handleExportSaved}
@@ -1587,6 +1639,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
             onPreviewPictureBook={openPicturePreview}
+            onPhoneExport={phone ? (project) => setPhoneExport({ id: project.id }) : undefined}
             onRenameProject={(id, title) => handlePatchProject(id, (latest) => ({
               ...latest,
               title,
@@ -1606,6 +1659,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onLogout={handleLogout}
             onOpenModels={() => setIsModelModalOpen(true)}
             generatingProjectId={generatingProjectId}
+            mobileLibraryPosition={mobileLibraryPosition}
           />
         )
       )}
@@ -1623,8 +1677,18 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
           user={user}
           onClose={() => setPreviewPictureId(null)}
           onEdit={(pageId) => openPictureEditor(previewPicture, pageId)}
+          onPhoneExport={phone ? (downloadProof) => setPhoneExport({ id: previewPicture.id, downloadProof }) : undefined}
           onExportSaved={handleExportSaved}
         />
+      )}
+      {user && phoneExport && exportingBook && (
+        <BookExportSheet project={exportingBook} user={user} downloadProof={phoneExport.downloadProof}
+          onClose={() => setPhoneExport(null)} onVideo={() => setPhoneVideoId(exportingBook.id)} onExportSaved={handleExportSaved} />
+      )}
+      {user && videoBook && (
+        <CartoonMovieStudio project={videoBook.bookType === 'childrens' ? videoBook : { ...videoBook, chapters: getManuscriptReadiness(videoBook).chapters }}
+          user={user} onExportSaved={handleExportSaved} onClose={() => setPhoneVideoId(null)}
+          onVoiceChange={(voice) => handlePatchProject(videoBook.id, (latest) => ({ ...latest, audioVoice: voice }))} />
       )}
       {user && (
         <BookAgentChat

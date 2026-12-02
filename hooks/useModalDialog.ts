@@ -1,6 +1,15 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useBodyScrollLock } from './useBodyScrollLock';
 
+const openDialogs: HTMLDialogElement[] = [];
+
+export function cancelTopDialog() {
+  const dialog = openDialogs.at(-1);
+  if (!dialog?.open) return false;
+  if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+  return true;
+}
+
 const focusableSelector = 'button, a[href], input, select, textarea, summary, [tabindex]';
 
 function keepTabInDialog(event: KeyboardEvent) {
@@ -9,7 +18,7 @@ function keepTabInDialog(event: KeyboardEvent) {
   const focusable = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter(
     (element) =>
       element.tabIndex >= 0 &&
-      !element.matches(':disabled') &&
+      !element.matches(':disabled') && !element.closest('[inert]') &&
       element.getClientRects().length > 0 &&
       getComputedStyle(element).visibility === 'visible'
   );
@@ -33,10 +42,13 @@ export function useModalDialog(isOpen = true) {
     if (!isOpen || !dialog) return;
     const opener = document.activeElement;
     dialog.showModal();
+    openDialogs.push(dialog);
     dialog.addEventListener('keydown', keepTabInDialog);
 
     return () => {
       dialog.removeEventListener('keydown', keepTabInDialog);
+      const index = openDialogs.lastIndexOf(dialog);
+      if (index >= 0) openDialogs.splice(index, 1);
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) {
         opener.focus({ preventScroll: true });
