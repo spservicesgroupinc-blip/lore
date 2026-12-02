@@ -263,9 +263,15 @@ function getMirroredSafeBox(
   };
 }
 
+export interface KidsPdfPageInfo {
+  label: string;
+  storyPageId?: string;
+  storyText?: string;
+}
+
 export async function buildKidsKdpPdfDocument(
   project: BookProject,
-  options?: { autoPadTo24?: boolean }
+  options?: { autoPadTo24?: boolean; onPage?: (page: KidsPdfPageInfo) => void; signal?: AbortSignal }
 ): Promise<jsPDF> {
   const config = createDefaultChildrensConfig(project.childrensConfig);
   const trim = getTrimSpec(config.trimSize);
@@ -299,7 +305,11 @@ export async function buildKidsKdpPdfDocument(
   });
 
   let printedPageCount = 0;
-  const addNextPage = () => {
+  let pageInfo: KidsPdfPageInfo;
+  const addNextPage = (label: string, storyPageId?: string) => {
+    options?.signal?.throwIfAborted();
+    pageInfo = { label, storyPageId };
+    options?.onPage?.(pageInfo);
     if (printedPageCount > 0) {
       doc.addPage([pageW, pageH], orientation);
     }
@@ -309,7 +319,7 @@ export async function buildKidsKdpPdfDocument(
 
   // --- PAGE 1 (Recto): Title Page ---
   {
-    const safe = addNextPage();
+    const safe = addNextPage('Title page');
     doc.setFillColor(255, 253, 248);
     doc.rect(0, 0, pageW, pageH, 'F');
 
@@ -358,7 +368,7 @@ export async function buildKidsKdpPdfDocument(
 
   // --- PAGE 2 (Verso): Copyright & Dedication Page ---
   {
-    const safe = addNextPage();
+    const safe = addNextPage('Copyright & dedication');
     doc.setFillColor(255, 253, 248);
     doc.rect(0, 0, pageW, pageH, 'F');
 
@@ -414,6 +424,7 @@ export async function buildKidsKdpPdfDocument(
   const drawStoryLines = (lines: string[], box: SafeBox, color: string, align: 'center' | 'top' = 'center') => {
     const fit = Math.max(0, Math.floor((box.h - textPadding * 2 + 0.0001) / lineHeight));
     const visible = lines.slice(0, fit);
+    if (options?.onPage) pageInfo.storyText = visible.join('\n').trim();
     const top = box.y + (align === 'top' ? textPadding : (box.h - visible.length * lineHeight) / 2);
     doc.setFont(pdfFont, 'normal');
     doc.setFontSize(bodyFontPt);
@@ -431,9 +442,9 @@ export async function buildKidsKdpPdfDocument(
     doc.text(String(printedPageCount), safe.centerX, safe.y + safe.h - 0.06, { align: 'center' });
   };
 
-  const drawRemainingStory = (remaining: string[]) => {
+  const drawRemainingStory = (remaining: string[], storyPageId: string) => {
     while (remaining.length) {
-      const safe = addNextPage();
+      const safe = addNextPage('Story continued', storyPageId);
       paintStoryPaper();
       remaining = drawStoryLines(remaining, { ...safe, h: safe.h - 0.24 }, paperTextColor);
       drawFolio(safe);
@@ -441,7 +452,7 @@ export async function buildKidsKdpPdfDocument(
   };
 
   for (const page of pages) {
-    const safe = addNextPage();
+    const safe = addNextPage(`Story page ${page.pageNumber}`, page.id);
     paintStoryPaper();
     const textBox = { ...safe, x: safe.x + 0.14, w: safe.w - 0.28, h: safe.h - 0.24 };
     const lines = wrapStoryText(page.storyText, textBox.w);
@@ -451,9 +462,9 @@ export async function buildKidsKdpPdfDocument(
     if (placement === 'facing') {
       const remaining = drawStoryLines(lines, textBox, paperTextColor);
       drawFolio(safe);
-      drawRemainingStory(remaining);
+      drawRemainingStory(remaining, page.id);
 
-      const artPage = addNextPage();
+      const artPage = addNextPage(`Illustration ${page.pageNumber}`, page.id);
       paintStoryPaper();
       const cropped = page.imageBase64 ? await renderCoverCroppedDataUrl(page.imageBase64, pageW, pageH) : null;
       if (cropped) {
@@ -480,7 +491,7 @@ export async function buildKidsKdpPdfDocument(
       const offset = image ? artHeight + 0.2 : 0;
       const remaining = drawStoryLines(lines, { ...textBox, y: textBox.y + offset, h: textBox.h - offset }, paperTextColor, image ? 'top' : 'center');
       drawFolio(safe);
-      drawRemainingStory(remaining);
+      drawRemainingStory(remaining, page.id);
       continue;
     }
 
@@ -495,12 +506,12 @@ export async function buildKidsKdpPdfDocument(
     } : undefined);
     if (art) doc.addImage(art.dataUrl, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
     const remaining = drawStoryLines(lines, { ...textBox, y: bandY, h: textBandH }, art?.storyTextColor ?? paperTextColor);
-    drawRemainingStory(remaining);
+    drawRemainingStory(remaining, page.id);
   }
 
   // --- CLOSING END PAGE ---
   {
-    const safe = addNextPage();
+    const safe = addNextPage('The End');
     doc.setFillColor(255, 253, 248);
     doc.rect(0, 0, pageW, pageH, 'F');
 
@@ -528,7 +539,7 @@ export async function buildKidsKdpPdfDocument(
 
   // Ensure even page count
   if (printedPageCount % 2 === 1) {
-    const safe = addNextPage();
+    const safe = addNextPage('Endpaper');
     doc.setFillColor(255, 253, 248);
     doc.rect(0, 0, pageW, pageH, 'F');
     doc.setDrawColor(235, 228, 214);
@@ -540,7 +551,7 @@ export async function buildKidsKdpPdfDocument(
   if (options?.autoPadTo24 && printedPageCount < 24) {
     let activityIndex = 1;
     while (printedPageCount < 24) {
-      const safe = addNextPage();
+      const safe = addNextPage('Activity page');
       doc.setFillColor(255, 253, 248);
       doc.rect(0, 0, pageW, pageH, 'F');
 
@@ -574,6 +585,10 @@ export async function exportKidsBookToKdpPdf(
   driveExport: CloudExportRecord | null;
 }> {
   const doc = await buildKidsKdpPdfDocument(project, options);
+  return downloadKidsKdpPdfDocument(project, doc, options?.user);
+}
+
+export async function downloadKidsKdpPdfDocument(project: BookProject, doc: jsPDF, user?: User) {
   const totalPages = doc.getNumberOfPages();
   const config = createDefaultChildrensConfig(project.childrensConfig);
   const bleedTag = config.includeBleed ? 'kdp_bleed' : 'kdp_nobleed';
@@ -582,10 +597,10 @@ export async function exportKidsBookToKdpPdf(
   doc.save(fileName);
 
   let driveExport: CloudExportRecord | null = null;
-  if (options?.user) {
+  if (user) {
     try {
       const base64Data = await jsPdfToBase64(doc);
-      driveExport = await CloudService.saveExportFile(options.user, {
+      driveExport = await CloudService.saveExportFile(user, {
         fileName,
         mimeType: 'application/pdf',
         base64Data,
@@ -642,10 +657,7 @@ export async function exportKidsCoverPng(
   return { fileName, driveExport };
 }
 
-export async function exportKidsCoverPdf(
-  project: BookProject,
-  user?: User
-): Promise<{ fileName: string; driveExport: CloudExportRecord | null }> {
+export async function buildKidsCoverPdfDocument(project: BookProject): Promise<jsPDF> {
   const coverImage = project.outline?.coverImage;
   if (!coverImage) {
     throw new Error('Please generate a front cover first.');
@@ -668,6 +680,14 @@ export async function exportKidsCoverPdf(
     throw new Error('Could not process front cover image.');
   }
   doc.addImage(cropped, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
+  return doc;
+}
+
+export async function exportKidsCoverPdf(
+  project: BookProject,
+  user?: User
+): Promise<{ fileName: string; driveExport: CloudExportRecord | null }> {
+  const doc = await buildKidsCoverPdfDocument(project);
   const fileName = `${sanitizeFileName(project.outline?.title || project.title, 'front_cover')}.pdf`;
   doc.save(fileName);
 

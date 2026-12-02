@@ -5,31 +5,24 @@
 .picture-book-reader::backdrop { background: #0d0f14; }
 .picture-reader-canvas { position: absolute; inset: 0; touch-action: pan-y; }
 .reader-page-transition {
-  height: 100%; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  position: relative; height: 100%; width: 100%; display: grid; place-items: center;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   --reader-slide: 18px; animation: picture-reader-turn 220ms cubic-bezier(.24,.72,.34,1) both;
 }
 .reader-page-transition[data-direction="-1"] { --reader-slide: -18px; }
 @keyframes picture-reader-turn { from { opacity: .4; transform: translateX(var(--reader-slide)); } }
-.reader-cover { display: grid; place-items: center; height: 100%; min-height: 0; width: min(100%, 62rem); text-align: center; }
-.reader-cover img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
-.reader-cover h1, .reader-finish h1 { font: 700 clamp(2.4rem, 8vw, 4.6rem)/1.1 Georgia, serif; overflow-wrap: anywhere; }
-.reader-illustrated-page {
-  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "art" "story"; place-items: center; gap: 12px;
-  width: min(100%, 63rem); height: 100%; min-height: 0; align-self: center;
-}
-.reader-illustrated-page[data-position="top"] { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "story" "art"; }
-.reader-illustrated-page img { grid-area: art; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.reader-illustrated-page figcaption {
-  grid-area: story; box-sizing: border-box; width: 100%; max-width: 45ch; max-height: 48dvh; overflow: auto; padding: 2px 8px; text-align: center;
-  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.42;
-}
+.reader-proof-page { width: 100%; height: 100%; min-height: 0; min-width: 0; display: grid; place-items: center; }
+.reader-proof-page canvas { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.reader-proof-status { position: absolute; inset-inline: 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; text-align: center; color: #e2e8f0; }
+.reader-proof-status p { flex-basis: 100%; }
+.reader-finish h1 { font: 700 clamp(2.4rem, 8vw, 4.6rem)/1.1 Georgia, serif; overflow-wrap: anywhere; }
 .reader-finish { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; max-width: 31rem; }
 .reader-finish h1 { flex: 0 0 100%; text-align: center; margin-bottom: 18px; }
-.reader-finish button, .reader-hud button, .reader-message button {
+.reader-finish button, .reader-hud button, .reader-message button, .reader-proof-status button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; min-height: 44px;
   padding: 6px 10px; border-radius: 8px; background: rgb(255 255 255 / 12%); color: white; font-size: .825rem;
 }
-.reader-finish button:hover, .reader-hud button:hover, .reader-message button:hover { background: rgb(255 255 255 / 24%); }
+.reader-finish button:hover, .reader-hud button:hover, .reader-message button:hover, .reader-proof-status button:hover { background: rgb(255 255 255 / 24%); }
 .reader-hud {
   position: absolute; inset-inline: 0; display: flex; align-items: center; gap: 6px;
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
