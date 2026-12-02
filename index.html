@@ -5,7 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Lore — a studio for novels &amp; picture books</title>
     <meta name="description" content="Turn voice notes, ideas, and research into finished books — chapter-by-chapter manuscripts and illustrated picture books, with cover art, audiobooks, and print-ready PDFs." />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f3f7f3" />
+    <script>
+      (() => {
+        let choice;
+        try { choice = localStorage.getItem('lore-appearance'); } catch {}
+        document.documentElement.dataset.theme =
+          choice === 'dark' || (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+            ? 'dark' : 'light';
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

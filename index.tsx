@@ -2,7 +2,11 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App';
+import { initializeAppearance } from './services/appearance';
 import './index.css';
+import './appearance.css';
+
+initializeAppearance();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

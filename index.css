@@ -6,10 +6,18 @@
   --lore-ink: #111827;
   --lore-ink-deep: #0e1729;
   --lore-paper: #fff;
-  --lore-canvas: #f8f8fa;
-  --lore-surface-subtle: #f3f4f6;
+  --lore-canvas: #f3f7f3;
+  --lore-canvas-tint: #deeee8;
+  --lore-workspace: radial-gradient(ellipse at 18% 0%, var(--lore-canvas-tint), transparent 72%) top center / 100% 46rem no-repeat, var(--lore-canvas);
+  --lore-action: #24584c;
+  --lore-action-hover: #17483b;
+  --lore-on-action: #fff;
+  --lore-danger: #973c36;
+  --lore-danger-surface: #faeae5;
+  --lore-danger-line: #ebc4bd;
+  --lore-surface-subtle: #edf3ef;
   --lore-muted: #536178;
-  --lore-line: #e5e7eb;
+  --lore-line: #dbe6df;
   --lore-control-line: #aebbd0;
 
   --lore-accent: #b5873f;
@@ -17,9 +25,9 @@
   --lore-gold-soft: #ead6ae;
   --lore-gold-deep: #855f22;
 
-  --lore-primary: #2563eb;
-  --lore-primary-hover: #1d4ed8;
-  --lore-primary-soft: #eff6ff;
+  --lore-primary: #226656;
+  --lore-primary-hover: #194e40;
+  --lore-primary-soft: #e3f1ec;
   --lore-art: #167353;
   --lore-art-soft: #e5f4ed;
   --lore-voice: #875007;
@@ -52,7 +60,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { width: 100%; max-width: 100%; overflow-x: clip; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { min-height: 100dvh; overscroll-behavior-x: none; -webkit-tap-highlight-color: transparent; background: var(--lore-canvas); }
+body { min-height: 100dvh; overscroll-behavior-x: none; -webkit-tap-highlight-color: transparent; background: var(--lore-workspace); }
 button, a, [role='button'] { touch-action: manipulation; }
 button, a, input, textarea, select, summary { scroll-margin-block: 6rem; }
 :where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--lore-primary); outline-offset: 3px; }

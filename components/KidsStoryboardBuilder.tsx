@@ -220,6 +220,16 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                 />
               </div>
 
+              <div className="editor-stage-action">
+                <button
+                  type="button"
+                  onClick={onContinueToStudio}
+                  className="editor-primary"
+                >
+                  Continue to Studio <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              </div>
+
               <details className="storyboard-art-direction">
                 <summary>
                   <span>Art direction &amp; characters</span>
@@ -457,16 +467,6 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
 
         {hasFacingPages && <button type="button" className="editor-tool-button mt-3" onClick={convertAllToFullBleed}>Switch all spreads to full-page art</button>}
       </EditorOptions>
-      <div className="editor-stage-action picture-stage-action">
-        <button
-          type="button"
-          onClick={onContinueToStudio}
-          disabled={pages.length === 0}
-          className="editor-primary"
-        >
-          Continue to Studio <ArrowRight size={17} aria-hidden="true" />
-        </button>
-      </div>
     </div>
   );
 };

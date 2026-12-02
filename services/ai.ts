@@ -562,18 +562,24 @@ export const generateChildrensStoryboard = async (
     role: c.role,
     visualDescriptor: c.visualDescriptor,
   }));
+  const letteringDirection = preferredLayoutMode === 'facing'
+    ? 'Give every spread complete read-aloud text for its dedicated facing text page.'
+    : 'Give every page complete read-aloud text. In full-bleed art briefs, reserve a continuous low-detail lettering zone across the top or bottom third matching the page layout. Keep faces, key props, and action outside it. Choose a framed vignette when a busy scene or longer passage needs a separate text area.';
   const data = await postAI<{
     storyboard: GeneratedStoryboardResult;
     usage?: UsagePayload | null;
   }>('outline', {
     sources: safeSources,
-    customInstruction,
+    customInstruction: [customInstruction?.trim(), letteringDirection].filter(Boolean).join('\n\n'),
     model,
     mode: 'childrens-storyboard',
     childrensConfig,
     characterBible: compactBible,
     preferredLayoutMode,
   });
+  if (!data.storyboard?.pages?.length || data.storyboard.pages.some((page) => !page.storyText?.trim())) {
+    throw new Error('The writing model left one or more story pages blank. Try generating the storyboard again.');
+  }
   return data.storyboard;
 };
 

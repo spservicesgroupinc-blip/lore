@@ -1,3 +1,4 @@
+import { DEFAULT_STORY_SIZE, getPicturePageTextPlacement } from './pictureBookTypography';
 import {
   CharacterBibleEntry,
   ChildrensAgeGroup,
@@ -275,7 +276,7 @@ export function createDefaultChildrensConfig(
     dedication: overrides?.dedication || '',
     typography: {
       fontFamily: overrides?.typography?.fontFamily || 'storybook-serif',
-      fontSize: overrides?.typography?.fontSize ?? 16,
+      fontSize: overrides?.typography?.fontSize ?? DEFAULT_STORY_SIZE,
       textColor: overrides?.typography?.textColor || '#1e293b',
       backdropStyle: overrides?.typography?.backdropStyle || 'blended',
     },
@@ -451,24 +452,24 @@ export function composePageIllustrationPrompt(
           .join('\n')}`
       : '';
 
-  const negativeSpaceHint =
-    page.layout === 'full-bleed-text-bottom'
-      ? 'Place the main character and key action in the upper two-thirds of the frame, leaving calm, softly blended open scenery along the bottom 26% for storybook text to float over seamlessly.'
-      : page.layout === 'full-bleed-text-top'
-        ? 'Place the main character and key action in the lower two-thirds of the frame, leaving calm, softly blended open sky or background along the top 26% for storybook text to float over seamlessly.'
-        : page.layout === 'framed-vignette'
-          ? 'Compose as a charming centered storybook illustration with breathing room around the edges.'
-          : 'Compose as a lush full-bleed right-hand storybook illustration filling the entire frame edge-to-edge.';
+  const trim = getTrimSpec(config.trimSize);
+  const { placement, reserve } = getPicturePageTextPlacement(page, config.typography.fontSize, trim.widthIn / trim.heightIn);
+  const negativeSpaceHint = placement === 'top' || placement === 'bottom'
+    ? `Reserve the ${placement} ${reserve}% across the entire printed page for large, app-typeset story lettering. Keep that continuous band softly lit, low-detail, and even in brightness, including near the page corners. Put every face, hand, important prop, and the main action completely outside that band. Use only quiet sky, open ground, or a softly blended background in the lettering area.`
+    : placement === 'framed'
+      ? 'Compose a self-contained illustration with the scene and faces away from the outer edges. Lore will place the story lettering in the paper area beneath the framed image.'
+      : 'Compose an edge-to-edge illustration for the facing artwork page. Lore will typeset the story separately on the facing text page.';
 
   const parts = [
     `SINGLE CONTINUOUS FULL-COLOR CHILDREN'S PICTURE BOOK SCENE ILLUSTRATION (Ages ${config.ageGroup}).`,
     refMapBlock,
+    `PRINT LAYOUT REQUIREMENT: ${negativeSpaceHint}`,
     `LOCKED GLOBAL ART STYLE: ${config.artStylePrompt}`,
     characterLines,
     relativeScaleBlock,
     `SCENE DESCRIPTION: ${page.illustrationPrompt}`,
     `STORY MOMENT CONTEXT (do NOT write these words in the art): "${page.storyText}"`,
-    `COMPOSITION & FRAMING: ${negativeSpaceHint} Keep important character faces and focal action comfortably away from the extreme outer edges so nothing is trimmed in print.`,
+    'PRINT SAFE AREA: Leave generous clearance around important faces and focal action for print trimming. Follow the print layout requirement even when the scene brief or art adjustments request tighter framing.',
   ].filter(Boolean);
 
   if (tweakInstruction && tweakInstruction.trim()) {

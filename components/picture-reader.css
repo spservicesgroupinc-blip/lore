@@ -14,13 +14,14 @@
 .reader-cover img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
 .reader-cover h1, .reader-finish h1 { font: 700 clamp(2.4rem, 8vw, 4.6rem)/1.1 Georgia, serif; overflow-wrap: anywhere; }
 .reader-illustrated-page {
-  display: grid; grid-template-rows: minmax(0, 1fr) auto; place-items: center; gap: 12px;
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "art" "story"; place-items: center; gap: 12px;
   width: min(100%, 63rem); height: 100%; min-height: 0; align-self: center;
 }
-.reader-illustrated-page img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.reader-illustrated-page[data-position="top"] { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "story" "art"; }
+.reader-illustrated-page img { grid-area: art; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .reader-illustrated-page figcaption {
-  max-width: 43ch; max-height: 34dvh; overflow: auto; text-align: center; color: #fff6e2;
-  white-space: pre-wrap; overflow-wrap: anywhere; font: clamp(1.02rem, 2.5vw, 1.4rem)/1.42 Merriweather, Georgia, serif;
+  grid-area: story; box-sizing: border-box; width: 100%; max-width: 45ch; max-height: 48dvh; overflow: auto; padding: 2px 8px; text-align: center;
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.42;
 }
 .reader-finish { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; max-width: 31rem; }
 .reader-finish h1 { flex: 0 0 100%; text-align: center; margin-bottom: 18px; }

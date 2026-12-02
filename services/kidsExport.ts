@@ -22,6 +22,14 @@ import {
   getTrimSpec,
   toDataUri,
 } from './kidsPresets';
+import {
+  getPicturePageTextPlacement,
+  getReadableStoryColor,
+  getStoryFontSize,
+  getStoryTextBackdrop,
+  STORY_PAPER,
+  storyColorRgb,
+} from './pictureBookTypography';
 import { typographizeText } from './pdfExporter';
 import { blobToBase64, CloudService, jsPdfToBase64 } from './cloud';
 
@@ -44,22 +52,6 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   anchor.click();
   document.body.removeChild(anchor);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = (hex || '#1e293b').replace('#', '').trim();
-  if (clean.length === 3) {
-    const r = parseInt(clean[0] + clean[0], 16);
-    const g = parseInt(clean[1] + clean[1], 16);
-    const b = parseInt(clean[2] + clean[2], 16);
-    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) return [r, g, b];
-  } else if (clean.length === 6) {
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) return [r, g, b];
-  }
-  return [30, 41, 59];
 }
 
 function mapPdfFont(fontFamily: ChildrensFontFamily): 'times' | 'helvetica' {
@@ -86,7 +78,7 @@ function loadHtmlImage(base64OrDataUrl: string): Promise<HTMLImageElement | null
  */
 interface BlendedCoverResult {
   dataUrl: string;
-  isDarkEdge: boolean;
+  storyTextColor?: string;
 }
 
 async function renderCoverCroppedWithEdgeBlend(
@@ -96,6 +88,8 @@ async function renderCoverCroppedWithEdgeBlend(
   blendOptions?: {
     band: 'top' | 'bottom';
     backdropStyle: ChildrensBackdropStyle;
+    textColor: string;
+    solidFraction: number;
   },
   format: 'image/jpeg' | 'image/png' = 'image/jpeg',
   dpi = 220
@@ -137,95 +131,38 @@ async function renderCoverCroppedWithEdgeBlend(
 
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
 
-  let isDarkEdge = true;
+  let storyTextColor: string | undefined;
   if (blendOptions) {
-    const bandStartY =
-      blendOptions.band === 'top' ? 0 : Math.floor(targetH * 0.68);
-    const bandH =
-      blendOptions.band === 'top'
-        ? Math.ceil(targetH * 0.32)
-        : targetH - bandStartY;
-
+    const isTop = blendOptions.band === 'top';
+    const solidFraction = blendOptions.solidFraction;
+    const bandHeight = Math.max(1, Math.round(targetH * solidFraction));
     const probe = document.createElement('canvas');
-    probe.width = 32;
+    probe.width = 24;
     probe.height = 12;
     const pctx = probe.getContext('2d');
-    let avgR = 20;
-    let avgG = 28;
-    let avgB = 42;
+    let dark = true;
+
     if (pctx) {
-      pctx.drawImage(canvas, 0, bandStartY, targetW, bandH, 0, 0, 32, 12);
-      const px = pctx.getImageData(0, 0, 32, 12).data;
-      let rSum = 0;
-      let gSum = 0;
-      let bSum = 0;
-      const n = px.length / 4;
-      for (let i = 0; i < px.length; i += 4) {
-        rSum += px[i];
-        gSum += px[i + 1];
-        bSum += px[i + 2];
+      pctx.drawImage(canvas, 0, isTop ? 0 : targetH - bandHeight, targetW, bandHeight, 0, 0, probe.width, probe.height);
+      const pixels = pctx.getImageData(0, 0, probe.width, probe.height).data;
+      let brightness = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        brightness += pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
       }
-      if (n > 0) {
-        avgR = rSum / n;
-        avgG = gSum / n;
-        avgB = bSum / n;
-      }
+      dark = brightness / (pixels.length / 4) < 158;
     }
 
-    const lum = (0.299 * avgR + 0.587 * avgG + 0.114 * avgB) / 255;
-    isDarkEdge = lum < 0.62;
-
-    const effectiveStyle =
-      blendOptions.backdropStyle === 'frosted-light'
-        ? 'blended'
-        : blendOptions.backdropStyle;
-
-    if (effectiveStyle !== 'none') {
-      const gradHeight = Math.round(targetH * 0.4);
-      const grad =
-        blendOptions.band === 'top'
-          ? ctx.createLinearGradient(0, 0, 0, gradHeight)
-          : ctx.createLinearGradient(0, targetH, 0, targetH - gradHeight);
-
-      let gr = Math.round(avgR * 0.52);
-      let gg = Math.round(avgG * 0.52);
-      let gb = Math.round(avgB * 0.52);
-      let peakAlpha = 0.7;
-      let midAlpha = 0.36;
-
-      if (effectiveStyle === 'dark-scrim') {
-        gr = 10;
-        gg = 15;
-        gb = 28;
-        peakAlpha = 0.74;
-        midAlpha = 0.38;
-        isDarkEdge = true;
-      } else if (effectiveStyle === 'cream-card') {
-        gr = 255;
-        gg = 251;
-        gb = 240;
-        peakAlpha = 0.84;
-        midAlpha = 0.46;
-        isDarkEdge = false;
-      } else if (!isDarkEdge) {
-        gr = Math.round(avgR + (255 - avgR) * 0.48);
-        gg = Math.round(avgG + (255 - avgG) * 0.48);
-        gb = Math.round(avgB + (255 - avgB) * 0.48);
-        peakAlpha = 0.72;
-        midAlpha = 0.38;
-      }
-
-      grad.addColorStop(0, `rgba(${gr},${gg},${gb},${peakAlpha})`);
-      grad.addColorStop(0.55, `rgba(${gr},${gg},${gb},${midAlpha})`);
-      grad.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
-
-      ctx.fillStyle = grad;
-      if (blendOptions.band === 'top') {
-        ctx.fillRect(0, 0, targetW, gradHeight);
-      } else {
-        ctx.fillRect(0, targetH - gradHeight, targetW, gradHeight);
-      }
-    }
+    const tone = getStoryTextBackdrop(blendOptions.backdropStyle, dark, blendOptions.textColor);
+    const fadeEnd = Math.min(1, solidFraction + tone.feather);
+    const gradientHeight = targetH * fadeEnd;
+    const edge = isTop ? 0 : targetH;
+    const gradient = ctx.createLinearGradient(0, edge, 0, edge + (isTop ? gradientHeight : -gradientHeight));
+    gradient.addColorStop(0, tone.shade);
+    gradient.addColorStop(solidFraction / fadeEnd, tone.shade);
+    gradient.addColorStop(1, tone.clear);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, isTop ? 0 : targetH - gradientHeight, targetW, gradientHeight);
+    storyTextColor = tone.text;
   }
 
   return {
@@ -233,7 +170,7 @@ async function renderCoverCroppedWithEdgeBlend(
       format === 'image/png'
         ? canvas.toDataURL('image/png')
         : canvas.toDataURL('image/jpeg', 0.93),
-    isDarkEdge,
+    storyTextColor,
   };
 }
 
@@ -326,18 +263,6 @@ function getMirroredSafeBox(
   };
 }
 
-function drawBackdropCard(
-  _doc: jsPDF,
-  _backdropStyle: ChildrensBackdropStyle,
-  _x: number,
-  _y: number,
-  _w: number,
-  _h: number
-) {
-  // Full-bleed edge blending is composited seamlessly into the artwork gradient
-  // (no opaque rectangular boxes covering the illustration).
-}
-
 export async function buildKidsKdpPdfDocument(
   project: BookProject,
   options?: { autoPadTo24?: boolean }
@@ -360,8 +285,10 @@ export async function buildKidsKdpPdfDocument(
   const safeSynopsis = typographizeText(project.outline?.description || '');
   const safeDedication = typographizeText((config.dedication || '').trim());
   const pdfFont = mapPdfFont(config.typography.fontFamily);
-  const bodyFontPt = Math.max(12, Math.min(26, config.typography.fontSize || 18));
-  const [textR, textG, textB] = hexToRgb(config.typography.textColor);
+  const bodyFontPt = getStoryFontSize(config.typography.fontSize);
+  const paperTextColor = getReadableStoryColor(config.typography.textColor);
+  const lineHeight = (bodyFontPt / 72) * 1.36;
+  const textPadding = 0.16;
   const pages = project.picturePages || [];
 
   doc.setProperties({
@@ -467,216 +394,108 @@ export async function buildKidsKdpPdfDocument(
   }
 
   // --- STORY PAGES ---
-  const drawStoryTextBlock = (
-    text: string,
-    boxX: number,
-    boxY: number,
-    boxW: number,
-    boxH: number,
-    backdrop: ChildrensBackdropStyle,
-    useLightTextOverride: boolean
-  ) => {
-    const cleanText = typographizeText(text || '');
-    if (!cleanText.trim()) return;
+  type SafeBox = ReturnType<typeof addNextPage>;
 
-    const padX = backdrop === 'none' ? 0.08 : 0.28;
-    const padY = backdrop === 'none' ? 0.06 : 0.22;
-    const maxTextW = Math.max(1.5, boxW - padX * 2);
+  const paintStoryPaper = () => {
+    doc.setFillColor(...storyColorRgb(STORY_PAPER));
+    doc.rect(0, 0, pageW, pageH, 'F');
+  };
 
-    // Auto-scale font gently if text is long so it never overflows the safe box
-    let pt = bodyFontPt;
-    let lines: string[] = [];
-    let lineH = (pt / 72) * 1.4;
-
-    while (pt >= 11) {
-      doc.setFont(pdfFont, 'normal');
-      doc.setFontSize(pt);
-      lineH = (pt / 72) * 1.42;
-      lines = [];
-      for (const para of cleanText.split('\n')) {
-        const trimmed = para.trim();
-        if (!trimmed) {
-          lines.push('');
-        } else {
-          const wrapped: string[] = doc.splitTextToSize(trimmed, maxTextW);
-          lines.push(...wrapped);
-        }
-      }
-      if (lines.length * lineH + padY * 2 <= boxH) break;
-      pt -= 1;
-    }
-
-    const textBlockH = lines.length * lineH;
-    const cardH = Math.min(boxH, textBlockH + padY * 2);
-    const cardY = boxY + (boxH - cardH) / 2;
-
-    drawBackdropCard(doc, backdrop, boxX, cardY, boxW, cardH);
-
+  const wrapStoryText = (text: string, width: number): string[] => {
+    const clean = typographizeText(text || '').trim();
+    if (!clean) return [];
     doc.setFont(pdfFont, 'normal');
-    doc.setFontSize(pt);
+    doc.setFontSize(bodyFontPt);
+    return clean.split(/\r?\n/).flatMap((paragraph) =>
+      paragraph.trim() ? doc.splitTextToSize(paragraph.trim(), width - textPadding * 2) as string[] : ['']
+    );
+  };
 
-    const gState = (doc as any).GState;
-    let cursorY = cardY + padY + (pt / 72) * 0.85;
-    for (const line of lines) {
-      if (line) {
-        // Subtle soft shadow pass so blended text stays crisp over illustrated art
-        if (gState) {
-          doc.saveGraphicsState();
-          doc.setGState(new gState({ opacity: 0.35 }));
-        }
-        if (useLightTextOverride) {
-          doc.setTextColor(8, 12, 24);
-        } else {
-          doc.setTextColor(255, 253, 248);
-        }
-        doc.text(line, boxX + boxW / 2 + 0.012, cursorY + 0.014, { align: 'center' });
-        if (gState) doc.restoreGraphicsState();
+  const drawStoryLines = (lines: string[], box: SafeBox, color: string, align: 'center' | 'top' = 'center') => {
+    const fit = Math.max(0, Math.floor((box.h - textPadding * 2 + 0.0001) / lineHeight));
+    const visible = lines.slice(0, fit);
+    const top = box.y + (align === 'top' ? textPadding : (box.h - visible.length * lineHeight) / 2);
+    doc.setFont(pdfFont, 'normal');
+    doc.setFontSize(bodyFontPt);
+    doc.setTextColor(...storyColorRgb(color));
+    visible.forEach((line, index) => {
+      if (line) doc.text(line, box.centerX, top + lineHeight * (index + 0.78), { align: 'center' });
+    });
+    return lines.slice(fit);
+  };
 
-        if (useLightTextOverride) {
-          doc.setTextColor(255, 253, 248);
-        } else {
-          doc.setTextColor(textR, textG, textB);
-        }
-        doc.text(line, boxX + boxW / 2, cursorY, { align: 'center' });
-      }
-      cursorY += lineH;
+  const drawFolio = (safe: SafeBox) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(String(printedPageCount), safe.centerX, safe.y + safe.h - 0.06, { align: 'center' });
+  };
+
+  const drawRemainingStory = (remaining: string[]) => {
+    while (remaining.length) {
+      const safe = addNextPage();
+      paintStoryPaper();
+      remaining = drawStoryLines(remaining, { ...safe, h: safe.h - 0.24 }, paperTextColor);
+      drawFolio(safe);
     }
   };
 
   for (const page of pages) {
-    const useLightText = config.typography.backdropStyle === 'dark-scrim';
+    const safe = addNextPage();
+    paintStoryPaper();
+    const textBox = { ...safe, x: safe.x + 0.14, w: safe.w - 0.28, h: safe.h - 0.24 };
+    const lines = wrapStoryText(page.storyText, textBox.w);
+    const textHeight = lines.length * lineHeight + textPadding * 2;
+    const { placement } = getPicturePageTextPlacement(page, bodyFontPt, trim.widthIn / trim.heightIn);
 
-    if (page.layout === 'facing-text-left-art-right') {
-      // 1) Left-hand story text page (single sequential page)
-      const safeText = addNextPage();
-      doc.setFillColor(255, 253, 247);
-      doc.rect(0, 0, pageW, pageH, 'F');
+    if (placement === 'facing') {
+      const remaining = drawStoryLines(lines, textBox, paperTextColor);
+      drawFolio(safe);
+      drawRemainingStory(remaining);
 
-      drawStoryTextBlock(
-        page.storyText,
-        safeText.x + 0.2,
-        safeText.y + 0.4,
-        safeText.w - 0.4,
-        safeText.h - 0.9,
-        'none',
-        false
-      );
-
-      // Subtle folio
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(148, 163, 184);
-      doc.text(String(printedPageCount), safeText.centerX, safeText.y + safeText.h - 0.1, {
-        align: 'center',
-      });
-
-      // 2) Right-hand full-bleed illustration page (single sequential page)
-      const safeArt = addNextPage();
-      doc.setFillColor(248, 250, 252);
-      doc.rect(0, 0, pageW, pageH, 'F');
-
-      if (page.imageBase64) {
-        const cropped = await renderCoverCroppedDataUrl(page.imageBase64, pageW, pageH);
-        if (cropped) {
-          doc.addImage(cropped, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
-        }
+      const artPage = addNextPage();
+      paintStoryPaper();
+      const cropped = page.imageBase64 ? await renderCoverCroppedDataUrl(page.imageBase64, pageW, pageH) : null;
+      if (cropped) {
+        doc.addImage(cropped, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
       } else {
         doc.setFont('helvetica', 'italic');
-        doc.setFontSize(11);
-        doc.setTextColor(148, 163, 184);
-        doc.text(
-          `[Illustration placeholder — Spread ${page.pageNumber}]`,
-          safeArt.centerX,
-          pageH / 2,
-          { align: 'center' }
-        );
+        doc.setFontSize(12);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`[Illustration placeholder — Spread ${page.pageNumber}]`, artPage.centerX, pageH / 2, { align: 'center' });
       }
-    } else if (page.layout === 'framed-vignette') {
-      const safe = addNextPage();
-      doc.setFillColor(255, 253, 247);
-      doc.rect(0, 0, pageW, pageH, 'F');
-
-      const artBoxH = safe.h * 0.56;
-      if (page.imageBase64) {
-        const norm = await renderContainImageForPdf(page.imageBase64);
-        if (norm) {
-          const maxW = safe.w - 0.3;
-          const maxH = artBoxH - 0.2;
-          const ratio = Math.min(maxW / norm.width, maxH / norm.height);
-          const drawW = norm.width * ratio;
-          const drawH = norm.height * ratio;
-          const drawX = safe.centerX - drawW / 2;
-          const drawY = safe.y + (artBoxH - drawH) / 2;
-          doc.addImage(norm.dataUrl, 'JPEG', drawX, drawY, drawW, drawH, undefined, 'FAST');
-          doc.setDrawColor(226, 218, 202);
-          doc.setLineWidth(0.015);
-          doc.rect(drawX, drawY, drawW, drawH);
-        }
-      }
-
-      drawStoryTextBlock(
-        page.storyText,
-        safe.x + 0.15,
-        safe.y + artBoxH + 0.12,
-        safe.w - 0.3,
-        safe.h - artBoxH - 0.35,
-        'none',
-        false
-      );
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(148, 163, 184);
-      doc.text(String(printedPageCount), safe.centerX, safe.y + safe.h - 0.06, {
-        align: 'center',
-      });
-    } else {
-      // full-bleed-text-bottom or full-bleed-text-top (seamlessly blended with artwork edge)
-      const safe = addNextPage();
-      doc.setFillColor(248, 250, 252);
-      doc.rect(0, 0, pageW, pageH, 'F');
-
-      const band: 'top' | 'bottom' =
-        page.layout === 'full-bleed-text-top' ? 'top' : 'bottom';
-      const effectiveStyle =
-        config.typography.backdropStyle === 'frosted-light'
-          ? 'blended'
-          : config.typography.backdropStyle;
-
-      let pageUsesLightText = effectiveStyle === 'dark-scrim';
-
-      if (page.imageBase64) {
-        const blended = await renderCoverCroppedWithEdgeBlend(
-          page.imageBase64,
-          pageW,
-          pageH,
-          { band, backdropStyle: effectiveStyle }
-        );
-        if (blended) {
-          doc.addImage(blended.dataUrl, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
-          pageUsesLightText =
-            effectiveStyle === 'dark-scrim' ||
-            ((effectiveStyle === 'blended' || effectiveStyle === 'none') &&
-              blended.isDarkEdge);
-        }
-      }
-
-      const textBandH = Math.min(safe.h * 0.28, 2.2);
-      const bandY =
-        band === 'top'
-          ? safe.y + 0.02
-          : safe.y + safe.h - textBandH - 0.02;
-
-      drawStoryTextBlock(
-        page.storyText,
-        safe.x,
-        bandY,
-        safe.w,
-        textBandH,
-        'none',
-        pageUsesLightText
-      );
+      continue;
     }
+
+    // Give the story more space when the measured lines will not fit an edge band.
+    if (placement === 'framed' || textHeight > safe.h * 0.42 || !page.imageBase64) {
+      const image = page.imageBase64 ? await renderContainImageForPdf(page.imageBase64) : null;
+      const artHeight = image ? Math.min(safe.h * 0.59, Math.max(safe.h * 0.24, textBox.h - textHeight - 0.25)) : 0;
+      if (image) {
+        const ratio = Math.min(textBox.w / image.width, artHeight / image.height);
+        const drawW = image.width * ratio;
+        const drawH = image.height * ratio;
+        doc.addImage(image.dataUrl, 'JPEG', safe.centerX - drawW / 2, safe.y + (artHeight - drawH) / 2, drawW, drawH, undefined, 'FAST');
+      }
+      const offset = image ? artHeight + 0.2 : 0;
+      const remaining = drawStoryLines(lines, { ...textBox, y: textBox.y + offset, h: textBox.h - offset }, paperTextColor, image ? 'top' : 'center');
+      drawFolio(safe);
+      drawRemainingStory(remaining);
+      continue;
+    }
+
+    const textBandH = Math.max(textHeight, safe.h * 0.25);
+    const bandY = placement === 'top' ? safe.y : safe.y + safe.h - textBandH;
+    const solidFraction = (placement === 'top' ? bandY + textBandH : pageH - bandY) / pageH;
+    const art = await renderCoverCroppedWithEdgeBlend(page.imageBase64, pageW, pageH, lines.length ? {
+      band: placement,
+      backdropStyle: config.typography.backdropStyle,
+      textColor: config.typography.textColor,
+      solidFraction,
+    } : undefined);
+    if (art) doc.addImage(art.dataUrl, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
+    const remaining = drawStoryLines(lines, { ...textBox, y: bandY, h: textBandH }, art?.storyTextColor ?? paperTextColor);
+    drawRemainingStory(remaining);
   }
 
   // --- CLOSING END PAGE ---

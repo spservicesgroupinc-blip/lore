@@ -425,6 +425,25 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
 
   const hasProcessingSources = project.sources.some((s) => s.isProcessing);
 
+  const nextAction = (
+    <div className="editor-stage-action">
+      <button
+        type="button"
+        onClick={project.picturePages?.length ? onReviewStoryboard : onGenerateStoryboard}
+        disabled={isGeneratingStoryboard || (!project.picturePages?.length && (
+          !project.sources.some((source) => source.id !== storySourceId || source.content.trim()) ||
+          hasProcessingSources || pageCountInvalid
+        ))}
+        className="editor-primary"
+        aria-busy={isGeneratingStoryboard}
+      >
+        {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : null}
+        {isGeneratingStoryboard ? 'Creating storyboard…' : project.picturePages?.length ? 'Review storyboard' : 'Create storyboard'}
+        {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+
   return (
     <>
       {showStory && (
@@ -432,6 +451,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
           <SourceInput
             sources={project.sources}
             storyComposer={{ sourceId: storySourceId, note: storyNote, onNoteChange: onStoryNoteChange, onAddNote: onAddStoryNote }}
+            afterComposer={nextAction}
             onOpenCast={() => setShowVaultPicker(true)}
             onPatchSources={onUpdateSources}
           />
@@ -1329,24 +1349,6 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </LibraryDialog>
       )}
 
-      {showStory && (
-        <div className="editor-stage-action picture-stage-action">
-          <button
-            type="button"
-            onClick={project.picturePages?.length ? onReviewStoryboard : onGenerateStoryboard}
-            disabled={isGeneratingStoryboard || (!project.picturePages?.length && (
-              !project.sources.some((source) => source.id !== storySourceId || source.content.trim()) ||
-              hasProcessingSources || pageCountInvalid
-            ))}
-            className="editor-primary"
-            aria-busy={isGeneratingStoryboard}
-          >
-            {isGeneratingStoryboard ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : null}
-            {isGeneratingStoryboard ? 'Creating storyboard…' : project.picturePages?.length ? 'Review storyboard' : 'Create storyboard'}
-            {!isGeneratingStoryboard && <ArrowRight size={17} aria-hidden="true" />}
-          </button>
-        </div>
-      )}
     </>
   );
 };

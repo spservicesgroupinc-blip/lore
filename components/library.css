@@ -16,7 +16,7 @@
   padding-inline: max(var(--lore-gutter), env(safe-area-inset-left)) max(var(--lore-gutter), env(safe-area-inset-right));
 }
 .library-brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--lore-ink); font-size: 1.65rem; font-weight: 800; letter-spacing: -.05em; }
-.library-brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: white; background: var(--lore-ink); }
+.library-brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: var(--lore-on-action); background: var(--lore-action); }
 .lore-icon-button {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   min-width: 44px; min-height: 44px; border-radius: 10px; color: var(--lore-ink);
@@ -34,8 +34,8 @@
   display: inline-flex; justify-content: center; align-items: center; gap: 7px; min-height: 44px; padding: 8px 13px;
   border: 1px solid transparent; border-radius: 9px; font-size: .875rem; font-weight: 650;
 }
-.library-primary { color: white; background: var(--lore-ink); }
-.library-primary:hover { background: #28344a; }
+.library-primary { color: var(--lore-on-action); background: var(--lore-action); }
+.library-primary:hover:not(:disabled) { background: var(--lore-action-hover); }
 .library-secondary { background: var(--lore-surface-subtle); color: var(--lore-ink); }
 .library-secondary:hover { background: var(--lore-primary-soft); color: var(--lore-primary); }
 
@@ -88,7 +88,7 @@
 .library-project-open:hover .library-project-title { color: var(--lore-primary); }
 .library-project-cover {
   display: grid; place-items: center; aspect-ratio: 4 / 5; overflow: hidden;
-  border-radius: 14px; background: #eeedf1; color: var(--lore-muted); box-shadow: var(--lore-shadow-soft);
+  border-radius: 14px; background: var(--lore-surface-subtle); color: var(--lore-muted); box-shadow: var(--lore-shadow-soft);
 }
 .library-project-cover svg { width: 32px; height: 32px; }
 .library-project-cover img { width: 100%; height: 100%; object-fit: cover; }
@@ -122,8 +122,8 @@
 .library-action > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .library-action strong, .library-usage strong, .library-settings-profile strong { display: block; font-size: .875rem; font-weight: 700; }
 .library-action small, .library-usage span, .library-settings-profile span { display: block; color: var(--lore-muted); font-size: .8125rem; line-height: 1.4; }
-.library-action-danger, .library-action-danger .library-action-icon { color: #973c36; }
-.library-action-danger .library-action-icon { background: #faeae5; }
+.library-action-danger, .library-action-danger .library-action-icon { color: var(--lore-danger); }
+.library-action-danger .library-action-icon { background: var(--lore-danger-surface); }
 .library-usage, .library-settings-profile { padding: 10px; border-radius: 10px; overflow-wrap: anywhere; background: var(--lore-canvas); }
 .library-usage { display: flex; align-items: center; gap: 10px; }
 .library-usage > svg { flex: none; color: var(--lore-primary); }
@@ -165,3 +165,18 @@
   .library-dialog[open]::backdrop { opacity: 1; }
   :is(.library-primary, .library-secondary, .library-text-button, .lore-icon-button, .library-action):active { transform: none; }
 }
+
+
+.library-appearance { min-width: 0; margin: 12px 0 16px; }
+.library-appearance legend { margin-bottom: 7px; color: var(--lore-ink); font-size: .875rem; font-weight: 750; }
+.library-appearance > div {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px;
+  border: 1px solid var(--lore-line); border-radius: 12px; background: var(--lore-surface-subtle);
+}
+.library-appearance label {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px;
+  min-height: 44px; min-width: 0; padding: 5px; border-radius: 8px; color: var(--lore-muted);
+  cursor: pointer; font-size: .8125rem; font-weight: 650;
+}
+.library-appearance label:has(input:checked) { background: var(--lore-paper); color: var(--lore-primary); box-shadow: var(--lore-shadow-soft); }
+.library-appearance label:has(input:focus-visible) { outline: 2px solid var(--lore-primary); outline-offset: -2px; }

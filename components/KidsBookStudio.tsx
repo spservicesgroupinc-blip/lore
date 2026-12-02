@@ -40,6 +40,10 @@ import {
   getKdpReadinessSummary,
   getKidsExportReadiness,
 } from '../services/kidsExport';
+import {
+  getPicturePageTextPlacement, getReadableStoryColor, getStoryFontSize, getStoryTextBackdrop,
+  MAX_STORY_SIZE, MIN_STORY_SIZE,
+} from '../services/pictureBookTypography';
 import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/pictureBookAudio';
 import { Notification } from './Notification';
 import { CartoonMovieStudio } from './CartoonMovieStudio';
@@ -202,7 +206,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         if (!page.imageBase64) continue;
         const band: 'top' | 'bottom' =
           page.layout === 'full-bleed-text-top' ? 'top' : 'bottom';
-        const cacheKey = `${page.id}:${band}:${page.imageBase64.slice(0, 32)}`;
+        const cacheKey = `${page.id}:${band}:${page.imageBase64.slice(-64)}`;
         if (bandPalettes[cacheKey]) continue;
         const palette = await sampleImageBandPalette(page.imageBase64, band);
         if (cancelled) return;
@@ -743,178 +747,71 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     );
   };
 
+  const storyFontSize = getStoryFontSize(config.typography.fontSize);
+  const paperColor = getReadableStoryColor(config.typography.textColor);
+  const printWidth = config.includeBleed ? trim.bleedWidthIn : trim.widthIn;
+  const printHeight = config.includeBleed ? trim.bleedHeightIn : trim.heightIn;
+  const aspectRatio = printWidth / printHeight;
+
+  const renderStoryText = (page: PicturePage, color: string, size = storyFontSize) => (
+    page.storyText?.trim()
+      ? <p className={`picture-page-story ${fontClass}`} style={{ fontSize: size, color }}>{page.storyText}</p>
+      : <p className="picture-page-story picture-story-missing" style={{ color }}>No story text yet. Add it in Review.</p>
+  );
+
   const renderSingleArtworkSurface = (
     page: PicturePage,
     side: 'left' | 'right' | 'single',
     showTextOverlay: boolean
   ) => {
-    const isTopText = page.layout === 'full-bleed-text-top';
-    const band: 'top' | 'bottom' = isTopText ? 'top' : 'bottom';
-    const paletteKey = page.imageBase64
-      ? `${page.id}:${band}:${page.imageBase64.slice(0, 32)}`
-      : '';
-    const sampledPalette: ImageBandPalette =
-      (paletteKey && bandPalettes[paletteKey]) || {
-        r: 18,
-        g: 24,
-        b: 38,
-        isDark: true,
-      };
-
-    const effectiveBackdrop: ChildrensBackdropStyle =
-      config.typography.backdropStyle === 'frosted-light'
-        ? 'blended'
-        : config.typography.backdropStyle;
-
-    // Determine adaptive blended text color, soft glow/shadow, and seamless edge gradient (ZERO boxes!)
-    const useLightText =
-      effectiveBackdrop === 'dark-scrim' ||
-      ((effectiveBackdrop === 'blended' || effectiveBackdrop === 'none') &&
-        Boolean(page.imageBase64) &&
-        sampledPalette.isDark);
-
-    const textColor = useLightText ? '#fffdf8' : config.typography.textColor;
-    const textShadow = useLightText
-      ? '0 1px 3px rgba(8,12,24,0.92), 0 2px 12px rgba(8,12,24,0.65)'
-      : '0 1px 4px rgba(255,253,248,0.95), 0 0 12px rgba(255,253,248,0.75)';
-
-    const gradientDir = isTopText ? 'to bottom' : 'to top';
-    let edgeGradient: string | undefined;
-    if (effectiveBackdrop === 'blended' && page.imageBase64) {
-      const { r, g, b, isDark } = sampledPalette;
-      const peak = isDark ? 0.72 : 0.74;
-      const mid = isDark ? 0.38 : 0.4;
-      edgeGradient = `linear-gradient(${gradientDir}, rgba(${r},${g},${b},${peak}) 0%, rgba(${r},${g},${b},${mid}) 58%, rgba(${r},${g},${b},0) 100%)`;
-    } else if (effectiveBackdrop === 'dark-scrim') {
-      edgeGradient = `linear-gradient(${gradientDir}, rgba(10,15,28,0.76) 0%, rgba(10,15,28,0.4) 58%, rgba(10,15,28,0) 100%)`;
-    } else if (effectiveBackdrop === 'cream-card') {
-      edgeGradient = `linear-gradient(${gradientDir}, rgba(255,251,240,0.86) 0%, rgba(255,251,240,0.5) 62%, rgba(255,251,240,0) 100%)`;
-    }
-
-    // Scale text proportionally in 2-page spread view so it stays nestled cleanly near the edge
-    const scaledFontSize =
-      side === 'single'
-        ? Math.max(13, Math.min(24, config.typography.fontSize))
-        : Math.max(11, Math.min(18, Math.round(config.typography.fontSize * 0.78)));
+    const { placement } = getPicturePageTextPlacement(page, storyFontSize, aspectRatio);
+    const band = placement === 'top' ? 'top' : 'bottom';
+    const cacheKey = `${page.id}:${band}:${page.imageBase64?.slice(-64) ?? ''}`;
+    const tone = getStoryTextBackdrop(config.typography.backdropStyle, bandPalettes[cacheKey]?.isDark ?? true, config.typography.textColor);
+    const framed = showTextOverlay && (placement === 'framed' || placement === 'facing');
+    const size = side === 'single' ? storyFontSize : Math.max(18, Math.round(storyFontSize * 0.9));
 
     return (
       <div
-        className="picture-art-page relative w-full overflow-hidden bg-slate-100 select-none"
-        style={{
-          aspectRatio: `${config.includeBleed ? trim.bleedWidthIn : trim.widthIn} / ${
-            config.includeBleed ? trim.bleedHeightIn : trim.heightIn
-          }`,
-        }}
+        className={`picture-art-page picture-lettered-page${framed ? ' picture-lettered-page--framed' : ''}`}
+        style={{ aspectRatio }}
       >
-        <KdpOverlay side={side} />
-
-        {page.layout === 'framed-vignette' && showTextOverlay ? (
-          <div className="absolute inset-0 bg-[#fffdf7] flex flex-col justify-between p-[8%]">
-            <div className="w-full h-[58%] rounded-lg overflow-hidden border border-amber-200/70 bg-white flex items-center justify-center relative">
-              {page.imageBase64 ? (
-                <img
-                  src={toDataUri(page.imageBase64)}
-                  alt={`Page ${page.pageNumber}`}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <div className="text-center text-slate-400 p-4">
-                  <ImageIcon size={28} className="mx-auto mb-1 opacity-50" />
-                  <span className="text-xs font-medium">No artwork yet</span>
-                </div>
-              )}
-              {page.imageStatus === 'generating' && (
-                <div className="absolute inset-0 bg-white/85 flex flex-col items-center justify-center text-blue-600">
-                  <Loader2 size={28} className="animate-spin mb-1" />
-                  <span className="text-xs font-bold">Illustrating...</span>
-                </div>
-              )}
-            </div>
-            <div className="flex-1 flex items-center justify-center pt-3">
-              <p
-                className={`${fontClass} text-center whitespace-pre-line leading-relaxed`}
-                style={{
-                  fontSize: `${Math.max(12, Math.min(24, config.typography.fontSize))}px`,
-                  color: config.typography.textColor,
-                }}
-              >
-                {page.storyText}
-              </p>
-            </div>
-          </div>
+        {page.imageBase64 ? (
+          <img className="picture-lettered-image" src={toDataUri(page.imageBase64)} alt={`Illustration for page ${page.pageNumber}`} />
         ) : (
-          <>
-            {page.imageBase64 ? (
-              <img
-                src={toDataUri(page.imageBase64)}
-                alt={`Page ${page.pageNumber}`}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-6 text-center bg-gradient-to-br from-slate-50 to-blue-50/40">
-                <ImageIcon size={34} className="mb-2 opacity-40" />
-                <p className="text-sm text-slate-600">Artwork pending</p>
-              </div>
-            )}
-
-            {page.imageStatus === 'generating' && (
-              <div className="absolute inset-0 bg-white/80 backdrop-blur-xs z-10 flex flex-col items-center justify-center text-blue-600">
-                <Loader2 size={32} className="animate-spin mb-2" />
-                <span className="text-xs font-bold">Painting Page {page.pageNumber}...</span>
-              </div>
-            )}
-
-            {showTextOverlay && page.storyText && (
-              <div
-                className={`pointer-events-none absolute inset-x-0 z-10 ${
-                  isTopText
-                    ? 'top-0 pt-[6%] pb-10 px-[8%]'
-                    : 'bottom-0 pb-[6%] pt-10 px-[8%]'
-                }`}
-                style={{
-                  background: edgeGradient,
-                }}
-              >
-                <p
-                  className={`${fontClass} text-center whitespace-pre-line font-medium leading-[1.42] tracking-normal`}
-                  style={{
-                    fontSize: `${scaledFontSize}px`,
-                    color: textColor,
-                    textShadow,
-                  }}
-                >
-                  {page.storyText}
-                </p>
-              </div>
-            )}
-          </>
+          <div className="picture-lettered-image picture-lettered-placeholder">
+            <ImageIcon size={30} aria-hidden="true" />
+            <span>Artwork pending</span>
+          </div>
         )}
+        {showTextOverlay && (
+          framed ? renderStoryText(page, paperColor, size) : (
+            <div
+              className="picture-story-band"
+              data-position={band}
+              style={{
+                background: `linear-gradient(to ${band === 'top' ? 'bottom' : 'top'}, ${tone.shade} 0%, ${tone.shade} calc(100% - var(--story-fade)), ${tone.clear})`,
+                '--story-fade': tone.feather < 0.1 ? '9px' : 'clamp(18px, 6vw, 36px)',
+              } as React.CSSProperties}
+            >
+              {renderStoryText(page, tone.text, size)}
+            </div>
+          )
+        )}
+        {page.imageStatus === 'generating' && (
+          <div className="absolute inset-0 z-20 grid place-content-center justify-items-center gap-2 bg-white/85 text-blue-700" role="status">
+            <Loader2 size={28} className="animate-spin" aria-hidden="true" /> Illustrating…
+          </div>
+        )}
+        <KdpOverlay side={side} />
       </div>
     );
   };
 
-  const renderFacingTextPage = (page: PicturePage) => (
-    <div
-      className="relative w-full overflow-hidden bg-[#fffdf7] rounded-lg border border-slate-200 shadow-md flex flex-col items-center justify-center p-[11%]"
-      style={{
-        aspectRatio: `${config.includeBleed ? trim.bleedWidthIn : trim.widthIn} / ${
-          config.includeBleed ? trim.bleedHeightIn : trim.heightIn
-        }`,
-      }}
-    >
-      <KdpOverlay side="left" />
-      <p
-        className={`${fontClass} text-center whitespace-pre-line leading-relaxed`}
-        style={{
-          fontSize: `${Math.max(13, Math.min(26, config.typography.fontSize))}px`,
-          color: config.typography.textColor,
-        }}
-      >
-        {page.storyText || 'Enter story text below...'}
-      </p>
-      <span className="absolute bottom-3 text-[10px] font-mono text-slate-400">
-        Spread {page.pageNumber}
-      </span>
+  const renderFacingTextPage = (page: PicturePage, belowArt = false) => (
+    <div className="picture-facing-text" style={belowArt ? undefined : { aspectRatio }}>
+      {!belowArt && <KdpOverlay side="left" />}
+      {renderStoryText(page, paperColor)}
     </div>
   );
 
@@ -944,7 +841,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
               {generating ? 'Illustrating…' : activePage.imageStatus === 'error' ? 'Retry illustration' : `Illustrate page ${activePage.pageNumber}`}
             </button>
           </div>
-          {activePage.storyText && <p className="font-serif">{activePage.storyText}</p>}
+          {renderStoryText(activePage, paperColor)}
         </div>
       );
     }
@@ -991,20 +888,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       return (
         <div className="picture-single-page space-y-3">
           {renderSingleArtworkSurface(activePage, 'single', false)}
-          <div className="bg-[#fffdf7] border border-amber-200/80 rounded-xl p-5 text-center shadow-xs">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-amber-700 mb-2">
-              Facing Left Story Page
-            </div>
-            <p
-              className={`${fontClass} whitespace-pre-line leading-relaxed`}
-              style={{
-                fontSize: `${Math.max(14, Math.min(24, config.typography.fontSize))}px`,
-                color: config.typography.textColor,
-              }}
-            >
-              {activePage.storyText}
-            </p>
-          </div>
+          {renderFacingTextPage(activePage, true)}
         </div>
       );
     }
@@ -1223,14 +1107,14 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={`${fieldId}-font-size`} className="font-semibold text-slate-700">
-                  Size ({config.typography.fontSize}px)
+                  Size ({storyFontSize})
                 </label>
                 <input
                   id={`${fieldId}-font-size`}
                   type="range"
-                  min={12}
-                  max={24}
-                  value={config.typography.fontSize}
+                  min={MIN_STORY_SIZE}
+                  max={MAX_STORY_SIZE}
+                  value={storyFontSize}
                   onChange={(e) =>
                     onUpdateConfig({
                       typography: {
@@ -1279,10 +1163,10 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                   }
                   className="bg-white border border-slate-200 rounded-md px-2 py-1 font-medium text-slate-700"
                 >
-                  <option value="blended">Auto-Blend with Art (No Box)</option>
-                  <option value="none">Pure Text (Soft Shadow Only)</option>
-                  <option value="dark-scrim">Soft Dark Fade (White Text)</option>
-                  <option value="cream-card">Soft Cream Wash</option>
+                  <option value="blended">Automatic contrast</option>
+                  <option value="none">Minimal fade</option>
+                  <option value="dark-scrim">Dark fade</option>
+                  <option value="cream-card">Cream fade</option>
                 </select>
               </div>
             </div>

@@ -51,6 +51,7 @@ import { toDataUri } from '../services/kidsPresets';
 import { canPreviewPictureBook, getPictureBookBuildProgress, isPictureBookBuilding } from '../services/pictureBookBuild';
 import { getManuscriptExportOutline, getManuscriptReadiness } from '../services/manuscript';
 import ReactMarkdown from 'react-markdown';
+import { AppearanceSettings } from './AppearanceSettings';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CharacterVaultView } from './CharacterVaultView';
 import { CharacterBuilderModal } from './CharacterBuilderModal';
@@ -755,6 +756,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span>@{user.username}{user.penName && user.penName !== user.fullName ? ` · Pen name: ${user.penName}` : ''}</span>
             </div>
           )}
+          <AppearanceSettings />
           <div className="library-action-list">
             <PWAInstallButton variant="menu-row" onActionComplete={() => setShowMenuSheet(false)} />
             {user && (

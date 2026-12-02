@@ -35,6 +35,7 @@ import { LibraryAction, LibraryDialog } from './LibraryChrome';
 
 type SourceInputProps = {
   storyComposer?: { sourceId: string; note: string; onNoteChange: (value: string) => void; onAddNote: () => void; showNoteCount?: boolean };
+  afterComposer?: React.ReactNode;
   onOpenCast?: () => void;
   sources: Source[];
 } & (
@@ -82,7 +83,7 @@ const fillRoundedBar = (
   ctx.fill();
 };
 
-export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onPatchSources, storyComposer, onOpenCast }) => {
+export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onPatchSources, storyComposer, afterComposer, onOpenCast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -1103,6 +1104,8 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
           </button>
         </div>
       )}
+
+      {afterComposer}
 
       {/* Voice Recording Studio Modal */}
       {isRecording && (

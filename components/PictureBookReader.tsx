@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Film, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
 import type { BookProject, CloudExportRecord, User } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
-import { toDataUri } from '../services/kidsPresets';
+import { createDefaultChildrensConfig, getTrimSpec, getTypographyFontClass, toDataUri } from '../services/kidsPresets';
+import { getPicturePageTextPlacement, getReadableStoryColor, getStoryFontSize } from '../services/pictureBookTypography';
 import { exportKidsBookToKdpPdf } from '../services/kidsExport';
 import { generateSpeech } from '../services/ai';
 import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/pictureBookAudio';
@@ -35,6 +36,10 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
   const page = pages[index - 1];
   const label = index === 0 ? 'Front cover' : index === last ? 'The End' : `Page ${index} of ${pages.length}`;
   const cover = project.outline?.coverImage;
+  const config = createDefaultChildrensConfig(project.childrensConfig);
+  const trim = getTrimSpec(config.trimSize);
+  const fontSize = getStoryFontSize(config.typography.fontSize);
+  const position = page ? getPicturePageTextPlacement(page, fontSize, trim.widthIn / trim.heightIn).placement : undefined;
 
   const navigate = (next: number) => {
     if (next < 0 || next > last || next === index) return;
@@ -172,9 +177,12 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
                 <button type="button" onClick={() => { setReadAloud(false); setExportOpen(true); }}><Download size={17} aria-hidden="true" /> Export PDF / Video</button>
               </div>
             ) : page && (
-              <figure className="reader-illustrated-page">
+              <figure className="reader-illustrated-page" data-position={position}>
                 {page.imageBase64 && <img src={toDataUri(page.imageBase64)} alt={`Illustration for page ${index}`} draggable={false} />}
-                <figcaption>{page.storyText}</figcaption>
+                <figcaption className={getTypographyFontClass(config.typography.fontFamily)} tabIndex={0} style={{
+                  fontSize: `clamp(20px, 4.9vw, ${fontSize + 4}px)`,
+                  color: getReadableStoryColor(config.typography.textColor, '#0d0f14'),
+                }}>{page.storyText}</figcaption>
               </figure>
             )}
           </div>

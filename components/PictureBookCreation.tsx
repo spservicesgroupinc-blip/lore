@@ -177,6 +177,17 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
   };
 
   const nextLabel = returnToReview ? 'Back to review' : ['Next: Characters', 'Next: Style & Length', 'Review Book'][step];
+  const nextAction = (
+    <div className="editor-stage-action">
+      {step === 3 && <p>{processing ? 'Waiting for your materials to finish processing.' : !canBuild ? 'Add a story note or usable reference material to continue.' : 'Lore will write and illustrate every page in the background.'}</p>}
+      <button
+        type="button" className="editor-primary" disabled={step === 0 ? !hasSource : step === 3 && !canBuild}
+        onClick={step === 3 ? onCreate : advance}
+      >
+        {step === 3 ? 'Create Complete Book' : nextLabel} <ArrowRight size={17} aria-hidden="true" />
+      </button>
+    </div>
+  );
 
   return (
     <div className="picture-creation lore-editor" data-kind="picture">
@@ -194,7 +205,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
         {step === 0 && (
           <>
             <p className="creation-intro">Describe your story idea, scenes, or details below. You can add more than one note—each note helps shape your book.</p>
-            <SourceInput sources={project.sources} onPatchSources={updateSources} storyComposer={{
+            <SourceInput sources={project.sources} onPatchSources={updateSources} afterComposer={nextAction} storyComposer={{
               sourceId: draftId, note: draft, onNoteChange: updateDraft, onAddNote: () => saveDraft(), showNoteCount: true,
             }} />
           </>
@@ -212,6 +223,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
               <label className="creation-checkbox"><input type="checkbox" checked={saveToVault} onChange={(event) => setSaveToVault(event.target.checked)} /> Save to Character Vault</label>
               <button type="submit" className="library-secondary" disabled={!characterName.trim() || !characterDescription.trim()}><Plus size={17} aria-hidden="true" /> Add character</button>
             </form>
+            {nextAction}
             {characters.length > 0 && <section className="creation-roster"><h2>In your story</h2><CharacterRoster characters={characters} onRemove={(id) => onPatch((current) => ({
               ...current, characterBible: current.characterBible?.filter((character) => character.id !== id),
             }))} /></section>}
@@ -244,6 +256,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
               </div>
               {!STYLES.some(({ id }) => id === config.artStylePreset) && <p className="creation-muted">Saved style: {style?.label}</p>}
             </section>
+            {nextAction}
             <details className="creation-more">
               <summary>More book options</summary>
               <div className="creation-form">
@@ -261,38 +274,32 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
           </>
         )}
         {step === 3 && (
-          <div className="creation-summary">
-            <section>
-              <div className="creation-summary-heading"><h2>Story Notes <small>{noteCount}</small></h2><button type="button" className="library-text-button" aria-label="Edit story notes" onClick={() => { setReturnToReview(true); goTo(0); }}>Edit</button></div>
-              <ul className="creation-list">{project.sources.map((source) => (
-                <li key={source.id}>
-                  {source.type === SourceType.IMAGE && <img className="creation-note-image" src={`data:${source.mimeType};base64,${source.content}`} alt="" />}
-                  <strong>{source.name}</strong>
-                  {source.type !== SourceType.IMAGE && <p>{source.transcription || source.rawTranscript || (source.type === SourceType.TEXT ? source.content : '')}</p>}
-                </li>
-              ))}</ul>
-            </section>
-            <section>
-              <div className="creation-summary-heading"><h2>Characters</h2><button type="button" className="library-text-button" aria-label="Edit characters" onClick={() => { setReturnToReview(true); goTo(1); }}>Edit</button></div>
-              <CharacterRoster characters={characters} />
-            </section>
-            <section>
-              <div className="creation-summary-heading"><h2>Book Style &amp; Length</h2><button type="button" className="library-text-button" aria-label="Edit book style and length" onClick={() => { setReturnToReview(true); goTo(2); }}>Edit</button></div>
-              <p>{storyTarget} illustrated story pages · {style?.label}</p>
-              <p className="creation-muted">{CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup)?.label} · {CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle)?.label} · {CHILDRENS_TRIM_SIZES[config.trimSize]?.label}</p>
-            </section>
-          </div>
+          <>
+            {nextAction}
+            <div className="creation-summary">
+              <section>
+                <div className="creation-summary-heading"><h2>Story Notes <small>{noteCount}</small></h2><button type="button" className="library-text-button" aria-label="Edit story notes" onClick={() => { setReturnToReview(true); goTo(0); }}>Edit</button></div>
+                <ul className="creation-list">{project.sources.map((source) => (
+                  <li key={source.id}>
+                    {source.type === SourceType.IMAGE && <img className="creation-note-image" src={`data:${source.mimeType};base64,${source.content}`} alt="" />}
+                    <strong>{source.name}</strong>
+                    {source.type !== SourceType.IMAGE && <p>{source.transcription || source.rawTranscript || (source.type === SourceType.TEXT ? source.content : '')}</p>}
+                  </li>
+                ))}</ul>
+              </section>
+              <section>
+                <div className="creation-summary-heading"><h2>Characters</h2><button type="button" className="library-text-button" aria-label="Edit characters" onClick={() => { setReturnToReview(true); goTo(1); }}>Edit</button></div>
+                <CharacterRoster characters={characters} />
+              </section>
+              <section>
+                <div className="creation-summary-heading"><h2>Book Style &amp; Length</h2><button type="button" className="library-text-button" aria-label="Edit book style and length" onClick={() => { setReturnToReview(true); goTo(2); }}>Edit</button></div>
+                <p>{storyTarget} illustrated story pages · {style?.label}</p>
+                <p className="creation-muted">{CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup)?.label} · {CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle)?.label} · {CHILDRENS_TRIM_SIZES[config.trimSize]?.label}</p>
+              </section>
+            </div>
+          </>
         )}
       </main>
-      <footer className="creation-action">
-        {step === 3 && <p>{processing ? 'Waiting for your materials to finish processing.' : !canBuild ? 'Add a story note or usable reference material to continue.' : 'Lore will write and illustrate every page in the background.'}</p>}
-        <button
-          type="button" className="editor-primary" disabled={step === 0 ? !hasSource : step === 3 && !canBuild}
-          onClick={step === 3 ? onCreate : advance}
-        >
-          {step === 3 ? 'Create Complete Book' : nextLabel} <ArrowRight size={17} aria-hidden="true" />
-        </button>
-      </footer>
     </div>
   );
 }

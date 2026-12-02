@@ -35,9 +35,9 @@
   place-items: center;
   width: 42px;
   height: 42px;
-  color: white;
+  color: var(--lore-on-action);
   border-radius: 12px;
-  background: var(--lore-primary);
+  background: var(--lore-action);
 }
 
 .lore-auth-brand-note { max-width: 31ch; color: var(--lore-muted); font-size: .9rem; line-height: 1.5; }
@@ -141,10 +141,10 @@
 .lore-auth-error {
   margin: 0;
   padding: 11px 13px;
-  border-inline-start: 3px solid #98463c;
+  border-inline-start: 3px solid var(--lore-danger);
   border-radius: 3px 7px 7px 3px;
-  background: #f9eeea;
-  color: #813a32;
+  background: var(--lore-danger-surface);
+  color: var(--lore-danger);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
@@ -226,14 +226,14 @@
   min-height: 50px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: var(--lore-primary);
-  color: #fffdf8;
+  background: var(--lore-action);
+  color: var(--lore-on-action);
   font-family: inherit;
   font-weight: 650;
 }
 
 .lore-auth-submit:hover:not(:disabled) {
-  background: var(--lore-primary-hover);
+  background: var(--lore-action-hover);
 }
 
 .lore-auth-submit:disabled,
@@ -253,7 +253,7 @@
   background: var(--lore-primary-soft); color: var(--lore-primary); font-weight: 750;
 }
 
-.lore-auth-switch button:hover:not(:disabled) { background: var(--lore-primary); color: white; }
+.lore-auth-switch button:hover:not(:disabled) { background: var(--lore-action); color: var(--lore-on-action); }
 
 .lore-auth-footer {
   display: grid;
