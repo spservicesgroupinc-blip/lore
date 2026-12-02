@@ -10,9 +10,12 @@
       (() => {
         let choice;
         try { choice = localStorage.getItem('lore-appearance'); } catch {}
-        document.documentElement.dataset.theme =
-          choice === 'dark' || (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
-            ? 'dark' : 'light';
+        const appearance = choice === 'light' || choice === 'dark' ? choice : 'system';
+        const dark = appearance === 'dark' || (appearance === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        const root = document.documentElement;
+        root.dataset.appearance = appearance;
+        root.dataset.theme = dark ? 'dark' : 'light';
+        if (dark) document.querySelector('meta[name="theme-color"]').content = appearance === 'system' ? '#34475e' : '#19263a';
       })();
     </script>
     <meta name="mobile-web-app-capable" content="yes" />

@@ -30,6 +30,37 @@
     --lore-shadow-lift: 0 3px 8px rgb(0 0 0 / 22%), 0 18px 40px rgb(0 0 0 / 30%);
   }
 
+  :root[data-theme="dark"][data-appearance="system"] {
+    --lore-ink: #f7faff;
+    --lore-ink-deep: #fff;
+    --lore-paper: #34475e;
+    --lore-canvas: #28384c;
+    --lore-canvas-tint: #3b506c;
+    --lore-surface-subtle: #405673;
+    --lore-muted: #d9e3f2;
+    --lore-line: #586e8b;
+    --lore-control-line: #9bb1cc;
+    --lore-primary: #cee3ff;
+    --lore-primary-hover: #ecf5ff;
+    --lore-primary-soft: #465e7f;
+    --lore-action: #c4deff;
+    --lore-action-hover: #e2efff;
+    --lore-on-action: #192c47;
+  }
+
+  :root[data-theme="dark"][data-appearance="system"] .mobile-manuscript-prose p {
+    color: var(--lore-ink);
+  }
+
+  :root[data-theme="dark"][data-appearance="system"] .picture-book-reader,
+  :root[data-theme="dark"][data-appearance="system"] .picture-book-reader::backdrop {
+    background-color: var(--lore-canvas, #28384c);
+  }
+
+  :root[data-theme="dark"][data-appearance="system"] .phone-preview :is(.reader-hud, .phone-reader-exit-full) {
+    background: var(--lore-paper);
+  }
+
   /* Shared color treatment for app panels and controls still using palette utilities. */
   :root[data-theme="dark"] :is(
     .bg-white, .bg-slate-50, .hover\:bg-white:hover, .focus\:bg-white:focus,

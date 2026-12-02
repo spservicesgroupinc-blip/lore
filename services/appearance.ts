@@ -20,8 +20,11 @@ function readAppearance(): Appearance {
 
 function applyAppearance() {
   const dark = preference === 'dark' || (preference === 'system' && window.matchMedia(darkMode).matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#19263a' : '#f7f5f0');
+  const root = document.documentElement;
+  root.dataset.appearance = preference;
+  root.dataset.theme = dark ? 'dark' : 'light';
+  const chromeColor = dark ? (preference === 'system' ? '#34475e' : '#19263a') : '#f7f5f0';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', chromeColor);
 }
 
 function notifyAppearance() {
