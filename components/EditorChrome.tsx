@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Check, ChevronDown, ChevronLeft, Sliders, type LucideIcon } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, ChevronLeft, Feather, Palette, Sliders, type LucideIcon } from 'lucide-react';
 import './editor.css';
 
 interface EditorStage {
@@ -11,6 +11,7 @@ interface EditorStage {
 
 interface EditorChromeProps {
   title: string;
+  kind?: 'manuscript' | 'picture';
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
   onBack: () => void;
@@ -23,7 +24,8 @@ interface EditorChromeProps {
   onStageChange: (stage: number) => void;
 }
 
-export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpenModels, modelName, stages, currentStage, isStageReady, isStageComplete, onStageChange }: EditorChromeProps) {
+export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitleBlur, onBack, onOpenModels, modelName, stages, currentStage, isStageReady, isStageComplete, onStageChange }: EditorChromeProps) {
+  const isPicture = kind === 'picture';
   return (
     <header className="editor-chrome print:hidden no-print">
       <div className="editor-chrome-inner">
@@ -34,6 +36,10 @@ export function EditorChrome({ title, onTitleChange, onTitleBlur, onBack, onOpen
           <div className="editor-title-field">
             <BookOpen size={17} className="editor-title-icon" aria-hidden="true" />
             <input aria-label="Book title" value={title} onChange={(event) => onTitleChange(event.target.value)} onBlur={onTitleBlur} />
+            <span className={`editor-format-chip${isPicture ? ' is-picture' : ''}`}>
+              {isPicture ? <Palette size={13} aria-hidden="true" /> : <Feather size={13} aria-hidden="true" />}
+              {isPicture ? 'Picture book' : 'Manuscript'}
+            </span>
           </div>
           {onOpenModels && (
             <button type="button" className="editor-top-button editor-model-button" aria-label="AI model settings" onClick={onOpenModels}>

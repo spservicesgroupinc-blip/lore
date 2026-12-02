@@ -451,6 +451,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           window.scrollTo(0, 0);
         }}
         onCreate={() => setShowCreateSheet(true)}
+        onCreateNovel={onCreateProject}
+        onCreatePicture={onCreateChildrensProject}
         onTools={() => setShowMenuSheet(true)}
         onResearch={() => setShowTrends(true)}
         userName={user?.fullName || user?.penName || user?.username}
@@ -460,11 +462,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="library-page-title">
           <div>
             <h1>{isLibraryTab ? 'Library' : libraryFilter === 'characters' ? 'Character vault' : 'Exports'}</h1>
-            {!isLibraryTab && <p>{libraryFilter === 'characters'
-              ? 'Reuse characters across your picture books.'
-              : 'Files backed up to Google Drive.'}</p>}
+            {isLibraryTab ? (
+              <p>Manuscripts and picture books, side by side.</p>
+            ) : libraryFilter === 'characters' ? (
+              <p>Reuse characters across your picture books.</p>
+            ) : (
+              <p>Files backed up to Google Drive.</p>
+            )}
           </div>
-          {isLibraryTab && onOpenAgent && (
+          {isLibraryTab && onOpenAgent && projects.length > 0 && (
             <button className="library-secondary" type="button" onClick={onOpenAgent}>
               <Sparkles size={17} aria-hidden="true" /> Plan with Lore
             </button>
@@ -485,8 +491,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {isLibraryTab && (projects.length > 0 || libraryFilter !== 'all') && (
           <section className="library-shelf-tools" aria-labelledby="library-shelf-title">
             <div className="library-shelf-heading">
-              <h2 id="library-shelf-title">Projects</h2>
-              <span>{filteredProjects.length} {filteredProjects.length === 1 ? 'project' : 'projects'}</span>
+              <h2 id="library-shelf-title">Your shelf</h2>
+              <span>{filteredProjects.length} {filteredProjects.length === 1 ? 'book' : 'books'}</span>
             </div>
             <div className="library-shelf-controls">
               <div className="library-filters" role="group" aria-label="Project type">
@@ -674,12 +680,55 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             )}
           </div>
+        ) : projects.length === 0 && !search && libraryFilter === 'all' ? (
+          <section className="library-welcome" aria-labelledby="library-welcome-title">
+            <div className="library-welcome-head">
+              <span className="lore-kicker"><Feather size={13} aria-hidden="true" /> Two crafts, one studio</span>
+              <h2 id="library-welcome-title">Your shelf is waiting.</h2>
+              <p>Lore writes both kinds of books — chapter-by-chapter manuscripts and illustrated picture books — from first note to print-ready file.</p>
+            </div>
+            <div className="library-format-grid">
+              <button type="button" className="library-format-card is-novel" onClick={onCreateProject}>
+                <span className="library-format-art" aria-hidden="true"><Feather size={20} /></span>
+                <span className="library-format-copy">
+                  <strong>Write a manuscript</strong>
+                  <small>Outline guided by your notes, then draft chapters in a full manuscript editor.</small>
+                </span>
+                <span className="library-format-meta">Novels · Memoir · Nonfiction</span>
+                <ArrowRight size={18} className="library-format-arrow" aria-hidden="true" />
+              </button>
+              <button type="button" className="library-format-card is-picture" onClick={onCreateChildrensProject}>
+                <span className="library-format-art" aria-hidden="true"><Palette size={20} /></span>
+                <span className="library-format-copy">
+                  <strong>Make a picture book</strong>
+                  <small>Storyboard for ages 0–8, illustrated characters, cover art and KDP-ready exports.</small>
+                </span>
+                <span className="library-format-meta">Ages 0–8 · Rhyme or prose</span>
+                <ArrowRight size={18} className="library-format-arrow" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="library-welcome-extras">
+              {onOpenAgent && (
+                <button type="button" className="library-secondary" onClick={onOpenAgent}>
+                  <Sparkles size={16} aria-hidden="true" /> Plan with Lore
+                </button>
+              )}
+              <button type="button" className="library-secondary" onClick={() => setLibraryFilter('characters')}>
+                <Users size={16} aria-hidden="true" /> Character vault
+              </button>
+              {onImportProject && (
+                <button type="button" className="library-secondary" onClick={() => importInputRef.current?.click()}>
+                  <Upload size={16} aria-hidden="true" /> Restore a backup
+                </button>
+              )}
+            </div>
+          </section>
         ) : filteredProjects.length === 0 ? (
           <div className="library-empty">
-            <span className="library-empty-icon" aria-hidden="true">{search ? <Search size={23} /> : <BookOpen size={24} />}</span>
+            <span className="library-empty-icon" aria-hidden="true">{search ? <Search size={23} /> : libraryFilter === 'childrens' ? <Palette size={24} /> : libraryFilter === 'standard' ? <Feather size={24} /> : <BookOpen size={24} />}</span>
             <div>
-              <h2>{search ? 'No matching projects' : libraryFilter === 'childrens' ? 'No picture books yet' : libraryFilter === 'standard' ? 'No manuscripts yet' : 'No books yet'}</h2>
-              <p>{search ? 'Try a title or author name.' : 'Choose New book to start a manuscript or picture book.'}</p>
+              <h2>{search ? 'No matching books' : libraryFilter === 'childrens' ? 'No picture books yet' : libraryFilter === 'standard' ? 'No manuscripts yet' : 'Your shelf is empty'}</h2>
+              <p>{search ? 'Try a title or author name.' : libraryFilter === 'childrens' ? 'Start a picture book and build its storyboard.' : libraryFilter === 'standard' ? 'Start a manuscript and draft its outline.' : 'Start a manuscript or a picture book.'}</p>
             </div>
             {search && <button className="library-secondary" type="button" onClick={() => setQuery('')}>Clear search</button>}
           </div>
@@ -695,7 +744,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               const canContinue = project.id === recentProject?.id && libraryFilter === 'all' && !search;
 
               return (
-                <article key={project.id} className="library-project">
+                <article key={project.id} className={`library-project ${isKids ? 'is-kids' : 'is-novel'}`}>
                   <button type="button" className="library-project-open" onClick={() => onSelectProject(project)} aria-label={`${canContinue ? 'Continue' : 'Open'} ${project.title}`}>
                     <span className={`library-cover ${isKids ? 'library-cover-picture' : ''}`} aria-hidden="true">
                       {cover
@@ -711,6 +760,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <span className="library-project-progress">
                         {isGenerating ? <><Loader2 size={13} className="animate-spin" /> Writing chapters…</> : getProjectStage(project)}
                       </span>
+                      {isKids && pages.length > 0 && (
+                        <span className="library-meter" aria-hidden="true">
+                          <i style={{ width: `${Math.round((illustrated / pages.length) * 100)}%` }} />
+                        </span>
+                      )}
                       {trim && (
                         <span className="library-project-meta">
                           {trim.shortLabel} · Ages {project.childrensConfig?.ageGroup || '3-5'}
@@ -733,19 +787,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {showCreateSheet && (
         <LibraryDialog title="Start something new" onClose={() => setShowCreateSheet(false)}>
-          <p className="library-dialog-intro">Talk it through with Lore, choose a format yourself, or create a reusable character.</p>
+          <p className="library-dialog-intro">Pick a format, or let Lore interview you first.</p>
+          <div className="library-create-grid">
+            <button type="button" className="library-create-card is-novel" onClick={() => { setShowCreateSheet(false); onCreateProject(); }}>
+              <span className="library-create-icon" aria-hidden="true"><Feather size={19} /></span>
+              <strong>Novel or manuscript</strong>
+              <small>Guided outline, then prose chapters in a full manuscript editor.</small>
+              <em>Start manuscript <ArrowRight size={14} aria-hidden="true" /></em>
+            </button>
+            <button type="button" className="library-create-card is-picture" onClick={() => { setShowCreateSheet(false); onCreateChildrensProject(); }}>
+              <span className="library-create-icon" aria-hidden="true"><Palette size={19} /></span>
+              <strong>Picture book</strong>
+              <small>Storyboard, illustrated characters and cover art for ages 0–8.</small>
+              <em>Start picture book <ArrowRight size={14} aria-hidden="true" /></em>
+            </button>
+          </div>
           <div className="library-action-list">
             {onOpenAgent && (
               <LibraryAction icon={<Sparkles size={20} />} description="Chat with an agent that interviews you, plans the book, then writes it" onClick={() => { setShowCreateSheet(false); onOpenAgent(); }}>
                 Plan with Lore
               </LibraryAction>
             )}
-            <LibraryAction icon={<Feather size={20} />} description="Chapter-based writing with a guided outline and manuscript editor" onClick={() => { setShowCreateSheet(false); onCreateProject(); }}>
-              Manuscript
-            </LibraryAction>
-            <LibraryAction icon={<Palette size={20} />} description="A simplified story setup, then storyboard and illustration" onClick={() => { setShowCreateSheet(false); onCreateChildrensProject(); }}>
-              Illustrated children’s book
-            </LibraryAction>
             <LibraryAction icon={<Users size={20} />} description="Create a reusable character with a consistent visual identity" onClick={() => { setShowCreateSheet(false); setLibraryFilter('characters'); handleOpenNewCharacter(); }}>
               Vault character
             </LibraryAction>

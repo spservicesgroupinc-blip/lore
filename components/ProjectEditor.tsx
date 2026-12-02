@@ -215,9 +215,10 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   const manuscriptReady = getManuscriptReadiness(project).ready;
 
   return (
-    <div className="lore-editor">
+    <div className="lore-editor" data-kind="manuscript">
       <EditorChrome
         title={localTitle}
+        kind="manuscript"
         onTitleChange={setLocalTitle}
         onTitleBlur={handleTitleBlur}
         onBack={() => requestNavigation(onBack)}

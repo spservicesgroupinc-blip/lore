@@ -21,7 +21,7 @@
 }
 
 .lore-model-dialog::backdrop {
-  background: rgb(23 37 84 / 55%);
+  background: rgb(14 23 41 / 58%);
 }
 
 .lore-model-header {
@@ -30,14 +30,15 @@
   align-items: center;
   gap: 12px;
   padding: calc(14px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px));
-  border-bottom: 1px solid var(--lore-line, #dcd5c7);
+  border-bottom: 1px solid var(--lore-line);
 }
 
 .lore-model-header h2 {
   margin: 0;
-  font-family: var(--lore-display, Georgia, serif);
-  font-size: 2.4rem;
+  font-family: var(--lore-display);
+  font-size: 1.9rem;
   font-weight: 400;
+  letter-spacing: -.01em;
   line-height: 1;
 }
 
@@ -104,10 +105,12 @@
 
 .lore-model-tasks button:hover,
 .lore-model-tasks button[aria-pressed='true'] {
-  border-color: #cbd5e1;
-  background: #f1f5f9;
-  color: var(--lore-ink, #172554);
+  border-color: var(--lore-line);
+  background: var(--lore-surface-subtle);
+  color: var(--lore-ink);
 }
+.lore-model-tasks button[aria-pressed='true'] { border-color: #d5c9ac; background: #faf5ea; }
+.lore-model-tasks button[aria-pressed='true'] > svg { color: var(--lore-gold-deep); }
 
 .lore-model-tasks strong {
   font-weight: 650;
@@ -189,8 +192,8 @@
 
 .lore-model-bundle-grid button:hover,
 .lore-model-bundle-grid button[aria-pressed='true'] {
-  border-color: #cbd5e1;
-  background: #f1f5f9;
+  border-color: #d5c9ac;
+  background: #faf5ea;
 }
 
 .lore-model-bundle-grid small {
@@ -213,9 +216,10 @@
 .lore-model-options legend {
   margin: 0 0 4px;
   padding: 0;
-  font-family: var(--lore-display, Georgia, serif);
-  font-size: clamp(1.65rem, 6vw, 2.1rem);
-  line-height: 1.05;
+  font-family: var(--lore-display);
+  font-size: clamp(1.4rem, 4.5vw, 1.7rem);
+  letter-spacing: -.01em;
+  line-height: 1.1;
 }
 
 .lore-model-options > p {
@@ -238,12 +242,13 @@
 }
 
 .lore-model-option[data-selected='true'] {
-  border-color: #64748b;
-  background: #f1f5f9;
+  border-color: var(--lore-primary);
+  background: var(--lore-primary-soft);
+  box-shadow: 0 1px 2px rgb(22 35 60 / 6%);
 }
 
 .lore-model-option:hover {
-  border-color: #94a3b8;
+  border-color: #cfc2a4;
 }
 
 .lore-model-option input {
@@ -251,7 +256,7 @@
   width: 18px;
   height: 18px;
   margin: 2px 0 0;
-  accent-color: #475569;
+  accent-color: var(--lore-primary);
 }
 
 .lore-model-option-text,
@@ -336,12 +341,12 @@
 
 .lore-model-footer .lore-model-done {
   min-width: 67px;
-  background: var(--lore-ink, #172554);
-  color: #fffdf8;
+  background: var(--lore-ink);
+  color: var(--lore-paper);
 }
 
 .lore-model-done:hover {
-  background: #1e40af;
+  background: var(--lore-primary-hover);
 }
 
 @media (min-width: 480px) {

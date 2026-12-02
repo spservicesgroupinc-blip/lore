@@ -1,5 +1,5 @@
 import { Fragment, useId, type ReactNode } from 'react';
-import { Archive, BookOpen, Feather, Plus, Settings2, TrendingUp, Users, X } from 'lucide-react';
+import { Archive, BookOpen, Feather, Palette, Plus, Settings2, TrendingUp, Users, X } from 'lucide-react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import './library.css';
 
@@ -9,6 +9,8 @@ interface NavigationProps {
   section: LibrarySection;
   onSelect: (section: LibrarySection) => void;
   onCreate: () => void;
+  onCreateNovel?: () => void;
+  onCreatePicture?: () => void;
   onTools: () => void;
   onResearch: () => void;
   userName?: string;
@@ -20,17 +22,25 @@ const destinations = [
   { id: 'exports', label: 'Exports', icon: Archive },
 ] as const;
 
-export function LibraryChrome({ section, onSelect, onCreate, onTools, onResearch, userName }: NavigationProps) {
+export function LibraryChrome({ section, onSelect, onCreate, onCreateNovel, onCreatePicture, onTools, onResearch, userName }: NavigationProps) {
   return (
     <div className="library-navigation">
       <header className="library-rail">
         <button type="button" className="library-brand" onClick={() => onSelect('library')} aria-label="Lore library">
           <span className="library-brand-mark"><Feather size={18} /></span>
-          <span>Lore</span>
+          <span className="library-brand-copy">
+            <span>Lore</span>
+            <small>A studio for novels &amp; picture books</small>
+          </span>
         </button>
-        <button type="button" className="library-rail-create" onClick={onCreate}>
-          <Plus size={18} aria-hidden="true" /> New book
-        </button>
+        <div className="library-rail-start">
+          <button type="button" className="library-rail-create is-novel" onClick={onCreateNovel || onCreate}>
+            <Feather size={17} aria-hidden="true" /> New manuscript
+          </button>
+          <button type="button" className="library-rail-create is-picture" onClick={onCreatePicture || onCreate}>
+            <Palette size={17} aria-hidden="true" /> New picture book
+          </button>
+        </div>
       </header>
       <nav aria-label="Primary navigation" className="library-nav">
         {destinations.map(({ id, label, icon: Icon }) => (

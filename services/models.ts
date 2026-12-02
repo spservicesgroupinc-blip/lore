@@ -42,16 +42,16 @@ export const MODEL_TASK_META: Record<
   { title: string; subtitle: string }
 > = {
   writing: {
-    title: 'Manuscript Writing & Outlining',
-    subtitle: 'Structures book outlines and writes full chapters from your source material.',
+    title: 'Writing & Outlining',
+    subtitle: 'Structures outlines and writes prose — manuscript chapters and picture-book storyboards alike.',
   },
   editing: {
     title: 'Editing & Market Research',
-    subtitle: 'Polishes chapter prose and runs live web-grounded market trend research.',
+    subtitle: 'Polishes prose and runs live web-grounded market trend research.',
   },
   image: {
-    title: 'Book Covers & Illustrations',
-    subtitle: 'Generates 2D front cover artwork and chapter charcoal illustrations.',
+    title: 'Covers & Illustrations',
+    subtitle: 'Generates cover artwork and picture-book illustrations in your chosen art style.',
   },
   transcription: {
     title: 'Voice Note Transcription',

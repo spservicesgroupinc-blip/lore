@@ -170,7 +170,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         </div>
         <figure className="lore-auth-brand-note">
           <BookOpen size={18} aria-hidden="true" />
-          <figcaption>A studio for writing books.</figcaption>
+          <figcaption>A studio for manuscripts and picture books.</figcaption>
         </figure>
       </div>
 

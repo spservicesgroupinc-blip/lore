@@ -309,9 +309,10 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   }, [project.id, project.currentStep]);
 
   return (
-    <div className="lore-editor">
+    <div className="lore-editor" data-kind="picture">
       <EditorChrome
         title={localTitle}
+        kind="picture"
         onTitleChange={setLocalTitle}
         onTitleBlur={handleTitleBlur}
         onBack={onBack}
