@@ -21,7 +21,7 @@ function readAppearance(): Appearance {
 function applyAppearance() {
   const dark = preference === 'dark' || (preference === 'system' && window.matchMedia(darkMode).matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#14221e' : '#f3f7f3');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#19263a' : '#f7f5f0');
 }
 
 function notifyAppearance() {

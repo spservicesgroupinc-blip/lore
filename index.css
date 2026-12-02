@@ -6,18 +6,18 @@
   --lore-ink: #111827;
   --lore-ink-deep: #0e1729;
   --lore-paper: #fff;
-  --lore-canvas: #f3f7f3;
-  --lore-canvas-tint: #deeee8;
+  --lore-canvas: #f7f5f0;
+  --lore-canvas-tint: #e4edfc;
   --lore-workspace: radial-gradient(ellipse at 18% 0%, var(--lore-canvas-tint), transparent 72%) top center / 100% 46rem no-repeat, var(--lore-canvas);
-  --lore-action: #24584c;
-  --lore-action-hover: #17483b;
+  --lore-action: #2454a5;
+  --lore-action-hover: #193e7e;
   --lore-on-action: #fff;
   --lore-danger: #973c36;
   --lore-danger-surface: #faeae5;
   --lore-danger-line: #ebc4bd;
-  --lore-surface-subtle: #edf3ef;
+  --lore-surface-subtle: #edf1f8;
   --lore-muted: #536178;
-  --lore-line: #dbe6df;
+  --lore-line: #dee4ed;
   --lore-control-line: #aebbd0;
 
   --lore-accent: #b5873f;
@@ -25,11 +25,11 @@
   --lore-gold-soft: #ead6ae;
   --lore-gold-deep: #855f22;
 
-  --lore-primary: #226656;
-  --lore-primary-hover: #194e40;
-  --lore-primary-soft: #e3f1ec;
-  --lore-art: #167353;
-  --lore-art-soft: #e5f4ed;
+  --lore-primary: #2454a5;
+  --lore-primary-hover: #193e7e;
+  --lore-primary-soft: #e3edff;
+  --lore-art: #2454a5;
+  --lore-art-soft: #e7effc;
   --lore-voice: #875007;
   --lore-voice-soft: #fdf1dc;
   --lore-character: #6c3fc0;

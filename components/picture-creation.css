@@ -58,19 +58,19 @@
   background: #e8e5df;
 }
 .creation-style-swatch[data-style="watercolor"] {
-  background: radial-gradient(ellipse at 15% 75%, #709c93c9, transparent 72%), radial-gradient(ellipse at 80% 65%, #dfa99caa, transparent 62%), #f0eade;
+  background: radial-gradient(ellipse at 15% 75%, #7599c8c9, transparent 72%), radial-gradient(ellipse at 80% 65%, #dfa99caa, transparent 62%), #f0eade;
 }
 .creation-style-swatch[data-style="gouache"] {
-  background: linear-gradient(145deg, #5a7355 0 36%, #a46652 36% 58%, #e9bc7f 58%);
+  background: linear-gradient(145deg, #4f6d99 0 36%, #a46652 36% 58%, #e9bc7f 58%);
 }
 .creation-style-swatch[data-style="3d-storybook"] {
-  background: radial-gradient(circle at 63% 38%, #f1d99b, #bd8247 22%, transparent 24%), radial-gradient(circle at 28% 62%, #c0d9b7, #518776 21%, transparent 23%), #8b9bb3;
+  background: radial-gradient(circle at 63% 38%, #f1d99b, #bd8247 22%, transparent 24%), radial-gradient(circle at 28% 62%, #c0d5f5, #597eaf 21%, transparent 23%), #8b9bb3;
 }
 .creation-style-swatch[data-style="ink-wash"] {
-  background: repeating-linear-gradient(117deg, transparent 0 11px, #42574c36 12px 13px, transparent 14px 17px), radial-gradient(ellipse at 20% 70%, #a4b6a3, #f4efdf 65%);
+  background: repeating-linear-gradient(117deg, transparent 0 11px, #42557236 12px 13px, transparent 14px 17px), radial-gradient(ellipse at 20% 70%, #acb8cb, #f4efdf 65%);
 }
 .creation-style-swatch[data-style="paper-cutout"] {
-  background: linear-gradient(27deg, #c4775e 22%, #e0ad75 23% 51%, transparent 52%), linear-gradient(125deg, #4a9689 20%, #e7dcc5 21% 58%, #718fa1 59%);
+  background: linear-gradient(27deg, #c4775e 22%, #e0ad75 23% 51%, transparent 52%), linear-gradient(125deg, #487cb4 20%, #e7dcc5 21% 58%, #718fa1 59%);
 }
 .creation-more { border-block: 1px solid var(--lore-line); }
 .creation-more > summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-size: .875rem; font-weight: 650; }
