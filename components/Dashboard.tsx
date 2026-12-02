@@ -39,6 +39,7 @@ import {
   Search,
   Eye,
   Pencil,
+  Play,
 } from 'lucide-react';
 import { researchBookTrends, TrendResult } from '../services/ai';
 import { CloudService, getUserDefaultAuthorName } from '../services/cloud';
@@ -47,6 +48,7 @@ import { PricingService, CostSummary } from '../services/pricing';
 import { exportBookToDocx } from '../services/docxExporter';
 import { exportKidsBookToDocx, getKidsExportReadiness } from '../services/kidsExport';
 import { toDataUri } from '../services/kidsPresets';
+import { canPreviewPictureBook, getPictureBookBuildProgress, isPictureBookBuilding } from '../services/pictureBookBuild';
 import { getManuscriptExportOutline, getManuscriptReadiness } from '../services/manuscript';
 import ReactMarkdown from 'react-markdown';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -65,6 +67,7 @@ interface DashboardProps {
   onCreateFromTrend?: (trend: MarketTrendIdea) => void;
   onImportProject?: (project: BookProject) => void;
   onSelectProject: (project: BookProject) => void;
+  onPreviewPictureBook: (project: BookProject) => void;
   onRenameProject: (id: string, title: string) => void;
   onDeleteProject: (id: string, e: React.MouseEvent) => void;
   onCreateSequel?: (project: BookProject) => void;
@@ -130,6 +133,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onCreateFromTrend,
   onImportProject,
   onSelectProject,
+  onPreviewPictureBook,
   onRenameProject,
   onDeleteProject,
   onCreateSequel,
@@ -696,6 +700,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               const isKids = project.bookType === 'childrens';
               const pages = project.picturePages || [];
               const artwork = getProjectArtwork(project);
+              const pictureBuild = isPictureBookBuilding(project.pictureBookBuild) ? getPictureBookBuildProgress(project) : null;
+              const needsAttention = project.pictureBookBuild?.phase === 'needs-attention';
+              const canPreview = canPreviewPictureBook(project);
               const progress = isKids && pages.length ? `${pages.length}p` : getProjectStage(project);
 
               return (
@@ -707,8 +714,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span className="library-project-text">
                       <strong className="library-project-title">{project.title}</strong>
                       <span className="library-project-type">{isKids ? 'Picture book' : 'Manuscript'} · {isGenerating ? 'Writing chapters…' : progress}</span>
+                      {pictureBuild && (
+                        <span className="library-book-progress">
+                          <span>{pictureBuild.label}</span>
+                          <progress value={pictureBuild.completed} max={pictureBuild.total} aria-label={`Creating ${project.title}`} />
+                        </span>
+                      )}
+                      {needsAttention && !canPreview && <span className="library-project-type">Creation needs attention</span>}
                     </span>
                   </button>
+                  {canPreview && <button type="button" className="library-preview-book" aria-label={`Preview ${project.title}`} onClick={() => onPreviewPictureBook(project)}><Play size={15} aria-hidden="true" /> Preview</button>}
                   <button type="button" className="lore-icon-button library-row-actions" aria-label={`Actions for ${project.title}`} aria-haspopup="dialog" onClick={() => setProjectDialog({ id: project.id, view: 'actions' })}>
                     <MoreHorizontal size={20} aria-hidden="true" />
                   </button>
@@ -809,8 +824,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </LibraryAction>
             {projectDialog.view === 'actions' && (
               <>
-                <LibraryAction icon={<Pencil size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'rename' })}>Rename book</LibraryAction>
-                {(getProjectArtwork(projectActions) || projectActions.outline?.description || projectActions.picturePages?.some((page) => page.storyText?.trim())) && (
+                <LibraryAction icon={<Pencil size={20} />} disabled={isPictureBookBuilding(projectActions.pictureBookBuild)} onClick={() => setProjectDialog({ id: projectActions.id, view: 'rename' })}>Rename book</LibraryAction>
+                {!canPreviewPictureBook(projectActions) && (getProjectArtwork(projectActions) || projectActions.outline?.description || projectActions.picturePages?.some((page) => page.storyText?.trim())) && (
                   <LibraryAction icon={<Eye size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'preview' })}>Preview book</LibraryAction>
                 )}
                 <LibraryAction icon={<FileDown size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'export' })}>Export book</LibraryAction>

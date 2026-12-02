@@ -48,6 +48,8 @@ interface KidsProjectEditorProps {
   vaultCharacters?: VaultCharacter[];
   onSaveVaultCharacter?: (character: VaultCharacter) => void;
   onExportSaved?: (record: CloudExportRecord) => void;
+  onPreviewBook?: () => void;
+  previewPageId?: string;
 }
 
 const KIDS_STEPS = [
@@ -72,11 +74,14 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   vaultCharacters = [],
   onSaveVaultCharacter,
   onExportSaved,
+  onPreviewBook,
+  previewPageId,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
   const [showBookSettings, setShowBookSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
-  const [selectedPageId, setSelectedPageId] = useState('');
+  const [selectedPageId, setSelectedPageId] = useState(previewPageId ?? '');
+  useEffect(() => { if (previewPageId) setSelectedPageId(previewPageId); }, [previewPageId]);
   const workspaceRef = useRef<HTMLElement>(null);
   const previousStep = useRef(project.currentStep);
   const latestTitle = useRef(localTitle);
@@ -444,6 +449,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             onCloseExport={() => setShowExport(false)}
             onOpenBookSettings={() => setShowBookSettings(true)}
             onOpenModels={onOpenModels}
+            onPreviewBook={onPreviewBook}
             onUpdateProject={updateProject}
             onUpdateConfig={handleUpdateConfig}
             onPatchPage={patchPage}

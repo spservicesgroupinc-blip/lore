@@ -34,7 +34,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 
 type SourceInputProps = {
-  storyComposer?: { sourceId: string; note: string; onNoteChange: (value: string) => void; onAddNote: () => void };
+  storyComposer?: { sourceId: string; note: string; onNoteChange: (value: string) => void; onAddNote: () => void; showNoteCount?: boolean };
   onOpenCast?: () => void;
   sources: Source[];
 } & (
@@ -1041,6 +1041,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
     imageInputRef.current?.click();
   };
   const materials = sources.filter((source) => source.id !== storyComposer?.sourceId);
+  const noteCount = materials.filter((source) => source.type === SourceType.TEXT).length;
 
   return (
     <div className="editor-sources">
@@ -1058,7 +1059,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
             <button type="button" disabled={isRecording} onClick={uploadImage} aria-label="Add reference image"><ImageIcon size={16} aria-hidden="true" /> Image</button>
             {onOpenCast && <button type="button" onClick={onOpenCast} aria-haspopup="dialog"><Users size={16} aria-hidden="true" /> Cast</button>}
             <button type="button" onClick={() => setShowMoreMaterials(true)} aria-haspopup="dialog" aria-label="More story materials"><Ellipsis size={17} aria-hidden="true" /> More</button>
-            <button type="button" disabled={!storyComposer.note.trim() || isRecording} onClick={storyComposer.onAddNote}>Add note</button>
+            <button type="button" disabled={!storyComposer.note.trim() || isRecording} onClick={storyComposer.onAddNote}>{storyComposer.showNoteCount ? '+ Add note' : 'Add note'}</button>
           </div>
           {showMoreMaterials && (
             <LibraryDialog title="Add material" onClose={() => setShowMoreMaterials(false)}>
@@ -1392,8 +1393,10 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
       {/* Source List */}
       {(!storyComposer || materials.length > 0) && <div>
         <div className="editor-source-list-heading">
-          <h3>Added materials</h3>
-          {!storyComposer && <span>{materials.length}</span>}
+          <h3>{storyComposer?.showNoteCount ? 'Story materials' : 'Added materials'}</h3>
+          {storyComposer?.showNoteCount ? (
+            <span role="status" className="picture-note-count">{noteCount} {noteCount === 1 ? 'note' : 'notes'} added</span>
+          ) : !storyComposer && <span>{materials.length}</span>}
         </div>
 
         {materials.length === 0 && <p className="editor-source-empty">Your notes, recordings, and images will appear here.</p>}
@@ -1425,7 +1428,7 @@ export const SourceInput: React.FC<SourceInputProps> = ({ sources, onUpdate, onP
                     <span title={source.name}>{source.name}{!isImage && <small> — {source.content}</small>}</span>
                   )}
                   {!isImage && !source.isProcessing && <button type="button" className="lore-icon-button" aria-label={`Edit ${source.name}`} onClick={() => startEditingNote(source)}><Pencil size={15} aria-hidden="true" /></button>}
-                  <button type="button" className="lore-icon-button" aria-label={`Delete ${source.name}`} onClick={() => removeSource(source.id)}><Trash2 size={15} aria-hidden="true" /></button>
+                  <button type="button" className="lore-icon-button" aria-label={`Delete ${source.name}`} onClick={() => removeSource(source.id)}>{storyComposer.showNoteCount ? <X size={16} aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />}</button>
                 </div>
               );
             }

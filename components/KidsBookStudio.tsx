@@ -40,6 +40,7 @@ import {
   getKdpReadinessSummary,
   getKidsExportReadiness,
 } from '../services/kidsExport';
+import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/pictureBookAudio';
 import { Notification } from './Notification';
 import { CartoonMovieStudio } from './CartoonMovieStudio';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
@@ -82,6 +83,7 @@ interface KidsBookStudioProps {
   onCloseExport: () => void;
   onOpenBookSettings: () => void;
   onOpenModels?: () => void;
+  onPreviewBook?: () => void;
   user?: User;
   onUpdateProject: (updates: Partial<BookProject>) => void;
   onUpdateConfig: (updates: Partial<ChildrensConfig>) => void;
@@ -92,56 +94,6 @@ interface KidsBookStudioProps {
 }
 
 const kidsAudioCache = new Map<string, AudioBuffer>();
-
-function decodeBase64Bytes(base64: string): Uint8Array {
-  try {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  } catch {
-    return new Uint8Array(0);
-  }
-}
-
-async function decodeAudioBuffer(
-  data: Uint8Array,
-  ctx: AudioContext,
-  sampleRate = 24000
-): Promise<AudioBuffer> {
-  try {
-    const arrayBuffer = new Uint8Array(data).buffer;
-    return await ctx.decodeAudioData(arrayBuffer);
-  } catch {
-    // Fallback for headerless raw L16 PCM
-  }
-
-  let byteLength = data.byteLength;
-  if (byteLength % 2 !== 0) byteLength -= 1;
-  const int16 = new Int16Array(data.buffer, data.byteOffset, byteLength / 2);
-  const buffer = ctx.createBuffer(1, int16.length, sampleRate);
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < int16.length; i++) {
-    channel[i] = int16[i] / 32768.0;
-  }
-  return buffer;
-}
-
-const LEGACY_VOICE_MAP: Record<string, string> = {
-  nova: 'Kore',
-  echo: 'Puck',
-  onyx: 'Fenrir',
-  fable: 'Charon',
-  shimmer: 'Zephyr',
-  alloy: 'Aoede',
-};
-
-const resolveVoice = (voice?: string) => {
-  if (!voice) return 'Kore';
-  return LEGACY_VOICE_MAP[voice] || voice;
-};
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -156,6 +108,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   onCloseExport,
   onOpenBookSettings,
   onOpenModels,
+  onPreviewBook,
   user,
   onUpdateProject,
   onUpdateConfig,
@@ -1653,6 +1606,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
               <Menu size={16} aria-hidden="true" /> {selectedCover ? 'Cover' : `Page ${activePage?.pageNumber ?? 0} / ${pages.length}`}
               <ChevronDown size={14} aria-hidden="true" />
             </button>
+            {onPreviewBook && (
+              <button type="button" className="lore-icon-button" aria-label="Preview book" title="Preview book" onClick={() => { stopAudio(); onPreviewBook(); }}>
+                <Play size={17} aria-hidden="true" />
+              </button>
+            )}
             <button type="button" className="library-text-button" onClick={() => setShowStudioTools(true)} aria-haspopup="dialog">
               <Sliders size={16} aria-hidden="true" /> Tools
             </button>

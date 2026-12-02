@@ -18,6 +18,9 @@ import {
 } from './types';
 import { Dashboard } from './components/Dashboard';
 import { ProjectEditor } from './components/ProjectEditor';
+import { PictureBookCreation } from './components/PictureBookCreation';
+import { PictureBookBuildProgress } from './components/PictureBookBuildProgress';
+import { PictureBookReader } from './components/PictureBookReader';
 import { KidsProjectEditor } from './components/KidsProjectEditor';
 import { AuthScreen } from './components/AuthScreen';
 import { BookAgentChat } from './components/BookAgentChat';
@@ -27,7 +30,9 @@ import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/
 import { ModelPreferencesService } from './services/models';
 import { createDefaultChildrensConfig } from './services/kidsPresets';
 import { getManuscriptChapters, hasUsableChapterText } from './services/manuscript';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Play, X } from 'lucide-react';
+import { usePictureBookBuilds } from './hooks/usePictureBookBuilds';
+import { canPreviewPictureBook, isPictureBookBuilding, preparePictureBookRetry } from './services/pictureBookBuild';
 import { ModelSelectorModal } from './components/ModelSelectorModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -66,6 +71,12 @@ const App: React.FC = () => {
 
   // Conversational book agent
   const [isAgentOpen, setIsAgentOpen] = useState(false);
+  const [previewPictureId, setPreviewPictureId] = useState<string | null>(null);
+  const [readyPictureId, setReadyPictureId] = useState<string | null>(null);
+  const [pictureDraftId, setPictureDraftId] = useState<string | null>(null);
+  const [pictureEditTarget, setPictureEditTarget] = useState<{ id: string; pageId: string } | null>(null);
+  const cancelledPictures = useRef(new Set<string>());
+  const startingPictures = useRef(new Set<string>());
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -90,6 +101,10 @@ const App: React.FC = () => {
       if (!overrideUser && loadedUserKeyRef.current !== targetUserKey) break;
       const proj = snapshot.find((p) => p.id === id);
       if (!proj) continue;
+      if (isPictureBookBuilding(proj.pictureBookBuild)) {
+        dirtyProjectIdsRef.current.add(id);
+        continue;
+      }
       try {
         await CloudService.syncUp(targetUser, proj);
       } catch (err) {
@@ -298,7 +313,7 @@ const App: React.FC = () => {
     const saveData = async () => {
       try {
         if (loadedUserKeyRef.current !== currentUserKey) return;
-        await StorageService.saveAllProjects(currentUserKey, projects);
+        await StorageService.saveAllProjects(currentUserKey, projectsRef.current);
         await StorageService.saveActiveProjectId(currentUserKey, activeProjectId);
       } catch (e: any) {
         if (e.name === 'QuotaExceededError') {
@@ -544,7 +559,8 @@ const App: React.FC = () => {
       writingStyle: 'simple',
       authorName: savedAuthorName,
       bookType: 'childrens',
-      childrensConfig: createDefaultChildrensConfig(),
+      childrensConfig: createDefaultChildrensConfig({ targetPageCount: 20 }),
+      pictureBookCreationStep: 0,
       characterBible: [],
       picturePages: [],
     };
@@ -598,6 +614,7 @@ const App: React.FC = () => {
         : undefined,
     };
 
+    cancelledPictures.current.delete(normalized.id);
     setProjects(prev => [normalized, ...prev]);
     markProjectDirty(normalized.id);
   };
@@ -739,6 +756,7 @@ ${priorBeats}
          audioVoice: originalProject.audioVoice,
          bookType: 'childrens',
          childrensConfig: carriedConfig,
+         pictureBookCreationStep: 0,
          characterBible: carriedCharacters,
          picturePages: [],
        };
@@ -1131,6 +1149,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const handleDeleteProject = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (window.confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
+      cancelledPictures.current.add(id);
       dirtyProjectIdsRef.current.delete(id);
       setProjects(prev => prev.filter(p => p.id !== id));
       if (activeProjectId === id) {
@@ -1153,6 +1172,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   };
 
   const handleBackToDashboard = () => {
+    setPictureDraftId(null);
     setActiveProjectId(null);
     setView(AppView.DASHBOARD);
     window.history.pushState({ view: AppView.DASHBOARD }, '');
@@ -1162,6 +1182,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     loggedInUser: User,
     options?: { isNewAccount?: boolean }
   ) => {
+    setPreviewPictureId(null);
+    setReadyPictureId(null);
+    setPictureDraftId(null);
+    setPictureEditTarget(null);
     // Immediately detach any previous account's projects, characters & exports BEFORE switching users
     loadedUserKeyRef.current = null;
     dirtyProjectIdsRef.current.clear();
@@ -1275,6 +1299,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   };
 
   const handleLogout = () => {
+    setPreviewPictureId(null);
+    setReadyPictureId(null);
+    setPictureDraftId(null);
+    setPictureEditTarget(null);
     // Best-effort flush of any unsaved dirty projects for the departing user before detaching state
     const departingUser = userRef.current;
     if (departingUser && dirtyProjectIdsRef.current.size > 0) {
@@ -1409,7 +1437,65 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     });
   };
 
+  const getPictureBuildProject = useCallback((id: string, ownerKey: string) =>
+    loadedUserKeyRef.current === ownerKey && !cancelledPictures.current.has(id)
+      ? projectsRef.current.find((project) => project.id === id)
+      : undefined, []);
+
+  const applyPictureBuildUpdate = useCallback((project: BookProject, ownerKey: string) => {
+    const before = getPictureBuildProject(project.id, ownerKey);
+    if (!before || before.lastModified >= project.lastModified) return;
+    projectsRef.current = projectsRef.current.map((item) => item.id === project.id ? project : item);
+    setProjects((previous) => previous.map((item) =>
+      item.id === project.id && item.lastModified < project.lastModified ? project : item
+    ));
+    markProjectDirty(project.id);
+    if (before.pictureBookBuild?.phase !== 'ready' && project.pictureBookBuild?.phase === 'ready') setReadyPictureId(project.id);
+  }, [getPictureBuildProject, markProjectDirty]);
+
+  const runningPictureId = usePictureBookBuilds({
+    ownerKey: isLoaded && !isLoggingIn ? getUserStorageKey(user) : null,
+    projects,
+    getCurrent: getPictureBuildProject,
+    onUpdate: applyPictureBuildUpdate,
+  });
+
+  const startPictureBookBuild = async (id: string) => {
+    const ownerKey = getUserStorageKey(user);
+    const project = ownerKey ? getPictureBuildProject(id, ownerKey) : undefined;
+    if (!ownerKey || !project || startingPictures.current.has(id) || isPictureBookBuilding(project.pictureBookBuild)) return;
+    startingPictures.current.add(id);
+    setPictureDraftId(null);
+    const next = { ...preparePictureBookRetry(project), lastModified: Math.max(Date.now(), project.lastModified + 1) };
+    try {
+      await StorageService.saveProjectCheckpoint(ownerKey, next);
+      applyPictureBuildUpdate(next, ownerKey);
+    } catch {
+      applyPictureBuildUpdate({
+        ...next,
+        pictureBookBuild: { phase: 'needs-attention', error: 'Lore could not save this job on your device. Try again.' },
+      }, ownerKey);
+    } finally {
+      startingPictures.current.delete(id);
+    }
+  };
+
+  const openPicturePreview = (project: BookProject) => {
+    setReadyPictureId((current) => current === project.id ? null : current);
+    setPreviewPictureId(project.id);
+  };
+
+  const openPictureEditor = (project: BookProject, pageId?: string) => {
+    setPreviewPictureId(null);
+    setPictureDraftId(project.id);
+    if (pageId) setPictureEditTarget({ id: project.id, pageId });
+    handlePatchProject(project.id, (latest) => latest.currentStep === 2 ? latest : { ...latest, currentStep: 2 });
+    if (activeProjectId !== project.id) handleSelectProject(project);
+  };
+
   const activeProject = projects.find(p => p.id === activeProjectId);
+  const readyPicture = projects.find((project) => project.id === readyPictureId);
+  const previewPicture = projects.find((project) => project.id === previewPictureId);
 
   if (!isLoaded || isLoggingIn) {
     return (
@@ -1434,6 +1520,31 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
         /* Main App */
         (view === AppView.EDITOR && activeProject) ? (
           activeProject.bookType === 'childrens' ? (
+            isPictureBookBuilding(activeProject.pictureBookBuild) ||
+            (activeProject.pictureBookBuild?.phase === 'needs-attention' && pictureDraftId !== activeProject.id)
+              ? (
+                <PictureBookBuildProgress
+                  key={activeProject.id}
+                  project={activeProject}
+                  queued={Boolean(runningPictureId && runningPictureId !== activeProject.id && isPictureBookBuilding(activeProject.pictureBookBuild))}
+                  onBack={handleBackToDashboard}
+                  onRetry={() => startPictureBookBuild(activeProject.id)}
+                  onEdit={() => {
+                    if (activeProject.picturePages?.length) openPictureEditor(activeProject);
+                    else handlePatchProject(activeProject.id, (latest) => ({ ...latest, pictureBookBuild: undefined, pictureBookCreationStep: 3 }));
+                  }}
+                />
+              ) : !activeProject.picturePages?.length && (activeProject.currentStep === 0 || activeProject.pictureBookCreationStep !== undefined) ? (
+                <PictureBookCreation
+                  key={activeProject.id}
+                  project={activeProject}
+                  vaultCharacters={vaultCharacters}
+                  onSaveCharacter={handleSaveVaultCharacter}
+                  onPatch={(update) => handlePatchProject(activeProject.id, update)}
+                  onBack={handleBackToDashboard}
+                  onCreate={() => startPictureBookBuild(activeProject.id)}
+                />
+              ) : (
             <KidsProjectEditor
               key={activeProject.id}
               project={activeProject}
@@ -1442,9 +1553,12 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               user={user}
               onOpenModels={() => setIsModelModalOpen(true)}
               vaultCharacters={vaultCharacters}
+              previewPageId={pictureEditTarget?.id === activeProject.id ? pictureEditTarget.pageId : undefined}
+              onPreviewBook={canPreviewPictureBook(activeProject) ? () => openPicturePreview(activeProject) : undefined}
               onSaveVaultCharacter={handleSaveVaultCharacter}
               onExportSaved={handleExportSaved}
             />
+              )
           ) : (
             <ProjectEditor 
               key={activeProject.id}
@@ -1472,6 +1586,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onCreateFromTrend={handleCreateProjectFromTrend}
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
+            onPreviewPictureBook={openPicturePreview}
             onRenameProject={(id, title) => handlePatchProject(id, (latest) => ({
               ...latest,
               title,
@@ -1493,6 +1608,23 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             generatingProjectId={generatingProjectId}
           />
         )
+      )}
+      {user && readyPicture && !previewPicture && (
+        <aside className="picture-book-ready" aria-label="Book complete">
+          <div role="status"><strong>Your book is ready!</strong><p>{readyPicture.title}</p></div>
+          <button type="button" className="library-primary" onClick={() => openPicturePreview(readyPicture)}><Play size={16} aria-hidden="true" /> Preview Book</button>
+          <button type="button" className="lore-icon-button" aria-label="Dismiss completion" onClick={() => setReadyPictureId(null)}><X size={17} aria-hidden="true" /></button>
+        </aside>
+      )}
+      {user && previewPicture && (
+        <PictureBookReader
+          key={previewPicture.id}
+          project={previewPicture}
+          user={user}
+          onClose={() => setPreviewPictureId(null)}
+          onEdit={(pageId) => openPictureEditor(previewPicture, pageId)}
+          onExportSaved={handleExportSaved}
+        />
       )}
       {user && (
         <BookAgentChat

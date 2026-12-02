@@ -177,6 +177,15 @@ export interface MarketTrendIdea {
   storyStyle?: ChildrensStoryStyle;
 }
 
+export type PictureBookCreationStep = 0 | 1 | 2 | 3;
+
+export interface PictureBookBuild {
+  phase: 'writing' | 'cover' | 'illustrating' | 'needs-attention' | 'ready';
+  pageNumber?: number;
+  coverError?: string;
+  error?: string;
+}
+
 export interface BookProject {
   id: string;
   title: string;
@@ -196,6 +205,8 @@ export interface BookProject {
   childrensConfig?: ChildrensConfig;
   characterBible?: CharacterBibleEntry[];
   picturePages?: PicturePage[];
+  pictureBookCreationStep?: PictureBookCreationStep;
+  pictureBookBuild?: PictureBookBuild;
 }
 
 /**

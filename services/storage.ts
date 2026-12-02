@@ -84,6 +84,25 @@ export const StorageService = {
     });
   },
 
+  async getProject(userKey: string, projectId: string): Promise<BookProject | undefined> {
+    const db = await initUserDB(userKey);
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_PROJECTS, 'readonly').objectStore(STORE_PROJECTS).get(projectId);
+      request.onsuccess = () => { db.close(); resolve(request.result); };
+      request.onerror = () => { db.close(); reject(request.error); };
+    });
+  },
+
+  async saveProjectCheckpoint(userKey: string, project: BookProject): Promise<void> {
+    const db = await initUserDB(userKey);
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+      tx.objectStore(STORE_PROJECTS).put(project);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    });
+  },
+
   async getAllCharacters(userKey: string): Promise<VaultCharacter[]> {
     if (!userKey) return [];
     const db = await initUserDB(userKey);
