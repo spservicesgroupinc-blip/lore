@@ -564,7 +564,7 @@ export const generateChildrensStoryboard = async (
   }));
   const letteringDirection = preferredLayoutMode === 'facing'
     ? 'Give every spread complete read-aloud text for its dedicated facing text page.'
-    : 'Give every page complete read-aloud text. In full-bleed art briefs, reserve a continuous low-detail lettering zone across the top or bottom third matching the page layout. Keep faces, key props, and action outside it. Choose a framed vignette when a busy scene or longer passage needs a separate text area.';
+    : 'Give every page complete read-aloud text. In full-bleed art briefs, reserve a continuous low-detail lettering zone across the top or bottom third matching the page layout. Keep faces, key props, and action outside it. Use full-bleed-text-top or full-bleed-text-bottom on every page. Keep the illustration edge-to-edge and leave an uninterrupted area for Lore to place lettering over the artwork. For long passages expand that area without creating a separate text panel.';
   const data = await postAI<{
     storyboard: GeneratedStoryboardResult;
     usage?: UsagePayload | null;
@@ -580,7 +580,14 @@ export const generateChildrensStoryboard = async (
   if (!data.storyboard?.pages?.length || data.storyboard.pages.some((page) => !page.storyText?.trim())) {
     throw new Error('The writing model left one or more story pages blank. Try generating the storyboard again.');
   }
-  return data.storyboard;
+  return {
+    ...data.storyboard,
+    pages: data.storyboard.pages.map((page) => ({
+      ...page,
+      layout: preferredLayoutMode === 'facing' ? 'facing-text-left-art-right'
+        : page.layout === 'full-bleed-text-top' ? 'full-bleed-text-top' : 'full-bleed-text-bottom',
+    })),
+  };
 };
 
 export const generateImageWithMeta = async (

@@ -12,6 +12,7 @@ import {
   PICTURE_PAGE_LAYOUTS,
   toDataUri,
 } from '../services/kidsPresets';
+import { getPicturePageLayout } from '../services/pictureBookTypography';
 import { getCharacterSheetImage } from '../services/characterVault';
 import {
   ArrowDown,
@@ -122,25 +123,20 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   };
 
   const hasFacingPages = pages.some(
-    (p) => p.layout === 'facing-text-left-art-right'
+    (p) => getPicturePageLayout(p) === 'facing-text-left-art-right'
   );
 
   const convertAllToFullBleed = () => {
     onUpdatePages(
       pages.map((p) =>
-        p.layout === 'facing-text-left-art-right'
-          ? { ...p, layout: 'full-bleed-text-bottom' }
+        getPicturePageLayout(p) === 'facing-text-left-art-right'
+          ? { ...p, layout: 'full-bleed-text-bottom', layoutOverride: undefined }
           : p
       )
     );
   };
 
   const addPage = () => {
-    const prevLayout = pages[pages.length - 1]?.layout;
-    const defaultLayout: PicturePageLayout =
-      prevLayout && prevLayout !== 'facing-text-left-art-right'
-        ? prevLayout
-        : 'full-bleed-text-bottom';
     const newPage: PicturePage = {
       id: generateId(),
       pageNumber: pages.length + 1,
@@ -148,7 +144,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
       illustrationPrompt:
         'Warm storybook scene matching the book art style. No text, letters, words, logos, or watermarks inside the illustration.',
       characterIds: characterBible[0] ? [characterBible[0].id] : [],
-      layout: defaultLayout,
+      layout: 'full-bleed-text-bottom',
       imageStatus: 'idle',
     };
     onSelectPage(newPage.id);
@@ -241,10 +237,11 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                     <select
                       id={`page-layout-${page.id}`}
                       aria-label={`Layout for page ${page.pageNumber}`}
-                      value={page.layout}
+                      value={getPicturePageLayout(page)}
                       onChange={(e) =>
                         updatePage(page.id, {
                           layout: e.target.value as PicturePageLayout,
+                          layoutOverride: true,
                         })
                       }
                       className="w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-700 outline-none focus:ring-2 focus:ring-blue-400"

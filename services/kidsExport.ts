@@ -135,24 +135,7 @@ async function renderCoverCroppedWithEdgeBlend(
   if (blendOptions) {
     const isTop = blendOptions.band === 'top';
     const solidFraction = blendOptions.solidFraction;
-    const bandHeight = Math.max(1, Math.round(targetH * solidFraction));
-    const probe = document.createElement('canvas');
-    probe.width = 24;
-    probe.height = 12;
-    const pctx = probe.getContext('2d');
-    let dark = true;
-
-    if (pctx) {
-      pctx.drawImage(canvas, 0, isTop ? 0 : targetH - bandHeight, targetW, bandHeight, 0, 0, probe.width, probe.height);
-      const pixels = pctx.getImageData(0, 0, probe.width, probe.height).data;
-      let brightness = 0;
-      for (let index = 0; index < pixels.length; index += 4) {
-        brightness += pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
-      }
-      dark = brightness / (pixels.length / 4) < 158;
-    }
-
-    const tone = getStoryTextBackdrop(blendOptions.backdropStyle, dark, blendOptions.textColor);
+    const tone = getStoryTextBackdrop(blendOptions.backdropStyle, blendOptions.textColor);
     const fadeEnd = Math.min(1, solidFraction + tone.feather);
     const gradientHeight = targetH * fadeEnd;
     const edge = isTop ? 0 : targetH;
@@ -456,7 +439,6 @@ export async function buildKidsKdpPdfDocument(
     paintStoryPaper();
     const textBox = { ...safe, x: safe.x + 0.14, w: safe.w - 0.28, h: safe.h - 0.24 };
     const lines = wrapStoryText(page.storyText, textBox.w);
-    const textHeight = lines.length * lineHeight + textPadding * 2;
     const { placement } = getPicturePageTextPlacement(page, bodyFontPt, trim.widthIn / trim.heightIn);
 
     if (placement === 'facing') {
@@ -478,8 +460,8 @@ export async function buildKidsKdpPdfDocument(
       continue;
     }
 
-    // Give the story more space when the measured lines will not fit an edge band.
-    if (placement === 'framed' || textHeight > safe.h * 0.42 || !page.imageBase64) {
+    if (placement === 'framed') {
+      const textHeight = lines.length * lineHeight + textPadding * 2;
       const image = page.imageBase64 ? await renderContainImageForPdf(page.imageBase64) : null;
       const artHeight = image ? Math.min(safe.h * 0.59, Math.max(safe.h * 0.24, textBox.h - textHeight - 0.25)) : 0;
       if (image) {
@@ -495,18 +477,37 @@ export async function buildKidsKdpPdfDocument(
       continue;
     }
 
-    const textBandH = Math.max(textHeight, safe.h * 0.25);
-    const bandY = placement === 'top' ? safe.y : safe.y + safe.h - textBandH;
-    const solidFraction = (placement === 'top' ? bandY + textBandH : pageH - bandY) / pageH;
-    const art = await renderCoverCroppedWithEdgeBlend(page.imageBase64, pageW, pageH, lines.length ? {
-      band: placement,
-      backdropStyle: config.typography.backdropStyle,
-      textColor: config.typography.textColor,
-      solidFraction,
-    } : undefined);
-    if (art) doc.addImage(art.dataUrl, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
-    const remaining = drawStoryLines(lines, { ...textBox, y: bandY, h: textBandH }, art?.storyTextColor ?? paperTextColor);
-    drawRemainingStory(remaining, page.id);
+    // Keep longer passages over the illustration. Continue on the same art
+    // when readable lettering would take up most of this page.
+    let remaining = lines;
+    let storyBox = safe;
+    for (;;) {
+      const textHeight = remaining.length * lineHeight + textPadding * 2;
+      const textBandH = Math.min(storyBox.h * 0.58, Math.max(textHeight, storyBox.h * 0.25));
+      const bandY = placement === 'top' ? storyBox.y : storyBox.y + storyBox.h - textBandH;
+      const solidFraction = (placement === 'top' ? bandY + textBandH : pageH - bandY) / pageH;
+      const art = page.imageBase64
+        ? await renderCoverCroppedWithEdgeBlend(page.imageBase64, pageW, pageH, remaining.length ? {
+            band: placement,
+            backdropStyle: config.typography.backdropStyle,
+            textColor: config.typography.textColor,
+            solidFraction,
+          } : undefined)
+        : null;
+      if (art) {
+        doc.addImage(art.dataUrl, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
+      } else {
+        doc.setFillColor(228, 237, 252);
+        doc.rect(0, 0, pageW, pageH, 'F');
+      }
+      remaining = drawStoryLines(
+        remaining,
+        { ...storyBox, x: storyBox.x + 0.14, w: storyBox.w - 0.28, y: bandY, h: textBandH },
+        art?.storyTextColor ?? getReadableStoryColor(config.typography.textColor, '#e4edfc'),
+      );
+      if (!remaining.length) break;
+      storyBox = addNextPage('Story continued', page.id);
+    }
   }
 
   // --- CLOSING END PAGE ---

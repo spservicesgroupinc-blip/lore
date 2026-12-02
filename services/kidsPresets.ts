@@ -1,4 +1,4 @@
-import { DEFAULT_STORY_SIZE, getPicturePageTextPlacement } from './pictureBookTypography';
+import { DEFAULT_STORY_SIZE, getPicturePageLayout, getPicturePageTextPlacement } from './pictureBookTypography';
 import {
   CharacterBibleEntry,
   ChildrensAgeGroup,
@@ -208,14 +208,14 @@ export const PICTURE_PAGE_LAYOUTS: Array<{
 }> = [
   {
     id: 'full-bleed-text-bottom',
-    label: 'Full Bleed · Text Bottom',
+    label: 'Text on artwork · Bottom',
     shortLabel: 'Full · Bottom',
     interiorPageSpan: 1,
     description: 'Edge-to-edge art with story text nestled cleanly along the bottom.',
   },
   {
     id: 'full-bleed-text-top',
-    label: 'Full Bleed · Text Top',
+    label: 'Text on artwork · Top',
     shortLabel: 'Full · Top',
     interiorPageSpan: 1,
     description: 'Edge-to-edge art with story text placed in open sky/top negative space.',
@@ -307,7 +307,7 @@ export function calculateKdpInteriorPages(
 ): KdpPageCountSummary {
   const frontMatterPages = 2; // Page 1: Title Page, Page 2: Copyright & Dedication
   const storyInteriorPages = pages.reduce((sum, p) => {
-    return sum + (p.layout === 'facing-text-left-art-right' ? 2 : 1);
+    return sum + (getPicturePageLayout(p) === 'facing-text-left-art-right' ? 2 : 1);
   }, 0);
 
   // Closing End Page (1) plus 1 back endpaper if needed for even page count

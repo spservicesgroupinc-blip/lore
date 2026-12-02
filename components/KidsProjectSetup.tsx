@@ -1292,7 +1292,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
         </LibraryDialog>
       )}
 
-      <EditorOptions title="Layout and instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Every page illustrated'} group="picture-book-settings">
+      <EditorOptions title="Layout and instructions" summary={preferredLayoutMode === 'facing' ? 'Facing spreads' : 'Text on artwork'} group="picture-book-settings">
         <div className="space-y-4">
         <label htmlFor="kids-special-instructions" className="block text-sm font-semibold">Special instructions</label>
         <textarea
@@ -1313,7 +1313,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
               Generates <strong>{expectedEntries}</strong>{' '}
               {preferredLayoutMode === 'facing'
                 ? `facing spreads (${expectedEntries * 2} story pages + 4 front/back = ${expectedEntries * 2 + 4}p)`
-                : `fully illustrated story pages (every page has art + 4 front/back = ${expectedEntries + 4}p)`}
+                : `story pages with text over full-page art (+ 4 front/back = ${expectedEntries + 4}p)`}
             </p>
           </div>
           <div className="inline-flex rounded-lg border border-amber-200 bg-white p-1 shrink-0">
@@ -1327,7 +1327,7 @@ export const KidsProjectSetup: React.FC<KidsProjectSetupProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Every page illustrated
+              Text on artwork
             </button>
             <button
               type="button"

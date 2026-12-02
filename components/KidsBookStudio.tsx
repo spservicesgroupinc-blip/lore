@@ -16,9 +16,7 @@ import {
   compressImageBase64,
   getTrimSpec,
   getTypographyFontClass,
-  ImageBandPalette,
   PICTURE_PAGE_LAYOUTS,
-  sampleImageBandPalette,
   toDataUri,
 } from '../services/kidsPresets';
 import {
@@ -41,7 +39,7 @@ import {
   getKidsExportReadiness,
 } from '../services/kidsExport';
 import {
-  getPicturePageTextPlacement, getReadableStoryColor, getStoryFontSize, getStoryTextBackdrop,
+  getPicturePageLayout, getPicturePageTextPlacement, getReadableStoryColor, getStoryFontSize, getStoryTextBackdrop,
   MAX_STORY_SIZE, MIN_STORY_SIZE,
 } from '../services/pictureBookTypography';
 import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/pictureBookAudio';
@@ -129,8 +127,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   const [showStudioTools, setShowStudioTools] = useState(false);
   const [showMovieStudio, setShowMovieStudio] = useState(false);
 
-  const [bandPalettes, setBandPalettes] = useState<Record<string, ImageBandPalette>>({});
-
   // Batch & single art generation state
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
@@ -196,31 +192,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       releaseWakeLock();
     };
   }, []);
-
-  // Automatically sample each illustrated page's top/bottom artwork palette so text blends seamlessly
-  useEffect(() => {
-    let cancelled = false;
-    const sampleVisiblePages = async () => {
-      const updates: Record<string, ImageBandPalette> = {};
-      for (const page of pages) {
-        if (!page.imageBase64) continue;
-        const band: 'top' | 'bottom' =
-          page.layout === 'full-bleed-text-top' ? 'top' : 'bottom';
-        const cacheKey = `${page.id}:${band}:${page.imageBase64.slice(-64)}`;
-        if (bandPalettes[cacheKey]) continue;
-        const palette = await sampleImageBandPalette(page.imageBase64, band);
-        if (cancelled) return;
-        updates[cacheKey] = palette;
-      }
-      if (!cancelled && Object.keys(updates).length > 0) {
-        setBandPalettes((prev) => ({ ...prev, ...updates }));
-      }
-    };
-    sampleVisiblePages();
-    return () => {
-      cancelled = true;
-    };
-  }, [pages]);
 
   const requestWakeLock = async () => {
     try {
@@ -766,8 +737,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   ) => {
     const { placement } = getPicturePageTextPlacement(page, storyFontSize, aspectRatio);
     const band = placement === 'top' ? 'top' : 'bottom';
-    const cacheKey = `${page.id}:${band}:${page.imageBase64?.slice(-64) ?? ''}`;
-    const tone = getStoryTextBackdrop(config.typography.backdropStyle, bandPalettes[cacheKey]?.isDark ?? true, config.typography.textColor);
+    const tone = getStoryTextBackdrop(config.typography.backdropStyle, config.typography.textColor);
     const framed = showTextOverlay && (placement === 'framed' || placement === 'facing');
     const size = side === 'single' ? storyFontSize : Math.max(18, Math.round(storyFontSize * 0.9));
 
@@ -847,7 +817,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     }
 
     if (viewMode === 'spread') {
-      if (activePage.layout === 'facing-text-left-art-right') {
+      if (getPicturePageLayout(activePage) === 'facing-text-left-art-right') {
         return (
           <div className="picture-spread">
             {renderFacingTextPage(activePage)}
@@ -884,7 +854,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     }
 
     // Single-Page Focus View
-    if (activePage.layout === 'facing-text-left-art-right') {
+    if (getPicturePageLayout(activePage) === 'facing-text-left-art-right') {
       return (
         <div className="picture-single-page space-y-3">
           {renderSingleArtworkSurface(activePage, 'single', false)}
@@ -1247,10 +1217,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
                     <select
                       aria-label="Page layout"
-                      value={activePage.layout}
+                      value={getPicturePageLayout(activePage)}
                       onChange={(e) =>
                         updatePageById(activePage.id, {
                           layout: e.target.value as PicturePageLayout,
+                          layoutOverride: true,
                         })
                       }
                       className="max-w-full min-h-11 text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700"

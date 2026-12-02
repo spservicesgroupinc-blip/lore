@@ -136,6 +136,7 @@ export interface PicturePage {
   illustrationPrompt: string;
   characterIds: string[];
   layout: PicturePageLayout;
+  layoutOverride?: boolean; // A layout deliberately selected by the author.
   imageBase64?: string;
   previousImageBase64?: string; // 1-step "Revert" undo snapshot for "Fix Character"
   outfitOverrides?: Record<string, string>; // characterId -> outfitId for per-page outfit override

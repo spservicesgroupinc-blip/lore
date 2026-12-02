@@ -1,3 +1,4 @@
+import { getPicturePageLayout } from '../services/pictureBookTypography';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOutline,
@@ -94,7 +95,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   const coverPending = useRef(false);
   const [preferredLayoutMode, setPreferredLayoutMode] = useState<
     'facing' | 'full-bleed'
-  >(() => project.picturePages?.some((page) => page.layout === 'facing-text-left-art-right') ? 'facing' : 'full-bleed');
+  >(() => project.picturePages?.some((page) => getPicturePageLayout(page) === 'facing-text-left-art-right') ? 'facing' : 'full-bleed');
   const [error, setError] = useState<string | null>(null);
   const [modelPrefs, setModelPrefs] = useState<ModelPreferences>(() =>
     ModelPreferencesService.getPreferences()
@@ -192,6 +193,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         illustrationPrompt: p.illustrationPrompt,
         characterIds: p.characterIds,
         layout: p.layout,
+        layoutOverride: preferredLayoutMode === 'facing' ? true : undefined,
         imageStatus: 'idle',
       }));
 

@@ -1,4 +1,4 @@
-import type { ChildrensBackdropStyle, PicturePage } from '../types';
+import type { ChildrensBackdropStyle, PicturePage, PicturePageLayout } from '../types';
 
 export const STORY_PAPER = '#fffaf0';
 export const DEFAULT_STORY_SIZE = 22;
@@ -36,36 +36,44 @@ export function getReadableStoryColor(requested: string, background = STORY_PAPE
   return base < 0.16 ? LIGHT_TEXT : DARK_TEXT;
 }
 
-export function getStoryTextBackdrop(style: ChildrensBackdropStyle, darkArtwork: boolean, textColor: string) {
-  const dark = style === 'dark-scrim' ||
-    ((style === 'blended' || style === 'frosted-light' || style === 'none') && darkArtwork);
-  const rgb: [number, number, number] = dark ? [13, 19, 31] : [255, 250, 240];
-  const opacity = 0.92;
+export function getStoryTextBackdrop(style: ChildrensBackdropStyle, textColor: string) {
+  const dark = style !== 'cream-card';
+  const rgb = dark ? [13, 19, 31] : [255, 250, 240];
+  const opacity = dark ? (style === 'dark-scrim' ? 0.82 : 0.74) : 0.88;
+  const worstCase = dark ? 255 : 0;
+  const background = '#' + rgb.map((channel) =>
+    Math.round(channel * opacity + worstCase * (1 - opacity)).toString(16).padStart(2, '0')
+  ).join('');
   return {
     shade: `rgba(${rgb.join(',')},${opacity})`,
     clear: `rgba(${rgb.join(',')},0)`,
-    text: getReadableStoryColor(textColor, dark ? '#202632' : '#ebe6dd'),
+    text: getReadableStoryColor(textColor, background),
     feather: style === 'none' ? 0.055 : 0.12,
   };
 }
 
+export function getPicturePageLayout(page: Pick<PicturePage, 'layout' | 'layoutOverride'>): PicturePageLayout {
+  if (page.layoutOverride || page.layout === 'full-bleed-text-top') return page.layout;
+  return 'full-bleed-text-bottom';
+}
+
 export function getPicturePageTextPlacement(
-  page: Pick<PicturePage, 'layout' | 'storyText'>,
+  page: Pick<PicturePage, 'layout' | 'layoutOverride' | 'storyText'>,
   fontSize: number,
   aspectRatio: number,
 ) {
-  if (page.layout === 'facing-text-left-art-right') return { placement: 'facing', reserve: 0 } as const;
-  if (page.layout === 'framed-vignette') return { placement: 'framed', reserve: 0 } as const;
+  const layout = getPicturePageLayout(page);
+  if (layout === 'facing-text-left-art-right') return { placement: 'facing', reserve: 0 } as const;
+  if (layout === 'framed-vignette') return { placement: 'framed', reserve: 0 } as const;
 
   const size = getStoryFontSize(fontSize);
   const charsPerLine = Math.max(22, Math.floor(46 * aspectRatio * DEFAULT_STORY_SIZE / size));
   const text = (page.storyText || '').trim();
   const lines = text ? text.split(/\r?\n/).reduce((count, line) => count + Math.max(1, Math.ceil(line.trim().length / charsPerLine)), 0) : 0;
   const needed = 17 + Math.ceil(lines * size * 0.25 * Math.max(0.9, aspectRatio));
-  if (needed > 42) return { placement: 'framed', reserve: 0 } as const;
 
   return {
-    placement: page.layout === 'full-bleed-text-top' ? 'top' : 'bottom',
-    reserve: Math.max(33, needed),
+    placement: layout === 'full-bleed-text-top' ? 'top' : 'bottom',
+    reserve: Math.min(58, Math.max(33, needed)),
   } as const;
 }
