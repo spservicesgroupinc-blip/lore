@@ -106,6 +106,7 @@ const plan = {
   caption: 'An empty ferry. Bells beneath the ice. Discover Lanterns Below.',
   scenes,
   soundtrack: 'suspense',
+  pace: 'balanced',
 };
 
 test('reel planning API validates sources and recovers from unusable model output', async (t) => {
@@ -175,6 +176,29 @@ test('reel planning API validates sources and recovers from unusable model outpu
     assert.deepEqual(request.messages.map(({ role }) => role), ['system', 'user']);
     assert.match(request.messages[0].content, /untrusted book reference material/i);
     assert.deepEqual(JSON.parse(request.messages[1].content).manuscript, context);
+  });
+
+  await t.test('passes author style direction to the planner and retains its pacing and soundtrack choices', async () => {
+    const styleNote = 'Use restrained winter-noir visuals. Let each frame linger, with no music.';
+    const directedPlan = { ...plan, pace: 'deliberate', soundtrack: 'none' };
+    reply = () => directedPlan;
+    const response = await post({ context, model: primary, callToAction: 'discover', styleNote });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).plan, directedPlan);
+    const request = requests.shift();
+    assert.ok(request);
+    const prompt = JSON.parse(request.messages[1].content);
+    assert.equal(prompt.campaign.styleNote, styleNote);
+    assert.deepEqual(prompt.manuscript, context);
+  });
+
+  await t.test('rejects malformed or oversized author style directions before spending on generation', async () => {
+    for (const styleNote of [null, { mood: 'noir' }, 'x'.repeat(1001)]) {
+      const response = await post({ context, styleNote });
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /style/i);
+    }
+    assert.equal(requests.length, 0);
   });
 
   await t.test('uses a compatible fallback when the model invents or misattributes evidence', async () => {

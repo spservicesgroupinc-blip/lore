@@ -8,11 +8,14 @@ export const REEL_CALLS_TO_ACTION = {
   preorder: 'Preorder your copy',
   sample: 'Read a sample',
 } as const;
-export const REEL_SOUNDTRACKS = ['suspense', 'warm', 'uplifting', 'minimal'] as const;
+export const REEL_SOUNDTRACKS = ['suspense', 'warm', 'uplifting', 'minimal', 'none'] as const;
+export const REEL_PACES = ['brisk', 'balanced', 'deliberate'] as const;
+export const REEL_STYLE_NOTE_LIMIT = 1000;
 export const REEL_CONTEXT_LIMITS = { chapters: 240, excerptChars: 48_000, summaryChars: 12_000 } as const;
 
 export type ReelCallToAction = keyof typeof REEL_CALLS_TO_ACTION;
 export type ReelSoundtrack = typeof REEL_SOUNDTRACKS[number];
+export type ReelPace = typeof REEL_PACES[number];
 
 export interface ManuscriptReelContext {
   title: string;
@@ -33,6 +36,7 @@ export interface ManuscriptReelPlan {
   caption: string;
   scenes: ManuscriptReelBeat[];
   soundtrack: ReelSoundtrack;
+  pace: ReelPace;
 }
 
 function sampleProse(content: string, limit: number): string {

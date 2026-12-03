@@ -8,7 +8,7 @@ import type { ExportVideoResult } from '../services/bookVideoEngine';
 import { blobToBase64, CloudService } from '../services/cloud';
 import { assembleReel, countReelAssets, prepareReelAssets, reelRenderSettings } from '../services/manuscriptReelProduction';
 import type { ReelBeatAssets } from '../services/manuscriptReelProduction';
-import { buildManuscriptReelContext, REEL_BEATS, REEL_CALLS_TO_ACTION } from '../services/manuscriptReel';
+import { buildManuscriptReelContext, REEL_BEATS, REEL_CALLS_TO_ACTION, REEL_STYLE_NOTE_LIMIT } from '../services/manuscriptReel';
 import type { ManuscriptReelPlan, ReelCallToAction } from '../services/manuscriptReel';
 import { toDataUri } from '../services/kidsPresets';
 import './manuscriptReelStudio.css';
@@ -36,6 +36,7 @@ export function ManuscriptReelStudio({ project, user, onExportSaved, onClose }: 
   const currentRun = useRef<AbortController | null>(null);
   const [action, setAction] = useState<ReelCallToAction>('discover');
   const [link, setLink] = useState('');
+  const [styleNote, setStyleNote] = useState('');
   const [plan, setPlan] = useState<ManuscriptReelPlan>();
   const [assets, setAssets] = useState<ReelBeatAssets[]>([]);
   const [phase, setPhase] = useState<Phase>();
@@ -86,7 +87,7 @@ export function ManuscriptReelStudio({ project, user, onExportSaved, onClose }: 
           }
         }
         setPhase('planning');
-        script = await generateManuscriptReelPlan(context, action, signal);
+        script = await generateManuscriptReelPlan(context, action, styleNote.trim(), signal);
         signal.throwIfAborted();
         setPlan(script);
       }
@@ -192,6 +193,11 @@ export function ManuscriptReelStudio({ project, user, onExportSaved, onClose }: 
               </label>
               <label>Book link for the caption <span>Optional</span>
                 <input className="editor-input" type="url" autoComplete="url" maxLength={500} placeholder="https://" value={link} onChange={event => setLink(event.target.value)} />
+              </label>
+              <label>Reel style note <span>Optional</span>
+                <textarea className="editor-input" rows={3} maxLength={REEL_STYLE_NOTE_LIMIT}
+                  placeholder="e.g., A moody mystery trailer with cool colors, brisk cuts, and no music."
+                  value={styleNote} onChange={event => setStyleNote(event.target.value)} />
               </label>
             </fieldset>}
 

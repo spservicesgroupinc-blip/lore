@@ -73,7 +73,7 @@
 .reel-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .reel-caption { border-top: 1px solid var(--lore-line); padding-top: 16px; }
 .reel-caption button { justify-self: start; }
-.reel-caption textarea { line-height: 1.5; resize: vertical; }
+.reel-options textarea, .reel-caption textarea { line-height: 1.5; resize: vertical; }
 .reel-specs { margin-top: 6px; }
 .reel-progress { display: grid; gap: 8px; }
 .reel-progress p { display: flex; align-items: center; gap: 8px; font-size: .875rem; }

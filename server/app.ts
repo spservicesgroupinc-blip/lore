@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 import { findPreset } from "../services/models.js";
 import type { ModelTask } from "../services/models.js";
 import { buildReelChatPayload, isReelCallToAction, readReelContext, readReelPlan } from "./manuscriptReel.js";
+import { REEL_STYLE_NOTE_LIMIT } from "../services/manuscriptReel.js";
 import {
   AI_REQUEST_BUDGET_MS,
   IS_SERVERLESS,
@@ -252,7 +253,11 @@ function createAiRouter() {
   const router = express.Router();
 
   router.post("/manuscript-reel", async (req: Request, res: Response) => {
-    const { context: rawContext, callToAction = "discover", model } = req.body || {};
+    const { context: rawContext, callToAction = "discover", styleNote = "", model } = req.body || {};
+    if (typeof styleNote !== "string" || styleNote.length > REEL_STYLE_NOTE_LIMIT) {
+      res.status(400).json({ error: `Keep the reel style note to ${REEL_STYLE_NOTE_LIMIT} characters or fewer.` });
+      return;
+    }
     const context = readReelContext(rawContext);
     if (!context || !isReelCallToAction(callToAction)) {
       res.status(400).json({ error: "Add a written chapter and choose a reader action to create a reel." });
@@ -260,7 +265,7 @@ function createAiRouter() {
     }
     try {
       const preset = resolveAllowedModel("writing", model);
-      const { data, usedModel } = await openRouterChat(preset, buildReelChatPayload(context, callToAction), {
+      const { data, usedModel } = await openRouterChat(preset, buildReelChatPayload(context, callToAction, styleNote.trim()), {
         validateStructuredResult: (result) => { readReelPlan(result, context); },
       });
       const raw = parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content));

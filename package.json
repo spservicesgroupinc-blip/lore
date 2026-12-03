@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
+    "prebuild": "npm run lint:api",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
+    "lint:api": "tsc --noEmit --module NodeNext --skipLibCheck --target ES2022 api/index.ts",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

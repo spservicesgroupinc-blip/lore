@@ -4,7 +4,7 @@ import { decodeBase64AudioBytes } from './bookVideoEngine';
 import type { CameraMotionPreset, MovieRenderSettings, MovieScene } from './bookVideoEngine';
 import { toDataUri } from './kidsPresets';
 import { buildReelArtworkPrompt, REEL_BEATS, REEL_CALLS_TO_ACTION } from './manuscriptReel';
-import type { ManuscriptReelPlan, ReelCallToAction, ReelSoundtrack } from './manuscriptReel';
+import type { ManuscriptReelPlan, ReelCallToAction, ReelPace, ReelSoundtrack } from './manuscriptReel';
 
 export interface ReelBeatAssets {
   art?: { data: string; image: HTMLImageElement };
@@ -16,6 +16,13 @@ const styleByMood: Record<ReelSoundtrack, { accent: string; voice: string }> = {
   warm: { accent: '#ffba98', voice: 'Charon' },
   uplifting: { accent: '#f5d78d', voice: 'Zephyr' },
   minimal: { accent: '#c8e7ff', voice: 'Kore' },
+  none: { accent: '#c8e7ff', voice: 'Kore' },
+};
+
+const sceneTimeByPace: Record<ReelPace, readonly [number, number, number, number, number]> = {
+  brisk: [2.8, 3.4, 3.8, 4.1, 4.1],
+  balanced: [3.4, 4.0, 4.2, 4.5, 4.4],
+  deliberate: [4.1, 4.7, 5.2, 5.5, 4.6],
 };
 
 const maxNarrationSeconds = 6.1;
@@ -109,7 +116,7 @@ export function reelRenderSettings(project: Pick<BookProject, 'title' | 'outline
 export async function assembleReel(plan: ManuscriptReelPlan, assets: ReelBeatAssets[], coverImage?: string) {
   const images = new Map<string, HTMLImageElement>();
   const motions: CameraMotionPreset[] = ['zoom-in', 'pan-right', 'zoom-out', 'zoom-in'];
-  const beats = [3.4, 4.0, 4.2, 4.5];
+  const beats = sceneTimeByPace[plan.pace];
   const scenes: MovieScene[] = plan.scenes.map((beat, index) => {
     const id = `reel-beat-${index}`;
     const { art, voice } = assets[index] ?? {};
@@ -128,7 +135,7 @@ export async function assembleReel(plan: ManuscriptReelPlan, assets: ReelBeatAss
   if (endBackground) images.set('reel-end-card', endBackground.image);
   scenes.push({
     id: 'reel-end-card', kind: 'ending', label: 'Book and call to action', text: '', reelCover: Boolean(cover),
-    durationSec: 4.4, motion: 'zoom-out', textPosition: 'center',
+    durationSec: beats[4], motion: 'zoom-out', textPosition: 'center',
   });
   return { scenes, images };
 }

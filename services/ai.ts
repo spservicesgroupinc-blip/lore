@@ -182,6 +182,9 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
       } else if (response.status === 404) {
         message =
           `AI API route /api/ai/${endpoint} was not found (404). Please redeploy the backend API.`;
+      } else if (response.status === 500 && (response.headers.get('x-vercel-error') === 'FUNCTION_INVOCATION_FAILED'
+          || rawText.includes('FUNCTION_INVOCATION_FAILED'))) {
+        message = 'Lore’s AI server could not start. Try again in a moment.';
       } else if (rawText && !rawText.trimStart().startsWith('<')) {
         message = `${rawText.trim().slice(0, 220)} (${response.status})`;
       } else {
@@ -718,11 +721,12 @@ export const generateSpeech = async (
 export async function generateManuscriptReelPlan(
   context: ManuscriptReelContext,
   callToAction: ReelCallToAction,
+  styleNote: string,
   signal: AbortSignal,
 ): Promise<ManuscriptReelPlan> {
   const model = ModelPreferencesService.getPreferences().writing;
   const { plan } = await postAI<{ plan: ManuscriptReelPlan; usage?: UsagePayload | null }>(
-    'manuscript-reel', { context, callToAction, model }, signal,
+    'manuscript-reel', { context, callToAction, styleNote, model }, signal,
   );
   return plan;
 }
