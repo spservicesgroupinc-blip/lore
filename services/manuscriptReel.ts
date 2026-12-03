@@ -1,5 +1,5 @@
-import type { BookProject } from '../types';
-import { getManuscriptChapters, getManuscriptReadiness } from './manuscript';
+import type { BookProject } from '../types.js';
+import { getManuscriptChapters, getManuscriptReadiness } from './manuscript.js';
 
 export const REEL_BEATS = ['Hook', 'Premise', 'Escalation', 'Payoff tease'] as const;
 export const REEL_CALLS_TO_ACTION = {

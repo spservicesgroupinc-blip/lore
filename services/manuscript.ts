@@ -1,4 +1,4 @@
-import type { BookOutline, BookProject, ChapterContent } from '../types';
+import type { BookOutline, BookProject, ChapterContent } from '../types.js';
 
 export function getChapterGenerationError(chapter: ChapterContent): string | undefined {
   if (chapter.generationError) return chapter.generationError;
