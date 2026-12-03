@@ -332,7 +332,7 @@ export function parseJsonResponse(rawText: string) {
 
 function assertComplete(content: string, finishReason?: string, complete = true) {
   if (finishReason === "length") {
-    throw new OpenRouterError(502, "The model cut short its reply at the output limit. Try a shorter section.", undefined, "invalid_response");
+    throw new OpenRouterError(502, "The model cut short its reply at the output limit. Try a shorter section.", undefined, "output_limit");
   }
   if (finishReason === "content_filter") {
     throw new OpenRouterError(422, "The provider blocked this response. Review the content and try again.", undefined, "content_filtered");
@@ -412,7 +412,11 @@ async function streamedChat(payload: Record<string, unknown>, timeout: number, f
 export function openRouterChat(
   preset: ModelPreset,
   body: Record<string, any>,
-  options: { firstTokenTimeoutMs?: number; validateStructuredResult?: (result: unknown) => void } = {},
+  options: {
+    firstTokenTimeoutMs?: number;
+    validateStructuredResult?: (result: unknown) => void;
+    outputLimitRecovery?: { max_tokens: number; messages: Array<{ role: string; content: string }> };
+  } = {},
 ) {
   const free = isFreeModel(preset.id);
   if (free && body.plugins?.length) {
@@ -426,7 +430,10 @@ export function openRouterChat(
       if (part.type === "input_audio") inputs.add("audio");
     }
   }
+  const recovery = options.outputLimitRecovery;
+  let useRecovery = false;
   return runWithModels(preset, [...inputs], async (model, timeout, params) => {
+    const deadline = Date.now() + timeout;
     const payload: Record<string, any> = {
       ...body, model,
       provider: free ? { max_price: { prompt: 0, completion: 0, request: 0 } } : { sort: "throughput" },
@@ -437,8 +444,23 @@ export function openRouterChat(
       else delete payload.response_format;
     }
     if (params?.length && !params.includes("temperature")) delete payload.temperature;
+    if (payload.reasoning && !params?.includes("reasoning")) delete payload.reasoning;
     const firstTokenTimeout = options.firstTokenTimeoutMs ?? (IS_SERVERLESS ? 22_000 : 32_000);
-    const data = await streamedChat(payload, timeout, Math.min(timeout, firstTokenTimeout));
+    const request = () => {
+      const remaining = deadline - Date.now();
+      const requestBody = useRecovery ? { ...payload, ...recovery } : payload;
+      return streamedChat(requestBody, remaining, Math.min(remaining, firstTokenTimeout));
+    };
+    let data;
+    try {
+      data = await request();
+    } catch (error) {
+      if (!recovery || useRecovery || !(error instanceof OpenRouterError) || error.code !== "output_limit") throw error;
+      useRecovery = true;
+      if (deadline - Date.now() < 6_000) throw error;
+      console.info("OpenRouter retrying a truncated structured reply", { model, maxTokens: recovery.max_tokens });
+      data = await request();
+    }
     if (body.response_format?.type === "json_schema") {
       try {
         const result = parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content));

@@ -265,12 +265,19 @@ function createAiRouter() {
     }
     try {
       const preset = resolveAllowedModel("writing", model);
-      const { data, usedModel } = await openRouterChat(preset, buildReelChatPayload(context, callToAction, styleNote.trim()), {
+      const { payload, outputLimitRecovery } = buildReelChatPayload(context, callToAction, styleNote.trim());
+      const { data, usedModel } = await openRouterChat(preset, payload, {
+        outputLimitRecovery,
         validateStructuredResult: (result) => { readReelPlan(result, context); },
       });
       const raw = parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content));
       res.json({ plan: readReelPlan(raw, context), usage: extractUsage(data, usedModel) });
     } catch (error) {
+      if (error instanceof OpenRouterError && error.code === "output_limit") {
+        error.message = "The AI models ran out of room while finishing your reel plan. Try Generate sales reel again.";
+      } else if (error instanceof OpenRouterError && error.status === 504) {
+        error.message = "The AI models took too long to finish your reel plan. Try Generate sales reel again.";
+      }
       sendAiError(res, error, "Failed to plan the manuscript reel.");
     }
   });

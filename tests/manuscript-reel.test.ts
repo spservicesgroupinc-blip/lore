@@ -109,25 +109,43 @@ const plan = {
   pace: 'balanced',
 };
 
+interface ChatRequest {
+  model: string;
+  messages: Array<{ role: string; content: string }>;
+  max_tokens: number;
+  reasoning?: { effort?: string };
+  response_format?: { json_schema: { schema: { properties: { scenes: { minItems?: number; maxItems?: number } } } } };
+}
+
+function truncatedReelStream(): Response {
+  const partial = { choices: [{ delta: { content: '{"creativeDirection":' } }] };
+  const finish = { choices: [{ finish_reason: 'length' }] };
+  return new Response(`data: ${JSON.stringify(partial)}\n\ndata: ${JSON.stringify(finish)}\n\ndata: [DONE]\n\n`, {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
 test('reel planning API validates sources and recovers from unusable model output', async (t) => {
   const realFetch = globalThis.fetch;
   const oldKey = process.env.OPENROUTER_API_KEY;
   const primary = DEFAULT_MODEL_PREFERENCES.writing;
   const fallback = 'deepseek/deepseek-v4.1-flash';
-  const requests: Array<{ model: string; messages: Array<{ role: string; content: string }>; response_format: unknown }> = [];
+  const requests: ChatRequest[] = [];
   let reply = (_model: string): unknown => plan;
+  let truncates = (_request: ChatRequest) => false;
   process.env.OPENROUTER_API_KEY = 'reel-test-key';
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     if (url.href === 'https://openrouter.ai/api/v1/models') {
       return Response.json({ data: [primary, fallback].map((id) => ({
         id, architecture: { input_modalities: ['text'], output_modalities: ['text'] },
-        supported_parameters: ['response_format', 'structured_outputs', 'temperature'],
+        supported_parameters: ['response_format', 'structured_outputs', 'temperature', ...(id === primary ? ['reasoning'] : [])],
       })) });
     }
     assert.equal(url.href, 'https://openrouter.ai/api/v1/chat/completions');
     const body = JSON.parse(String(init?.body));
     requests.push(body);
+    if (truncates(body)) return truncatedReelStream();
     return Response.json({
       choices: [{ message: { content: JSON.stringify(reply(body.model)) }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 120, completion_tokens: 80, cost: 0 },
@@ -225,5 +243,50 @@ test('reel planning API validates sources and recovers from unusable model outpu
     assert.match(failure.error, /reel|model|result/i);
     assert.equal(failure.plan, undefined);
     assert.deepEqual(requests.splice(0).map(({ model }) => model), [primary, fallback]);
+  });
+
+  await t.test('retries a truncated stream on the same model with more room and the same campaign', async () => {
+    const styleNote = 'Use a quiet, low-light palette and favor wide shots.';
+    reply = () => plan;
+    truncates = request => request.model !== primary || request.max_tokens < 12_288;
+    const response = await post({ context, model: primary, callToAction: 'discover', styleNote });
+    const [initial, rescue, ...others] = requests.splice(0);
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).plan, plan);
+    assert.equal(others.length, 0);
+    assert.equal(initial.model, primary);
+    assert.equal(rescue.model, primary);
+    assert.equal(initial.max_tokens, 8192);
+    assert.equal(rescue.max_tokens, 12_288);
+    assert.equal(initial.reasoning?.effort, 'low');
+    assert.equal(rescue.reasoning?.effort, 'low');
+    assert.notDeepEqual(rescue.messages, initial.messages);
+
+    for (const request of [initial, rescue]) {
+      const schema = request.response_format?.json_schema.schema.properties.scenes;
+      assert.equal(schema?.minItems, 4);
+      assert.equal(schema?.maxItems, 4);
+      const message = request.messages.find(({ role }) => role === 'user');
+      assert.ok(message);
+      const prompt = JSON.parse(message.content);
+      assert.deepEqual(prompt.campaign, { readerAction: 'Discover the book', styleNote });
+      assert.deepEqual(prompt.manuscript, context);
+    }
+  });
+
+  await t.test('reports a reel planning error if compatible models still cut the result short', async () => {
+    truncates = () => true;
+    const response = await post({ context, model: primary });
+    const attempts = requests.splice(0);
+
+    assert.equal(response.status, 502);
+    const failure = await response.json();
+    assert.match(failure.error, /reel/i);
+    assert.doesNotMatch(failure.error, /shorter (section|manuscript)/i);
+    assert.equal(failure.plan, undefined);
+    const fallbackRequests = attempts.filter(request => request.model === fallback);
+    assert.ok(fallbackRequests.length > 0);
+    for (const request of fallbackRequests) assert.equal(request.reasoning, undefined);
   });
 });
