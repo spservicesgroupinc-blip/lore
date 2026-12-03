@@ -27,6 +27,7 @@ interface ProjectEditorProps {
   navigationGuard: React.RefObject<((proceed: () => void, stay?: () => void) => void) | null>;
   user?: User;
   onOpenModels?: () => void;
+  onOpenSalesReel: () => void;
   onPhoneExport?: () => void;
   phoneChapterPositions?: Map<string, number>;
   onExportSaved?: (record: CloudExportRecord) => void;
@@ -57,6 +58,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   navigationGuard,
   user,
   onOpenModels,
+  onOpenSalesReel,
   onPhoneExport,
   phoneChapterPositions,
   onExportSaved
@@ -383,6 +385,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
             isGenerationBusy={isGenerationBusy || pendingAction === 'outline'}
             navigationGuard={navigationGuard}
             onOpenModels={onOpenModels}
+            onOpenSalesReel={onOpenSalesReel}
             phoneChapterPositions={phoneChapterPositions}
             user={user}
             authorName={effectiveAuthorName}

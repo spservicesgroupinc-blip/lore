@@ -1,11 +1,10 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { ChapterContent, BookOutline, BookProject, CloudExportRecord, User } from '../types';
+import { ChapterContent, BookOutline, CloudExportRecord, User } from '../types';
 import { ChevronLeft, ChevronRight, Loader2, Download, PenLine, Save, Play, Square, FileText, FileDown, Film, Image as ImageIcon, Wand2, Menu, ChevronDown, Ellipsis, Settings, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { generateSpeech, generateImage, refineChapterText } from '../services/ai';
 import { Notification } from './Notification';
-import { CartoonMovieStudio } from './CartoonMovieStudio';
 import { CloudService, isSafeDriveUrl } from '../services/cloud';
 import {
   exportBookToPdf,
@@ -37,6 +36,7 @@ interface BookReaderProps {
   onAuthorNameChange?: (name: string) => void;
   onExportSaved?: (record: CloudExportRecord) => void;
   onOpenModels?: () => void;
+  onOpenSalesReel: () => void;
   phoneChapterPositions?: Map<string, number>;
 }
 
@@ -128,6 +128,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
   onAuthorNameChange,
   onExportSaved,
   onOpenModels,
+  onOpenSalesReel,
   phoneChapterPositions
 }) => {
   const isMobileViewport = usePhoneLayout();
@@ -153,10 +154,9 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const [isChapterImageGenerating, setIsChapterImageGenerating] = useState(false);
   const [notification, setNotification] = useState<{message: string, type: 'error' | 'success'} | null>(null);
   
-  // PDF, DOCX & Animated Video State
+  // Manuscript document exports
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
-  const [showMovieStudio, setShowMovieStudio] = useState(false);
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -526,29 +526,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
           onDiscard={() => finishNavigation(false)} onSave={() => finishNavigation(true)} />
       )}
 
-      {showMovieStudio && (
-        <CartoonMovieStudio
-          project={
-            {
-              id: projectId || 'reader-video',
-              title: outline.title,
-              lastModified: Date.now(),
-              sources: [],
-              outline,
-              chapters: readiness.chapters,
-              currentStep: 2,
-              audioVoice: selectedVoice,
-              authorName,
-              bookType: 'standard',
-            } as BookProject
-          }
-          user={user}
-          onExportSaved={onExportSaved}
-          onClose={() => setShowMovieStudio(false)}
-          onVoiceChange={onVoiceChange}
-        />
-      )}
-
       {(isExportingPdf || isExportingDocx) && (
         <div className="fixed inset-0 z-[9999] bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center px-6 text-center">
           <Loader2 size={48} className="animate-spin text-blue-600 mb-4" />
@@ -627,12 +604,14 @@ export const BookReader: React.FC<BookReaderProps> = ({
                       </div>
                     </details>
                     {readiness.chapters.length > 0 && (
-                      <button type="button" className="editor-tool-button" onClick={() => {
-                        stopAudio();
-                        setShowMovieStudio(true);
+                      <button type="button" className="editor-tool-button" aria-haspopup="dialog" onClick={() => {
                         exportMenuRef.current?.removeAttribute('open');
+                        requestChapterNavigation(() => {
+                          stopAudio();
+                          onOpenSalesReel();
+                        });
                       }}>
-                        <Film size={16} aria-hidden="true" /> <span>Video</span>
+                        <Film size={16} aria-hidden="true" /> <span>Sales reel</span>
                       </button>
                     )}
                   </div>

@@ -3,6 +3,7 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { findPreset } from "../services/models.js";
 import type { ModelTask } from "../services/models.js";
+import { buildReelChatPayload, isReelCallToAction, readReelContext, readReelPlan } from "./manuscriptReel.js";
 import {
   AI_REQUEST_BUDGET_MS,
   IS_SERVERLESS,
@@ -249,6 +250,25 @@ function clampInt(value: unknown, min: number, max: number, fallback: number) {
 
 function createAiRouter() {
   const router = express.Router();
+
+  router.post("/manuscript-reel", async (req: Request, res: Response) => {
+    const { context: rawContext, callToAction = "discover", model } = req.body || {};
+    const context = readReelContext(rawContext);
+    if (!context || !isReelCallToAction(callToAction)) {
+      res.status(400).json({ error: "Add a written chapter and choose a reader action to create a reel." });
+      return;
+    }
+    try {
+      const preset = resolveAllowedModel("writing", model);
+      const { data, usedModel } = await openRouterChat(preset, buildReelChatPayload(context, callToAction), {
+        validateStructuredResult: (result) => { readReelPlan(result, context); },
+      });
+      const raw = parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content));
+      res.json({ plan: readReelPlan(raw, context), usage: extractUsage(data, usedModel) });
+    } catch (error) {
+      sendAiError(res, error, "Failed to plan the manuscript reel.");
+    }
+  });
 
   // 0. Conversational book-planning agent. Returns a structured plan the client
   // can approve and hand to the existing outline/chapter pipeline.

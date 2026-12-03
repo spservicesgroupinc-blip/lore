@@ -5,6 +5,7 @@ import {
   toDataUri,
 } from './kidsPresets';
 import { stripChapterPrefix, stripLeadingDuplicateHeading } from './pdfExporter';
+import { drawReelOverlay } from './manuscriptReelFrames';
 
 export type VideoAspectPreset = '16:9' | '9:16' | '1:1';
 
@@ -20,7 +21,8 @@ export type SceneTransitionStyle = 'iris' | 'page-turn' | 'dissolve' | 'slide';
 
 export type ParticleTheme = 'fireflies' | 'sparkles' | 'petals' | 'snow' | 'none';
 
-export type MusicMood = 'lullaby' | 'playful' | 'adventure' | 'none';
+type ReelMusicMood = 'suspense' | 'warm' | 'uplifting' | 'minimal';
+export type MusicMood = 'lullaby' | 'playful' | 'adventure' | 'none' | ReelMusicMood;
 
 export interface MovieScene {
   id: string;
@@ -35,6 +37,9 @@ export interface MovieScene {
   audioBuffer?: AudioBuffer;
   audioVoiceKey?: string;
   palette?: ImageBandPalette;
+  reelHeadline?: string;
+  reelCover?: boolean;
+  reelNarrationRate?: number;
 }
 
 export interface MovieRenderSettings {
@@ -46,7 +51,10 @@ export interface MovieRenderSettings {
   fontFamily: ChildrensFontFamily;
   title: string;
   authorName: string;
+  reel?: { cta: string; accent: string };
 }
+
+export const REEL_VIDEO_SIZE = { width: 1080, height: 1920 };
 
 export const VIDEO_ASPECT_SPECS: Record<
   VideoAspectPreset,
@@ -382,6 +390,15 @@ export async function decodeSpeechBase64ToAudioBuffer(
  * Pure Web Audio API cozy storybook background music synthesizer.
  * Zero external audio URLs; routes cleanly to speakers and/or MediaRecorder audio stream.
  */
+const REEL_MUSIC: Record<ReelMusicMood, { intervalMs: number; chords: number[][]; pulse: number; sparse?: boolean }> = {
+  suspense: { intervalMs: 450, chords: [[38, 50, 57, 60], [34, 46, 53, 57], [36, 48, 55, 58], [33, 45, 52, 58]], pulse: 0.23 },
+  warm: { intervalMs: 520, chords: [[41, 57, 60, 64], [40, 55, 60, 67], [38, 53, 57, 64], [43, 55, 62, 67]], pulse: 0.08 },
+  uplifting: { intervalMs: 360, chords: [[36, 52, 55, 62], [43, 55, 59, 62], [45, 57, 60, 64], [41, 53, 57, 60]], pulse: 0.17 },
+  minimal: { intervalMs: 660, chords: [[38, 53, 57, 60], [41, 53, 60, 64], [36, 52, 55, 62], [43, 55, 58, 62]], pulse: 0.035, sparse: true },
+};
+
+const midiFrequency = (pitch: number) => 440 * Math.pow(2, (pitch - 69) / 12);
+
 export class StorybookMusicEngine {
   private ctx: AudioContext;
   private masterGain: GainNode;
@@ -408,8 +425,9 @@ export class StorybookMusicEngine {
     this.masterGain.gain.setValueAtTime(0.0001, now);
     this.masterGain.gain.linearRampToValueAtTime(this.baseVolume, now + 0.7);
 
-    const intervalMs =
-      this.mood === 'playful' ? 320 : this.mood === 'adventure' ? 420 : 540;
+    const reelScore = REEL_MUSIC[this.mood as ReelMusicMood];
+    const intervalMs = reelScore?.intervalMs ??
+      (this.mood === 'playful' ? 320 : this.mood === 'adventure' ? 420 : 540);
 
     this.triggerStep();
     this.timerId = window.setInterval(() => {
@@ -446,7 +464,8 @@ export class StorybookMusicEngine {
     duration: number,
     volume: number,
     type: OscillatorType = 'sine',
-    delaySec = 0
+    delaySec = 0,
+    attackSec = 0.03
   ) {
     if (!this.running) return;
     const start = this.ctx.currentTime + delaySec;
@@ -461,7 +480,7 @@ export class StorybookMusicEngine {
     filter.frequency.setValueAtTime(type === 'triangle' ? 1800 : 2400, start);
 
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + 0.03);
+    gain.gain.linearRampToValueAtTime(volume, start + attackSec);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(filter);
@@ -474,6 +493,22 @@ export class StorybookMusicEngine {
 
   private triggerStep() {
     const s = this.step++;
+    const reelScore = REEL_MUSIC[this.mood as ReelMusicMood];
+    if (reelScore) {
+      const beat = s % 4;
+      const chord = reelScore.chords[Math.floor(s / 4) % reelScore.chords.length];
+      const beatSec = reelScore.intervalMs / 1000;
+      if (beat === 0) {
+        this.playTone(midiFrequency(chord[0]), beatSec * 4.2, 0.33, 'sine', 0, 0.16);
+        this.playTone(midiFrequency(chord[2]), beatSec * 4.1, 0.1, 'triangle', 0.04, 0.45);
+      }
+      if ((!reelScore.sparse && beat !== 2) || (reelScore.sparse && beat === 2)) {
+        const note = chord[[1, 3, 2, 1][beat]] + 12;
+        this.playTone(midiFrequency(note), beatSec * 2.1, 0.15, 'sine', 0.04, 0.08);
+      }
+      if (beat === 0 || beat === 2) this.playTone(58, 0.22, reelScore.pulse, 'sine');
+      return;
+    }
     if (this.mood === 'lullaby') {
       // Warm F major pentatonic celesta lullaby
       const melody = [
@@ -1103,6 +1138,14 @@ export function renderAnimatedMovieFrame(
 
   const pos = resolveTimelinePosition(scenes, globalTimeSec);
   const currentScene = scenes[pos.sceneIndex];
+  if (settings.reel) {
+    const image = images.get(currentScene.id);
+    if (image && (currentScene.kind !== 'ending' || !currentScene.reelCover)) {
+      drawAnimatedSceneArtwork(ctx, image, w, h, currentScene.motion, pos.localProgress, pos.sceneIndex);
+    }
+    drawReelOverlay(ctx, currentScene, settings, image, pos);
+    return pos;
+  }
   const prevScene = pos.sceneIndex > 0 ? scenes[pos.sceneIndex - 1] : null;
   const TRANSITION_SEC = 0.65;
 
@@ -1214,26 +1257,24 @@ export function renderAnimatedMovieFrame(
   return pos;
 }
 
-export function pickSupportedVideoMimeType(): { mimeType: string; extension: 'mp4' | 'webm' } {
+function getSupportedVideoMimeTypes(reel = false) {
   if (typeof MediaRecorder === 'undefined') {
-    throw new Error('Your browser does not support video recording (MediaRecorder). Try Chrome, Edge, or Safari.');
+    throw new Error('Your browser does not support video recording. Try Chrome, Edge, or Safari.');
   }
-
-  const candidates: Array<{ mimeType: string; extension: 'mp4' | 'webm' }> = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extension: 'mp4' },
-    { mimeType: 'video/mp4', extension: 'mp4' },
-    { mimeType: 'video/webm;codecs=vp9,opus', extension: 'webm' },
-    { mimeType: 'video/webm;codecs=vp8,opus', extension: 'webm' },
-    { mimeType: 'video/webm', extension: 'webm' },
+  const h264 = reel ? 'avc1.42002A' : 'avc1.42E01E';
+  const candidates = [
+    `video/mp4;codecs=${h264},mp4a.40.2`,
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
   ];
+  return [...candidates.filter(candidate => MediaRecorder.isTypeSupported(candidate)), ''];
+}
 
-  for (const candidate of candidates) {
-    if (MediaRecorder.isTypeSupported(candidate.mimeType)) {
-      return candidate;
-    }
-  }
-
-  return { mimeType: '', extension: 'webm' };
+export function pickSupportedVideoMimeType(): { mimeType: string; extension: 'mp4' | 'webm' } {
+  const [mimeType] = getSupportedVideoMimeTypes();
+  return { mimeType, extension: mimeType.startsWith('video/mp4') ? 'mp4' : 'webm' };
 }
 
 export interface ExportVideoResult {
@@ -1252,226 +1293,220 @@ export interface ExportVideoProgress {
   percent: number;
 }
 
-/**
- * Renders and records the full animated cartoon movie (video + mixed narration & cozy soundtrack)
- * directly in the browser using Canvas captureStream + Web Audio MediaStreamDestination + MediaRecorder.
- */
+interface ExportOptions {
+  onProgress?: (progress: ExportVideoProgress) => void;
+  signal?: AbortSignal;
+  monitorSpeakers?: boolean;
+  audioContext?: AudioContext;
+}
+
+/** Records the composed video and its audio mix in the browser. */
 export async function exportAnimatedMovieVideo(
   canvas: HTMLCanvasElement,
   scenes: MovieScene[],
   images: Map<string, HTMLImageElement>,
   settings: MovieRenderSettings,
-  options?: {
-    onProgress?: (progress: ExportVideoProgress) => void;
-    signal?: AbortSignal;
-    monitorSpeakers?: boolean;
-  }
+  options?: ExportOptions,
 ): Promise<ExportVideoResult> {
-  if (scenes.length === 0) {
-    throw new Error('No scenes available to render.');
+  if (scenes.length === 0) throw new Error('No scenes available to render.');
+  if (options?.signal?.aborted) throw new Error('Video rendering cancelled.');
+  if (typeof canvas.captureStream !== 'function') {
+    throw new Error('This browser cannot record the video canvas. Try Chrome, Edge, or Safari.');
   }
+  if (settings.reel && document.hidden) throw new Error('Keep this tab open while the reel renders.');
 
-  const { mimeType, extension } = pickSupportedVideoMimeType();
-  const totalSec = getTotalMovieDurationSec(scenes);
-
-  const spec = VIDEO_ASPECT_SPECS[settings.aspect];
+  const mimeTypes = getSupportedVideoMimeTypes(Boolean(settings.reel));
+  const spec = settings.reel ? REEL_VIDEO_SIZE : VIDEO_ASPECT_SPECS[settings.aspect];
   canvas.width = spec.width;
   canvas.height = spec.height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Unable to initialize canvas video renderer.');
-  }
+  if (!ctx) throw new Error('Unable to initialize the video renderer.');
 
-  // Build Web Audio graph routed into MediaStreamAudioDestinationNode
-  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-  const audioCtx = new AudioCtx();
-  if (audioCtx.state === 'suspended') {
-    await audioCtx.resume();
-  }
+  const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!options?.audioContext && !AudioCtx) throw new Error('This browser does not support audio mixing.');
+  const audioCtx = options?.audioContext ?? new AudioCtx();
+  const activeTracks: MediaStreamTrack[] = [];
+  const activeSources: AudioBufferSourceNode[] = [];
+  let music: StorybookMusicEngine | undefined;
 
-  const mixDestination = audioCtx.createMediaStreamDestination();
-  const masterBus = audioCtx.createGain();
-  masterBus.gain.value = 1.0;
-  masterBus.connect(mixDestination);
-  if (options?.monitorSpeakers) {
-    masterBus.connect(audioCtx.destination);
-  }
+  try {
+    if (audioCtx.state !== 'running') await resumeRecordingAudio(audioCtx, options?.signal);
+    if (options?.signal?.aborted) throw new Error('Video rendering cancelled.');
 
-  // Keep a silent anchor tone so the audio track always has active frames even in silent gaps
-  const keepAliveOsc = audioCtx.createOscillator();
-  const keepAliveGain = audioCtx.createGain();
-  keepAliveGain.gain.value = 0.00001;
-  keepAliveOsc.connect(keepAliveGain);
-  keepAliveGain.connect(masterBus);
-  keepAliveOsc.start();
+    const mixDestination = audioCtx.createMediaStreamDestination();
+    activeTracks.push(...mixDestination.stream.getAudioTracks());
+    const masterBus = audioCtx.createGain();
+    masterBus.connect(mixDestination);
+    if (options?.monitorSpeakers) masterBus.connect(audioCtx.destination);
 
-  const musicEngine = new StorybookMusicEngine(
-    audioCtx,
-    masterBus,
-    settings.musicMood
-  );
+    // Keep the audio track active through pauses between narration clips.
+    const anchor = audioCtx.createOscillator();
+    const anchorGain = audioCtx.createGain();
+    anchorGain.gain.value = 0.00001;
+    anchor.connect(anchorGain).connect(masterBus);
+    anchor.start();
 
-  // Combine video + audio streams
-  const videoStream = canvas.captureStream(30);
-  const combinedStream = new MediaStream([
-    ...videoStream.getVideoTracks(),
-    ...mixDestination.stream.getAudioTracks(),
-  ]);
-
-  const chunks: BlobPart[] = [];
-  const recorder = mimeType
-    ? new MediaRecorder(combinedStream, {
-        mimeType,
-        videoBitsPerSecond: 5_000_000,
-        audioBitsPerSecond: 128_000,
-      })
-    : new MediaRecorder(combinedStream);
-
-  recorder.ondataavailable = (event) => {
-    if (event.data && event.data.size > 0) {
-      chunks.push(event.data);
-    }
-  };
-
-  const activeAudioSources: AudioBufferSourceNode[] = [];
-  let rafId: number | null = null;
-  let lastTriggeredScene = -1;
-
-  const cleanup = () => {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    musicEngine.stop();
-    activeAudioSources.forEach((src) => {
-      try {
-        src.stop();
-      } catch {
-        // Ignore
-      }
+    renderAnimatedMovieFrame(ctx, scenes, images, settings, 0);
+    activeTracks.push(...canvas.captureStream(30).getVideoTracks());
+    music = new StorybookMusicEngine(audioCtx, masterBus, settings.musicMood);
+    const recorder = startMovieRecorder(new MediaStream(activeTracks), mimeTypes, Boolean(settings.reel));
+    return await recordMovieFrames(recorder, ctx, scenes, images, settings, {
+      audioCtx, masterBus, music, activeSources,
+    }, options);
+  } finally {
+    music?.stop();
+    activeSources.forEach(source => {
+      source.onended = null;
+      try { source.stop(); } catch { /* The source already stopped. */ }
     });
+    activeTracks.forEach(track => track.stop());
+    if (audioCtx.state !== 'closed') void audioCtx.close().catch(() => {});
+  }
+}
+
+function resumeRecordingAudio(audioCtx: AudioContext, signal?: AbortSignal) {
+  let timeout = 0;
+  let abort: (() => void) | undefined;
+  const ready = new Promise<void>((resolve, reject) => {
+    abort = () => reject(new Error('Video rendering cancelled.'));
+    timeout = window.setTimeout(() => reject(new Error('Audio could not start. Tap Render again to enable audio.')), 5000);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+    else void audioCtx.resume().then(resolve, reject);
+  });
+  return ready.finally(() => {
+    window.clearTimeout(timeout);
+    if (abort) signal?.removeEventListener('abort', abort);
+  });
+}
+
+function startMovieRecorder(stream: MediaStream, mimeTypes: string[], reel: boolean) {
+  for (const mimeType of mimeTypes) {
     try {
-      keepAliveOsc.stop();
+      const recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: reel ? 8_000_000 : 5_000_000,
+        audioBitsPerSecond: 128_000,
+      });
+      recorder.start();
+      return recorder;
     } catch {
-      // Ignore
+      // A codec can report support before the browser opens its encoder.
     }
-    videoStream.getTracks().forEach((t) => t.stop());
-    mixDestination.stream.getTracks().forEach((t) => t.stop());
-    audioCtx.close().catch(() => {});
-  };
+  }
+  throw new Error('The browser could not start a video encoder. Close other open videos and try again.');
+}
 
+function recordMovieFrames(
+  recorder: MediaRecorder,
+  ctx: CanvasRenderingContext2D,
+  scenes: MovieScene[],
+  images: Map<string, HTMLImageElement>,
+  settings: MovieRenderSettings,
+  audio: { audioCtx: AudioContext; masterBus: GainNode; music: StorybookMusicEngine; activeSources: AudioBufferSourceNode[] },
+  options?: ExportOptions,
+): Promise<ExportVideoResult> {
+  const { audioCtx, masterBus, music, activeSources } = audio;
+  const totalSec = getTotalMovieDurationSec(scenes);
   return new Promise<ExportVideoResult>((resolve, reject) => {
+    const chunks: Blob[] = [];
     let finished = false;
+    let rafId = 0;
+    let lastTriggeredScene = -1;
+    let lastPercent = -1;
+    let reachedEnd = false;
+    const startPerfMs = performance.now();
+    const timeout = window.setTimeout(() => fail(new Error('The video encoder did not finish. Try rendering again.')), (totalSec + 12) * 1000);
 
-    const abortHandler = () => {
-      if (finished) return;
-      finished = true;
-      try {
-        if (recorder.state !== 'inactive') recorder.stop();
-      } catch {
-        // Ignore
-      }
-      cleanup();
-      reject(new Error('Video rendering cancelled.'));
+    const abort = () => fail(new Error('Video rendering cancelled.'));
+    const checkVisibility = () => {
+      if (settings.reel && document.hidden) fail(new Error('Rendering stopped when this tab was hidden. Keep it open and try again.'));
     };
 
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        cleanup();
-        reject(new Error('Video rendering cancelled.'));
+    function releaseListeners() {
+      finished = true;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', checkVisibility);
+      options?.signal?.removeEventListener('abort', abort);
+      recorder.onstop = null;
+      recorder.onerror = null;
+      recorder.ondataavailable = null;
+    }
+
+    function fail(error: unknown) {
+      if (finished) return;
+      releaseListeners();
+      try { if (recorder.state !== 'inactive') recorder.stop(); } catch { /* The encoder already stopped. */ }
+      reject(error);
+    }
+
+    recorder.ondataavailable = ({ data }) => { if (data.size > 0) chunks.push(data); };
+    recorder.onerror = () => fail(new Error('The video encoder encountered an error. Try rendering again.'));
+    recorder.onstop = () => {
+      if (!reachedEnd || chunks.length === 0) {
+        fail(new Error('Video recording ended before a complete file was available. Try rendering again.'));
         return;
       }
-      options.signal.addEventListener('abort', abortHandler, { once: true });
-    }
-
-    recorder.onerror = () => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      reject(new Error('Video encoder encountered an error while recording.'));
-    };
-
-    recorder.onstop = () => {
-      if (finished) return;
-      finished = true;
-      if (options?.signal) {
-        options.signal.removeEventListener('abort', abortHandler);
-      }
-      cleanup();
-      const finalMime = recorder.mimeType || mimeType || 'video/webm';
+      releaseListeners();
+      const finalMime = chunks[0].type || recorder.mimeType || 'video/webm';
       const blob = new Blob(chunks, { type: finalMime });
-      const url = URL.createObjectURL(blob);
       resolve({
-        blob,
-        url,
-        extension,
+        blob, url: URL.createObjectURL(blob),
+        extension: finalMime.startsWith('video/mp4') ? 'mp4' : 'webm',
         mimeType: finalMime,
         durationSec: totalSec,
       });
     };
 
-    // Draw frame 0 before starting recorder so the first frame is crisp
-    renderAnimatedMovieFrame(ctx, scenes, images, settings, 0);
-
-    musicEngine.start();
-    recorder.start(250);
-
-    const startPerfMs = performance.now();
-
     const tick = () => {
       if (finished) return;
       const elapsedSec = (performance.now() - startPerfMs) / 1000;
       const clampedSec = Math.min(totalSec, elapsedSec);
-
-      const pos = renderAnimatedMovieFrame(
-        ctx,
-        scenes,
-        images,
-        settings,
-        clampedSec
-      );
-
-      // Trigger scene narration audio right when entering a new scene
-      if (pos.sceneIndex !== lastTriggeredScene) {
-        lastTriggeredScene = pos.sceneIndex;
-        const scene = scenes[pos.sceneIndex];
-        if (scene?.audioBuffer) {
-          musicEngine.setDucked(true);
-          const src = audioCtx.createBufferSource();
-          src.buffer = scene.audioBuffer;
-          src.connect(masterBus);
-          src.onended = () => {
-            musicEngine.setDucked(false);
-          };
-          src.start(audioCtx.currentTime + 0.15);
-          activeAudioSources.push(src);
-        } else {
-          musicEngine.setDucked(false);
+      try {
+        const { sceneIndex } = renderAnimatedMovieFrame(ctx, scenes, images, settings, clampedSec);
+        if (sceneIndex !== lastTriggeredScene) {
+          lastTriggeredScene = sceneIndex;
+          const { audioBuffer } = scenes[sceneIndex];
+          music.setDucked(Boolean(audioBuffer));
+          if (audioBuffer) {
+            const source = audioCtx.createBufferSource();
+            source.buffer = audioBuffer;
+            if (settings.reel) source.playbackRate.value = scenes[sceneIndex].reelNarrationRate ?? 1;
+            source.connect(masterBus);
+            source.onended = () => { if (lastTriggeredScene === sceneIndex) music.setDucked(false); };
+            source.start(audioCtx.currentTime + (settings.reel ? 0.07 : 0.15));
+            activeSources.push(source);
+          }
         }
-      }
-
-      if (options?.onProgress) {
-        options.onProgress({
-          elapsedSec: clampedSec,
-          totalSec,
-          sceneIndex: pos.sceneIndex,
-          sceneCount: scenes.length,
-          percent: totalSec > 0 ? Math.min(100, Math.round((clampedSec / totalSec) * 100)) : 100,
-        });
-      }
-
-      if (elapsedSec >= totalSec) {
-        musicEngine.stop();
-        if (recorder.state !== 'inactive') {
+        const percent = Math.floor((clampedSec / totalSec) * 100);
+        if (percent !== lastPercent) {
+          lastPercent = percent;
+          options?.onProgress?.({ elapsedSec: clampedSec, totalSec, sceneIndex, sceneCount: scenes.length, percent });
+        }
+        if (elapsedSec >= totalSec) {
+          reachedEnd = true;
           recorder.stop();
+          return;
         }
-        return;
+        rafId = requestAnimationFrame(tick);
+      } catch (error) {
+        fail(error);
       }
-
-      rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    options?.signal?.addEventListener('abort', abort, { once: true });
+    document.addEventListener('visibilitychange', checkVisibility);
+    if (options?.signal?.aborted) abort();
+    else checkVisibility();
+    if (!finished) {
+      try {
+        music.start();
+        rafId = requestAnimationFrame(tick);
+      } catch (error) {
+        fail(error);
+      }
+    }
   });
 }
 

@@ -19,6 +19,7 @@ import {
 import { Dashboard, type LibraryPosition } from './components/Dashboard';
 import { BookExportSheet, type DownloadProof } from './components/BookExportSheet';
 import { CartoonMovieStudio } from './components/CartoonMovieStudio';
+import { ManuscriptReelStudio } from './components/ManuscriptReelStudio';
 import { isPhoneLayout, usePhoneLayout, usePhoneViewport } from './hooks/usePhoneLayout';
 import { cancelTopDialog } from './hooks/useModalDialog';
 import { ProjectEditor } from './components/ProjectEditor';
@@ -85,7 +86,7 @@ const App: React.FC = () => {
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const [previewPictureId, setPreviewPictureId] = useState<string | null>(null);
   const [phoneExport, setPhoneExport] = useState<{ id: string; downloadProof?: DownloadProof } | null>(null);
-  const [phoneVideoId, setPhoneVideoId] = useState<string | null>(null);
+  const [videoProjectId, setVideoProjectId] = useState<string | null>(null);
   const [readyPictureId, setReadyPictureId] = useState<string | null>(null);
   const [pictureDraftId, setPictureDraftId] = useState<string | null>(null);
   const [pictureEditTarget, setPictureEditTarget] = useState<{ id: string; pageId: string } | null>(null);
@@ -1229,7 +1230,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setPictureDraftId(null);
     setPictureEditTarget(null);
     setPhoneExport(null);
-    setPhoneVideoId(null);
+    setVideoProjectId(null);
     mobileLibraryPosition.current = null;
     phoneChapterPositions.current.clear();
     phonePagePositions.current.clear();
@@ -1351,7 +1352,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setPictureDraftId(null);
     setPictureEditTarget(null);
     setPhoneExport(null);
-    setPhoneVideoId(null);
+    setVideoProjectId(null);
     mobileLibraryPosition.current = null;
     phoneChapterPositions.current.clear();
     phonePagePositions.current.clear();
@@ -1549,7 +1550,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const readyPicture = projects.find((project) => project.id === readyPictureId);
   const previewPicture = projects.find((project) => project.id === previewPictureId);
   const exportingBook = projects.find(({ id }) => id === phoneExport?.id);
-  const videoBook = projects.find(({ id }) => id === phoneVideoId);
+  const videoBook = projects.find(({ id }) => id === videoProjectId);
 
   if (!isLoaded || isLoggingIn) {
     return (
@@ -1625,6 +1626,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               isGeneratingGlobal={generatingProjectId === activeProject.id}
               isGenerationBusy={generatingProjectId !== null}
               navigationGuard={manuscriptNavigationRef}
+              onOpenSalesReel={() => setVideoProjectId(activeProject.id)}
               phoneChapterPositions={phoneChapterPositions.current}
               onPhoneExport={phone ? () => setPhoneExport({ id: activeProject.id }) : undefined}
               user={user}
@@ -1689,13 +1691,17 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
       )}
       {user && phoneExport && exportingBook && (
         <BookExportSheet project={exportingBook} user={user} downloadProof={phoneExport.downloadProof}
-          onClose={() => setPhoneExport(null)} onVideo={() => setPhoneVideoId(exportingBook.id)} onExportSaved={handleExportSaved} />
+          onClose={() => setPhoneExport(null)} onVideo={() => setVideoProjectId(exportingBook.id)} onExportSaved={handleExportSaved} />
       )}
-      {user && videoBook && (
-        <CartoonMovieStudio project={videoBook.bookType === 'childrens' ? videoBook : { ...videoBook, chapters: getManuscriptReadiness(videoBook).chapters }}
-          user={user} onExportSaved={handleExportSaved} onClose={() => setPhoneVideoId(null)}
+      {user && videoBook && (videoBook.bookType === 'childrens' ? (
+        <CartoonMovieStudio key={videoBook.id} project={videoBook}
+          user={user} onExportSaved={handleExportSaved} onClose={() => setVideoProjectId(null)}
           onVoiceChange={(voice) => handlePatchProject(videoBook.id, (latest) => ({ ...latest, audioVoice: voice }))} />
-      )}
+      ) : (
+        <ManuscriptReelStudio key={videoBook.id}
+          project={{ ...videoBook, authorName: videoBook.authorName ?? getUserDefaultAuthorName(user) }}
+          user={user} onExportSaved={handleExportSaved} onClose={() => setVideoProjectId(null)} />
+      ))}
       {user && (
         <BookAgentChat
           open={isAgentOpen}

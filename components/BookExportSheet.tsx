@@ -155,8 +155,8 @@ export function BookExportSheet({ project, user, downloadProof, onClose, onVideo
           </LibraryAction>
           {feedback('docs')}
         </div>
-        <LibraryAction icon={<Film size={18} />} description="Choose scenes, narration, and video format" disabled={!canExport || busy} onClick={onVideo}>
-          Export video
+        <LibraryAction icon={<Film size={18} />} description={picture ? 'Choose scenes, narration, and video format' : 'Create a short social ad from your manuscript'} disabled={!canExport || busy} onClick={onVideo}>
+          {picture ? 'Export video' : 'Sales reel'}
         </LibraryAction>
       </div>
     </LibraryDialog>

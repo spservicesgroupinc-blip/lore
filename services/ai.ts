@@ -18,6 +18,7 @@ import {
 import { PricingService } from './pricing';
 import { ModelPreferencesService } from './models';
 import { ImageAspectRatio } from './kidsPresets';
+import type { ManuscriptReelContext, ManuscriptReelPlan, ReelCallToAction } from './manuscriptReel';
 
 export interface TrendResult {
   summary?: string;
@@ -140,9 +141,11 @@ async function prepareSourcesForApi(sources: Source[]): Promise<Source[]> {
 
 async function postAI<T extends { usage?: UsagePayload | null }>(
   endpoint: string,
-  payload: unknown = {}
+  payload: unknown = {},
+  cancellation?: AbortSignal,
 ): Promise<T> {
-  const signal = AbortSignal.timeout(130_000);
+  const timeout = AbortSignal.timeout(130_000);
+  const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
   let response: Response;
   let rawText: string;
   try {
@@ -154,7 +157,8 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
     });
     rawText = await response.text();
   } catch {
-    if (signal.aborted) {
+    cancellation?.throwIfAborted();
+    if (timeout.aborted) {
       throw Object.assign(new Error('The AI request timed out. Try a shorter section or a faster preset.'), { status: 504 });
     }
     throw Object.assign(new Error('Lore could not reach its AI server. Check your connection and try again.'), { status: 503 });
@@ -605,6 +609,7 @@ export const generateImageWithMeta = async (
     mode?: ImageGenerationMode;
     referenceImages?: string[];
     referenceLabels?: string[];
+    signal?: AbortSignal;
   }
 ): Promise<GeneratedImageResult> => {
   const model =
@@ -634,7 +639,7 @@ export const generateImageWithMeta = async (
     referenceLabels: Array.isArray(options?.referenceLabels)
       ? options!.referenceLabels.slice(0, compactedRefs.length)
       : undefined,
-  });
+  }, options?.signal);
   return {
     image: data.image,
     mimeType: data.mimeType,
@@ -698,13 +703,26 @@ export const refineChapterText = async (
 export const generateSpeech = async (
   text: string,
   voiceName: string = 'Kore',
-  modelOverride?: string
+  modelOverride?: string,
+  signal?: AbortSignal,
 ): Promise<string> => {
   const model = modelOverride || ModelPreferencesService.getPreferences().tts;
   const data = await postAI<{
     audio: string;
     mimeType?: string;
     usage?: UsagePayload | null;
-  }>('speech', { text, voiceName, model });
+  }>('speech', { text, voiceName, model }, signal);
   return data.audio || '';
 };
+
+export async function generateManuscriptReelPlan(
+  context: ManuscriptReelContext,
+  callToAction: ReelCallToAction,
+  signal: AbortSignal,
+): Promise<ManuscriptReelPlan> {
+  const model = ModelPreferencesService.getPreferences().writing;
+  const { plan } = await postAI<{ plan: ManuscriptReelPlan; usage?: UsagePayload | null }>(
+    'manuscript-reel', { context, callToAction, model }, signal,
+  );
+  return plan;
+}

@@ -412,7 +412,7 @@ async function streamedChat(payload: Record<string, unknown>, timeout: number, f
 export function openRouterChat(
   preset: ModelPreset,
   body: Record<string, any>,
-  options: { firstTokenTimeoutMs?: number } = {},
+  options: { firstTokenTimeoutMs?: number; validateStructuredResult?: (result: unknown) => void } = {},
 ) {
   const free = isFreeModel(preset.id);
   if (free && body.plugins?.length) {
@@ -447,6 +447,7 @@ export function openRouterChat(
           || required.some((key: string) => !Object.hasOwn(result, key))) {
           throw new Error("Missing required fields");
         }
+        options.validateStructuredResult?.(result);
       } catch {
         throw new OpenRouterError(502, "The model returned an incomplete or invalid result. Try again or choose a different preset.", undefined, "invalid_response");
       }
