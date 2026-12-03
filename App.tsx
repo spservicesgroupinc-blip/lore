@@ -39,6 +39,7 @@ import { usePictureBookBuilds } from './hooks/usePictureBookBuilds';
 import { canPreviewPictureBook, isPictureBookBuilding, preparePictureBookRetry } from './services/pictureBookBuild';
 import { ModelSelectorModal } from './components/ModelSelectorModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { AppUpdateNotice } from './components/AppUpdateNotice';
 
 const App: React.FC = () => {
   usePhoneViewport();
@@ -1558,6 +1559,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   return (
     <>
       <OfflineIndicator />
+      <AppUpdateNotice bookIsGenerating={Boolean(generatingProjectId || runningPictureId)} />
       <ModelSelectorModal
         isOpen={isModelModalOpen}
         onClose={() => setIsModelModalOpen(false)}

@@ -1,0 +1,19 @@
+.app-update-notice {
+  position: fixed;
+  z-index: 210;
+  inset: calc(12px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) auto auto;
+  width: min(23rem, calc(100% - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px))));
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--lore-line);
+  border-radius: 12px;
+  background: var(--lore-paper);
+  color: var(--lore-ink);
+  box-shadow: var(--lore-shadow-lift);
+}
+.app-update-copy h2 { font-size: 1rem; font-weight: 750; }
+.app-update-copy p, .app-update-error { font-size: .875rem; line-height: 1.45; }
+.app-update-copy p { margin-top: 3px; color: var(--lore-muted); }
+.app-update-error { color: var(--lore-danger); }
+.app-update-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

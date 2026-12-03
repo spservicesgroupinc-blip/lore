@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: [
         'icon.svg',
         'apple-touch-icon.png',
@@ -54,6 +54,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        clientsClaim: true,
+        skipWaiting: false,
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webp,woff,woff2,pfb,ttf}'],
         globIgnores: ['**/assets/aistudio/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
