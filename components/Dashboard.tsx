@@ -831,8 +831,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </LibraryAction>
             );
             const model = onOpenModels && (
-              <LibraryAction icon={<Sliders size={20} />} description="Writing, image and editing models" onClick={() => dismiss(onOpenModels)}>
-                AI model presets
+              <LibraryAction icon={<Sliders size={20} />} description="Choose a setup, customize models, or check usage" onClick={() => dismiss(onOpenModels)}>
+                AI settings
               </LibraryAction>
             );
             const market = !phone && <LibraryAction icon={<TrendingUp size={20} />} description="Find e-book and picture-book ideas" onClick={() => dismiss(() => setShowTrends(true))}>

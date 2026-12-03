@@ -43,7 +43,7 @@
   .editor-chrome .editor-title-field > :is(input, span.picture-book-title) { text-align: center; text-overflow: ellipsis; }
   .editor-chrome .editor-format-chip { display: none; }
   .lore-editor .editor-alert button { min-height: 44px; }
-  .library-dialog, .lore-model-dialog {
+  .library-dialog {
     max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--phone-keyboard-inset) - 8px);
     bottom: var(--phone-keyboard-inset);
   }
@@ -185,9 +185,7 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .lore-model-technical summary { min-height: 44px; align-content: center; }
   .character-builder-step h3 { font-family: var(--phone-display); }
-  .lore-model-save-note { font-size: .75rem; }
   .movie-studio-dialog {
     height: calc(100dvh - var(--phone-keyboard-inset)); max-height: none;
     margin-block: 0; width: 100%; max-width: none;

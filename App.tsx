@@ -1564,10 +1564,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     <>
       <OfflineIndicator />
       <AppUpdateNotice bookIsGenerating={Boolean(generatingProjectId || runningPictureId)} />
-      <ModelSelectorModal
-        isOpen={isModelModalOpen}
-        onClose={() => setIsModelModalOpen(false)}
-      />
+      {isModelModalOpen && <ModelSelectorModal onClose={() => setIsModelModalOpen(false)} />}
       {/* Auth Screen (Priority 2) */}
       {(!user || view === AppView.AUTH) ? (
         <AuthScreen onLogin={handleLogin} />

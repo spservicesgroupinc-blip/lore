@@ -42,24 +42,24 @@ export const MODEL_TASK_META: Record<
   { title: string; subtitle: string }
 > = {
   writing: {
-    title: 'Writing & Outlining',
-    subtitle: 'Structures outlines and writes prose — manuscript chapters and picture-book storyboards alike.',
+    title: 'Writing',
+    subtitle: 'Drafts outlines, chapters, and picture-book storyboards.',
   },
   editing: {
-    title: 'Editing & Market Research',
-    subtitle: 'Polishes prose and runs live web-grounded market trend research.',
+    title: 'Editing & research',
+    subtitle: 'Revises your writing and researches book markets.',
   },
   image: {
-    title: 'Covers & Illustrations',
-    subtitle: 'Generates cover artwork and picture-book illustrations in your chosen art style.',
+    title: 'Covers & illustrations',
+    subtitle: 'Creates covers and picture-book art in your chosen style.',
   },
   transcription: {
-    title: 'Voice Note Transcription',
-    subtitle: 'Converts recorded audio memos and uploaded recordings into clean text.',
+    title: 'Voice notes',
+    subtitle: 'Turns recordings into text.',
   },
   tts: {
-    title: 'Audiobook Narration (TTS)',
-    subtitle: 'Reads finished chapters aloud directly inside the book reader.',
+    title: 'Narration',
+    subtitle: 'Reads finished chapters aloud in the book reader.',
   },
 };
 
@@ -355,14 +355,14 @@ export const DEFAULT_MODEL_PREFERENCES: ModelPreferences = {
 export const MODEL_BUNDLES: ModelBundle[] = [
   {
     id: 'balanced',
-    name: 'Balanced Best',
-    description: 'Gemini Flash drafting and editing with Nano Banana artwork.',
+    name: 'Recommended',
+    description: 'Fast writing and illustration for most books.',
     models: { ...DEFAULT_MODEL_PREFERENCES },
   },
   {
     id: 'flagship',
-    name: 'Flagship Quality',
-    description: 'Maximum prose depth, high-detail cover art, and studio narration.',
+    name: 'Higher quality',
+    description: 'Prioritizes prose, art detail, and narration. Uses higher-priced models.',
     models: {
       writing: 'anthropic/claude-opus-5.5',
       editing: 'anthropic/claude-sonnet-5.5',
@@ -373,8 +373,8 @@ export const MODEL_BUNDLES: ModelBundle[] = [
   },
   {
     id: 'value',
-    name: 'Fast & Budget',
-    description: 'High-speed drafting and minimal per-book token costs.',
+    name: 'Budget-friendly',
+    description: 'Lower-cost models for drafting and illustration.',
     models: {
       writing: 'deepseek/deepseek-v4.1-flash',
       editing: 'anthropic/claude-haiku-5.5',
@@ -385,8 +385,8 @@ export const MODEL_BUNDLES: ModelBundle[] = [
   },
   {
     id: 'free-draft',
-    name: 'Free Drafting',
-    description: 'Free manuscript drafting and editing. Images, transcription, and narration use paid presets.',
+    name: 'Free writing',
+    description: 'Writing and editing use free models. Art and audio use paid models.',
     models: {
       writing: FREE_CHAT_ROUTER,
       editing: FREE_CHAT_ROUTER,
