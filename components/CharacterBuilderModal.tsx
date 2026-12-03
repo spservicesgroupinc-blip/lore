@@ -44,6 +44,14 @@ interface CharacterBuilderModalProps {
   onClose: () => void;
 }
 
+type BuilderStep = 'style' | 'details' | 'artwork';
+
+const BUILDER_STEPS: Array<{ id: BuilderStep; label: string }> = [
+  { id: 'style', label: 'Art style' },
+  { id: 'details', label: 'Character' },
+  { id: 'artwork', label: 'Artwork' },
+];
+
 const makeId = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -73,7 +81,10 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
       : createNewVaultCharacter()
   );
 
-  const [step, setStep] = useState<'details' | 'artwork'>(initialCharacter?.turnaroundSheetUrl ? 'artwork' : 'details');
+  const [step, setStep] = useState<BuilderStep>(() => {
+    if (!initialCharacter) return 'style';
+    return initialCharacter.turnaroundSheetUrl ? 'artwork' : 'details';
+  });
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const [tweakInput, setTweakInput] = useState('');
   const [isAnalyzingDNA, setIsAnalyzingDNA] = useState(false);
@@ -86,6 +97,9 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   const isLocked = draft.status === 'locked';
   const photos = draft.sourcePhotos || [];
   const description = draft.visualDNA.faceAndFeatures || '';
+  const styleLabel =
+    CHILDRENS_ART_STYLE_PRESETS.find((p) => p.id === draft.lockedArtStyle)?.label ||
+    draft.lockedArtStyle;
   const resolvedArtStylePrompt =
     draft.lockedArtStyle === 'custom'
       ? draft.lockedArtStylePrompt || getArtStyleDefaultPrompt('custom')
@@ -124,6 +138,17 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
         preset === 'custom'
           ? prev.lockedArtStylePrompt || getArtStyleDefaultPrompt('custom')
           : getArtStyleDefaultPrompt(preset),
+      lastModified: Date.now(),
+    }));
+  };
+
+  const handleStylePromptChange = (value: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      lockedArtStylePrompt: value,
+      lockedArtStyle:
+        CHILDRENS_ART_STYLE_PRESETS.find((p) => p.defaultPrompt === value)?.id ||
+        'custom',
       lastModified: Date.now(),
     }));
   };
@@ -405,13 +430,31 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   const isBusy = isAnalyzingDNA || isGeneratingSheet || isTweakingSheet;
   const hasArtwork = Boolean(draft.turnaroundSheetUrl);
   const hasDescription = Boolean(photos.length || hasStructuredDNA(draft.visualDNA));
+  const canOpenArtwork = Boolean(draft.name.trim());
 
-  const navigateTo = (next: 'details' | 'artwork') => {
+  const navigateTo = (next: BuilderStep) => {
     setError(null);
     setStatusMessage(null);
     setStep(next);
     requestAnimationFrame(() => stepHeading.current?.focus());
   };
+
+  const unlockBanner = isLocked && (
+    <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+      <div className="text-xs text-slate-700">
+        <span className="font-semibold text-slate-900">Character is locked.</span>{' '}
+        Unlock to change the appearance or artwork.
+      </div>
+      <button
+        type="button"
+        onClick={() => updateField('status', 'draft')}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-blue-400 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+      >
+        <Unlock size={13} />
+        Unlock
+      </button>
+    </div>
+  );
 
   return (
     <dialog
@@ -437,6 +480,28 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
             <X size={20} />
           </button>
         </div>
+
+        {/* Step indicator */}
+        <nav className="character-builder-steps" aria-label="Character creation progress">
+          {BUILDER_STEPS.map(({ id, label }, index) => {
+            const isCurrent = step === id;
+            const isUnreachable = id === 'artwork' && !canOpenArtwork;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={isCurrent ? 'step' : undefined}
+                disabled={isCurrent || isBusy || (!isCurrent && isUnreachable)}
+                onClick={() => navigateTo(id)}
+              >
+                <span className="character-builder-step-index" aria-hidden="true">
+                  {index + 1}
+                </span>
+                {label}
+              </button>
+            );
+          })}
+        </nav>
 
         {/* Notifications */}
         {error && (
@@ -472,38 +537,94 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
         )}
 
         <div className="character-builder-content" key={step}>
-          {step === 'details' ? (
-          <section className="character-builder-step" aria-labelledby="character-details-heading">
-            <h3 id="character-details-heading" tabIndex={-1} ref={stepHeading}>Describe your character</h3>
-            {isLocked && (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-                <div className="text-xs text-slate-700">
-                  <span className="font-semibold text-slate-900">Character is locked.</span>{' '}
-                  Unlock to change the appearance or artwork.
-                </div>
+          {step === 'style' && (
+          <section className="character-builder-step" aria-labelledby="character-style-heading">
+            <h3 id="character-style-heading" tabIndex={-1} ref={stepHeading}>Choose an art style</h3>
+            <p className="character-builder-help">
+              Every illustration — the character sheet and every scene they appear in — is painted in this style. You can change it anytime.
+            </p>
+            {unlockBanner}
+            <div className="character-builder-styles" aria-label="Art style">
+              {CHILDRENS_ART_STYLE_PRESETS.map((preset) => (
                 <button
+                  key={preset.id}
                   type="button"
-                  onClick={() => updateField('status', 'draft')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-blue-400 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                  className="character-builder-style"
+                  aria-pressed={draft.lockedArtStyle === preset.id}
+                  disabled={isLocked}
+                  onClick={() => handleArtStyleChange(preset.id)}
                 >
-                  <Unlock size={13} />
-                  Unlock
+                  <span
+                    aria-hidden="true"
+                    className="character-builder-swatch"
+                    data-style={preset.id}
+                  />
+                  <strong>{preset.label}</strong>
+                  <small>{preset.shortDescription}</small>
                 </button>
+              ))}
+            </div>
+            {draft.lockedArtStyle === 'custom' ? (
+              <div>
+                <label htmlFor="character-builder-custom-style">Custom style prompt</label>
+                <textarea
+                  id="character-builder-custom-style"
+                  value={resolvedArtStylePrompt}
+                  disabled={isLocked}
+                  onChange={(e) => handleStylePromptChange(e.target.value)}
+                  rows={4}
+                  placeholder="Describe the illustration style: medium, linework, lighting, and mood."
+                  className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
+                />
+                <p className="character-builder-help">Describe the medium, linework, lighting, and mood you want.</p>
               </div>
-            )}
-                <div>
-                  <label htmlFor="character-builder-name">
-                    Name
-                  </label>
-                  <input
-                    id="character-builder-name" type="text"
-                    value={draft.name}
+            ) : (
+              <details className="character-builder-option">
+                <summary>Fine-tune style prompt</summary>
+                <div className="character-builder-option-body">
+                  <textarea
+                    aria-label="Style prompt"
+                    value={resolvedArtStylePrompt}
                     disabled={isLocked}
-                    onChange={(e) => updateField('name', e.target.value)}
-                    placeholder="e.g., Milo the Pup"
-                    className="w-full min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                    onChange={(e) => handleStylePromptChange(e.target.value)}
+                    rows={4}
+                    className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50"
                   />
                 </div>
+              </details>
+            )}
+          </section>
+          )}
+
+          {step === 'details' && (
+          <section className="character-builder-step" aria-labelledby="character-details-heading">
+            <h3 id="character-details-heading" tabIndex={-1} ref={stepHeading}>Describe your character</h3>
+            {unlockBanner}
+            <div className="character-builder-style-summary">
+              <span className="character-builder-style-summary-label">
+                Art style
+                <strong>{styleLabel}</strong>
+              </span>
+              <button
+                type="button"
+                className="character-builder-link"
+                disabled={isBusy}
+                onClick={() => navigateTo('style')}
+              >
+                Change
+              </button>
+            </div>
+            <div>
+              <label htmlFor="character-builder-name">Name</label>
+              <input
+                id="character-builder-name" type="text"
+                value={draft.name}
+                disabled={isLocked}
+                onChange={(e) => updateField('name', e.target.value)}
+                placeholder="e.g., Milo the Pup"
+                className="w-full min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </div>
             <div className="character-builder-description">
               <label htmlFor="character-builder-description">What do they look like?</label>
               <textarea id="character-builder-description"
@@ -515,7 +636,12 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-400 outline-none disabled:opacity-60"
               />
             </div>
-            <div className="character-builder-photos">
+            <div className="character-builder-photos-block">
+              <span className="character-builder-field-label">Reference photos (optional)</span>
+              <p className="character-builder-help">
+                Add 1–3 photos of a pet or person — their exact colors and markings carry into the artwork. Skip this if you are inventing a character.
+              </p>
+              <div className="character-builder-photos">
                 <button
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
@@ -533,45 +659,47 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   className="hidden"
                   onChange={handlePhotoUpload}
                 />
-              {photos.length > 0 && (
-                <div className="flex flex-wrap items-center gap-3">
-                  {photos.map((photo, idx) => (
-                    <div
-                      key={idx}
-                      className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0"
-                    >
-                      <img
-                        src={toDataUri(photo)}
-                        alt={`Uploaded reference ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      {!isLocked && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePhoto(idx)}
-                          className="absolute top-1 right-1 p-1 bg-white/90 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded shadow-xs"
-                          aria-label={`Remove photo ${idx + 1}`}
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+                {photos.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {photos.map((photo, idx) => (
+                      <div
+                        key={idx}
+                        className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0"
+                      >
+                        <img
+                          src={toDataUri(photo)}
+                          alt={`Uploaded reference ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhoto(idx)}
+                            className="absolute top-1 right-1 p-1 bg-white/90 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded shadow-xs"
+                            aria-label={`Remove photo ${idx + 1}`}
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <details className="character-builder-option character-builder-advanced">
               <summary>More character options</summary>
             <details className="character-builder-option" name="character-options">
-              <summary>Art style and role</summary>
+              <summary>Role and series</summary>
               <div className="character-builder-option-body">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="character-builder-role">
                     Role
                   </label>
                   <input
+                    id="character-builder-role"
                     type="text"
                     value={draft.role}
                     disabled={isLocked}
@@ -582,60 +710,17 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="character-builder-series-tag">
                     Series Tag (Optional)
                   </label>
                   <input
+                    id="character-builder-series-tag"
                     type="text"
                     value={draft.seriesTag || ''}
                     disabled={isLocked}
                     onChange={(e) => updateField('seriesTag', e.target.value)}
                     placeholder="e.g., Sunny Meadow"
                     className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Locked Art Style
-                  </label>
-                  <select
-                    value={draft.lockedArtStyle}
-                    disabled={isLocked}
-                    onChange={(e) =>
-                      handleArtStyleChange(e.target.value as ChildrensArtStylePreset)
-                    }
-                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                  >
-                    {CHILDRENS_ART_STYLE_PRESETS.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Style Prompt Direction
-                  </label>
-                  <input
-                    type="text"
-                    value={resolvedArtStylePrompt}
-                    disabled={isLocked}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lockedArtStylePrompt: e.target.value,
-                        lockedArtStyle:
-                          CHILDRENS_ART_STYLE_PRESETS.find(
-                            (p) => p.defaultPrompt === e.target.value
-                          )?.id || 'custom',
-                        lastModified: Date.now(),
-                      }))
-                    }
-                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-50 disabled:text-slate-500"
                   />
                 </div>
               </div>
@@ -796,9 +881,11 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
             </details>
             </details>
           </section>
-          ) : (
+          )}
+
+          {step === 'artwork' && (
           <section className="character-builder-step" aria-labelledby="character-artwork-heading">
-            <h3 id="character-artwork-heading" tabIndex={-1} ref={stepHeading}>Character artwork</h3>
+            <h3 id="character-artwork-heading" tabIndex={-1} ref={stepHeading}>Create character artwork</h3>
             {hasArtwork || isGeneratingSheet ? (
             <div className="w-full aspect-video rounded-xl bg-white border border-slate-200 overflow-hidden relative flex items-center justify-center shadow-xs">
               {draft.turnaroundSheetUrl ? (
@@ -815,7 +902,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                     No 3-View Turnaround Sheet Yet
                   </p>
                   <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                    Auto-fill Visual DNA on the left, then generate a clean Front · 3/4 · Back model sheet in your locked art style.
+                    Generate a clean Front · 3/4 · Back model sheet in your locked art style.
                   </p>
                 </div>
               )}
@@ -832,7 +919,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
               )}
             </div>
             ) : (
-              <p className="character-builder-help">{hasDescription ? "Generate a reference sheet showing the character from three angles." : "Go back and add a description or reference photo to generate artwork."}</p>
+              <p className="character-builder-help">{hasDescription ? "Generate a reference sheet showing the character from three angles." : "Go to the Character step and add a description or reference photo to generate artwork."}</p>
             )}
             {hasArtwork && !isLocked && (
             <details className="character-builder-option" name="character-options">
@@ -903,9 +990,12 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
           )}
         </div>
         <footer className="character-builder-footer">
+          {step === 'details' && <button type="button" className="character-builder-link" disabled={isBusy} onClick={() => navigateTo('style')}>Back</button>}
           {step === 'artwork' && <button type="button" className="character-builder-link" disabled={isBusy} onClick={() => navigateTo('details')}>Back</button>}
           {!isLocked && draft.name.trim() && <button type="button" className="character-builder-link" disabled={isBusy} onClick={() => handleSaveCharacter('draft')}>Save draft</button>}
-          {step === 'details' ? (
+          {step === 'style' ? (
+            <button type="button" className="editor-primary" disabled={isBusy} onClick={() => navigateTo('details')}>Continue</button>
+          ) : step === 'details' ? (
             <button type="button" className="editor-primary" disabled={isBusy || !draft.name.trim()} onClick={() => navigateTo('artwork')}>Continue to artwork</button>
           ) : isLocked || hasArtwork ? (
             <button type="button" className="editor-primary" disabled={isBusy} onClick={() => handleSaveCharacter('locked')}>
