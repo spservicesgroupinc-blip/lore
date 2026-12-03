@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CharacterOutfit,
   CharacterVisualDNA,
@@ -95,6 +95,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const tweakInputRef = useRef<HTMLInputElement | null>(null);
 
   const isLocked = draft.status === 'locked';
   const photos = draft.sourcePhotos || [];
@@ -440,6 +441,23 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
     setStep(next);
     requestAnimationFrame(() => stepHeading.current?.focus());
   };
+
+  // Editing an existing character opens ready to request artwork changes.
+  useEffect(() => {
+    if (!initialCharacter || step !== 'artwork' || !draft.turnaroundSheetUrl || isLocked) return;
+    const frame = requestAnimationFrame(() => {
+      const input = tweakInputRef.current;
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      const scroller = input.closest('.character-builder-content');
+      const bounds = scroller?.getBoundingClientRect();
+      const rect = input.getBoundingClientRect();
+      if (scroller && bounds && (rect.bottom > bounds.bottom - 12 || rect.top < bounds.top)) {
+        input.scrollIntoView({ block: 'nearest' });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialCharacter, step, draft.turnaroundSheetUrl, isLocked]);
 
   const unlockBanner = isLocked && (
     <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
@@ -883,9 +901,12 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
 
           {step === 'artwork' && (
           <section className="character-builder-step" aria-labelledby="character-artwork-heading">
-            <h3 id="character-artwork-heading" tabIndex={-1} ref={stepHeading}>Create character artwork</h3>
+            <h3 id="character-artwork-heading" tabIndex={-1} ref={stepHeading}>
+              {hasArtwork ? 'Refine character artwork' : 'Create character artwork'}
+            </h3>
+            {unlockBanner}
             {hasArtwork || isGeneratingSheet ? (
-            <div className="w-full aspect-video rounded-xl bg-white border border-slate-200 overflow-hidden relative flex items-center justify-center shadow-xs">
+            <div className="character-builder-artwork-preview w-full aspect-video rounded-xl bg-white border border-slate-200 overflow-hidden relative flex items-center justify-center shadow-xs">
               {draft.turnaroundSheetUrl ? (
                 <img
                   src={toDataUri(draft.turnaroundSheetUrl)}
@@ -920,69 +941,59 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
               <p className="character-builder-help">{hasDescription ? "Generate a reference sheet showing the character from three angles." : "Go to the Character step and add a description or reference photo to generate artwork."}</p>
             )}
             {hasArtwork && !isLocked && (
-            <details className="character-builder-option" name="character-options">
-              <summary>Revise artwork</summary>
-              <div className="character-builder-option-body">
-            <button
-              type="button"
-              onClick={handleGenerateTurnaround}
-              disabled={isLocked || isBusy}
-              className="editor-tool-button"
-            >
-              {isGeneratingSheet ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Wand2 size={16} />
-              )}
-              {draft.turnaroundSheetUrl
-                ? 'Regenerate artwork'
-                : 'Generate artwork'}
-            </button>
-              <div className="pt-4 border-t border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="character-artwork-tweak" className="text-xs font-semibold text-slate-700">
-                    Artwork changes
-                  </label>
-                  {draft.previousTurnaroundSheetUrl && !isLocked && (
-                    <button
-                      type="button"
-                      onClick={handleUndoTweak}
-                      disabled={isBusy}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-blue-700 transition-colors disabled:opacity-45"
-                    >
-                      <RotateCcw size={12} />
-                      Undo change
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <input id="character-artwork-tweak"
-                    type="text"
-                    value={tweakInput}
-                    disabled={isLocked || isBusy}
-                    onChange={(e) => setTweakInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !isLocked && !isBusy && tweakInput.trim()) {
-                        e.preventDefault();
-                        handleTweakSheet();
-                      }
-                    }}
-                    placeholder="e.g., make ears floppier, red collar"
-                    className="flex-1 min-w-0 min-h-11 px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-400 outline-none disabled:bg-slate-100"
-                  />
+            <section className="character-builder-refine" aria-label="Request artwork changes">
+              <div className="character-builder-refine-heading">
+                <label htmlFor="character-artwork-tweak">Request a change</label>
+                {draft.previousTurnaroundSheetUrl && (
                   <button
                     type="button"
-                    onClick={handleTweakSheet}
-                    disabled={isLocked || isBusy || !tweakInput.trim()}
-                    className="px-3.5 h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-45 whitespace-nowrap shrink-0"
+                    onClick={handleUndoTweak}
+                    disabled={isBusy}
+                    className="character-builder-refine-undo"
                   >
-                    {isTweakingSheet ? 'Tweaking...' : 'Apply change'}
+                    <RotateCcw size={12} aria-hidden="true" />
+                    Undo last change
                   </button>
-                </div>
+                )}
               </div>
+              <div className="character-builder-refine-row">
+                <input
+                  id="character-artwork-tweak"
+                  ref={tweakInputRef}
+                  type="text"
+                  value={tweakInput}
+                  disabled={isBusy}
+                  onChange={(e) => setTweakInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !isBusy && tweakInput.trim()) {
+                      e.preventDefault();
+                      handleTweakSheet();
+                    }
+                  }}
+                  placeholder="e.g., make ears floppier, add a red collar"
+                />
+                <button
+                  type="button"
+                  onClick={handleTweakSheet}
+                  disabled={isBusy || !tweakInput.trim()}
+                  className="character-builder-refine-send"
+                >
+                  {isTweakingSheet ? 'Applying…' : 'Apply change'}
+                </button>
               </div>
-            </details>
+              <p className="character-builder-help">
+                Lore refines this sheet with your change and keeps the pose, style, and three-view layout the same.
+              </p>
+              <button
+                type="button"
+                onClick={handleGenerateTurnaround}
+                disabled={isBusy}
+                className="character-builder-refine-regenerate"
+              >
+                {isGeneratingSheet ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} aria-hidden="true" />}
+                Regenerate artwork
+              </button>
+            </section>
             )}
           </section>
           )}
