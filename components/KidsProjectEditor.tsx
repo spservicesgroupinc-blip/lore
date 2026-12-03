@@ -106,7 +106,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   const coverPending = useRef(false);
   const [preferredLayoutMode, setPreferredLayoutMode] = useState<
     'facing' | 'full-bleed'
-  >(() => project.picturePages?.some((page) => getPicturePageLayout(page) === 'facing-text-left-art-right') ? 'facing' : 'full-bleed');
+  >(() => project.pictureBookLayoutMode ?? (project.picturePages?.some((page) => getPicturePageLayout(page) === 'facing-text-left-art-right') ? 'facing' : 'full-bleed'));
   const [error, setError] = useState<string | null>(null);
   const [modelPrefs, setModelPrefs] = useState<ModelPreferences>(() =>
     ModelPreferencesService.getPreferences()
@@ -156,6 +156,11 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         ...updates,
       }),
     }));
+  };
+
+  const handlePreferredLayoutModeChange = (mode: 'facing' | 'full-bleed') => {
+    setPreferredLayoutMode(mode);
+    updateProject({ pictureBookLayoutMode: mode });
   };
 
   const accountAuthorName = getUserDefaultAuthorName(user);
@@ -402,7 +407,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             onAuthorNameChange={handleAuthorNameChange}
             accountAuthorName={accountAuthorName}
             preferredLayoutMode={preferredLayoutMode}
-            onPreferredLayoutModeChange={setPreferredLayoutMode}
+            onPreferredLayoutModeChange={handlePreferredLayoutModeChange}
             showStory={project.currentStep === 0}
             showBookSettings={showBookSettings}
             onCloseBookSettings={() => {

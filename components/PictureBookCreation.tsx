@@ -15,7 +15,7 @@ import { LibraryDialog } from './LibraryChrome';
 import { SourceInput } from './SourceInput';
 import './picture-creation.css';
 
-const STEPS = ['Add Your Story Notes', 'Add Your Characters', 'Length & Art Style', 'Review Your Book'] as const;
+const STEPS = ['Add Your Story Notes', 'Length & Art Style', 'Add Your Characters', 'Review Your Book'] as const;
 const LENGTHS = [
   { count: 12, hint: 'Short bedtime' },
   { count: 16, hint: 'Classic picture book' },
@@ -66,6 +66,9 @@ function VaultPicker({ vault, roster, onDone, onClose }: {
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState(() => new Set(roster.flatMap((character) => character.vaultCharacterId ? [character.vaultCharacterId] : [])));
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const removable = new Set(vault.map((character) => character.id));
+  const removed = roster.filter((character) => character.vaultCharacterId && removable.has(character.vaultCharacterId) && !selected.has(character.vaultCharacterId));
   return (
     <LibraryDialog title="Saved Characters" onClose={onClose}>
       {(dismiss) => (
@@ -83,7 +86,33 @@ function VaultPicker({ vault, roster, onDone, onClose }: {
               }} />
             </label>
           ))}
-          <button type="button" className="library-primary" onClick={() => dismiss(() => onDone(selected))}>Done</button>
+          {confirmingRemoval ? (
+            <div className="creation-vault-confirm" role="alertdialog" aria-labelledby="creation-vault-remove-message">
+              <p id="creation-vault-remove-message">
+                <strong>{removed.map((character) => character.name).join(', ')}</strong>{' '}
+                {removed.length === 1 ? 'will be removed from this book.' : `will be removed from this book (${removed.length} characters).`}{' '}
+                Your saved characters are not deleted from the vault.
+              </p>
+              <div className="creation-vault-confirm-actions">
+                <button type="button" className="library-secondary" autoFocus onClick={() => {
+                  const restored = new Set(selected);
+                  removed.forEach((character) => {
+                    if (character.vaultCharacterId) restored.add(character.vaultCharacterId);
+                  });
+                  setSelected(restored);
+                  setConfirmingRemoval(false);
+                }}>Keep them</button>
+                <button type="button" className="library-primary" onClick={() => dismiss(() => onDone(selected))}>
+                  Remove {removed.length === 1 ? 'character' : `${removed.length} characters`}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="library-primary" onClick={() => {
+              if (removed.length) setConfirmingRemoval(true);
+              else dismiss(() => onDone(selected));
+            }}>Done</button>
+          )}
         </div>
       )}
     </LibraryDialog>
@@ -112,6 +141,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
     source.type === SourceType.AUDIO ? source.transcription?.trim() || source.rawTranscript?.trim() : source.content.trim()
   );
   const style = CHILDRENS_ART_STYLE_PRESETS.find((preset) => preset.id === config.artStylePreset);
+  const layoutMode = project.pictureBookLayoutMode ?? 'full-bleed';
   const noteCount = project.sources.filter((source) => source.type === SourceType.TEXT && source.content.trim()).length;
 
   useEffect(() => {
@@ -170,6 +200,10 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
     ...current, childrensConfig: createDefaultChildrensConfig({ ...current.childrensConfig, ...patch }),
   }));
 
+  const updateLayoutMode = (mode: 'full-bleed' | 'facing') => onPatch((current) => ({
+    ...current, pictureBookLayoutMode: mode,
+  }));
+
   const saveVaultSelection = (ids: Set<string>) => {
     const available = new Set(vaultCharacters.map((character) => character.id));
     const existing = new Set(characters.map((character) => character.vaultCharacterId));
@@ -199,7 +233,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
     setShowCharacterForm(false);
   };
 
-  const nextLabel = returnToReview ? 'Back to review' : ['Next: Characters', 'Next: Style & Length', 'Review Book'][step];
+  const nextLabel = returnToReview ? 'Back to review' : ['Next: Length & Art Style', 'Next: Characters', 'Review Book'][step];
   const roster = characters.length > 0 && (
     <section className="creation-roster">
       <h2>In your story</h2>
@@ -240,25 +274,6 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
         )}
         {step === 1 && (
           <>
-            <p className="creation-intro">{phone && <strong>Optional. </strong>}Describe the characters in your story, or choose characters you’ve already saved to keep their look consistent.</p>
-            <button type="button" className="library-secondary creation-vault-button" aria-haspopup="dialog" onClick={() => setShowVault(true)}>
-              <Users size={18} aria-hidden="true" /> Open Saved Characters <span>{vaultCharacters.length}</span>
-            </button>
-            {showVault && <VaultPicker vault={vaultCharacters} roster={characters} onDone={saveVaultSelection} onClose={() => setShowVault(false)} />}
-            {phone && roster}
-            {phone && <button type="button" className="library-secondary creation-add-character" aria-expanded={showCharacterForm} onClick={() => setShowCharacterForm(!showCharacterForm)}><Plus size={17} aria-hidden="true" /> {showCharacterForm ? 'Hide character form' : 'Add a character'}</button>}
-            {(!phone || showCharacterForm) && <form className="creation-form" onSubmit={addCharacter}>
-              <label>Character Name<input className="editor-input" value={characterName} maxLength={100} onChange={(event) => setCharacterName(event.target.value)} /></label>
-              <label>Appearance &amp; Personality<textarea className="editor-input" rows={3} value={characterDescription} maxLength={1600} onChange={(event) => setCharacterDescription(event.target.value)} /></label>
-              <label className="creation-checkbox"><input type="checkbox" checked={saveToVault} onChange={(event) => setSaveToVault(event.target.checked)} /> Save to Character Vault</label>
-              <button type="submit" className="library-secondary" disabled={!characterName.trim() || !characterDescription.trim()}><Plus size={17} aria-hidden="true" /> Add character</button>
-            </form>}
-            {!phone && nextAction}
-            {!phone && roster}
-          </>
-        )}
-        {step === 2 && (
-          <>
             <section className="creation-choice-section" aria-labelledby="creation-length">
               <h2 id="creation-length">Story pages</h2>
               <div className="creation-choices creation-length">
@@ -284,6 +299,17 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
               </div>
               {!STYLES.some(({ id }) => id === config.artStylePreset) && <p className="creation-muted">Saved style: {style?.label}</p>}
             </section>
+            <section className="creation-choice-section" aria-labelledby="creation-layout">
+              <h2 id="creation-layout">Page layout</h2>
+              <div className="creation-choices creation-layout">
+                <button type="button" aria-pressed={layoutMode === 'full-bleed'} onClick={() => updateLayoutMode('full-bleed')}>
+                  <strong>Text on artwork</strong><small>Edge-to-edge art, with story text in a clear band over the picture.</small>
+                </button>
+                <button type="button" aria-pressed={layoutMode === 'facing'} onClick={() => updateLayoutMode('facing')}>
+                  <strong>Facing spreads</strong><small>A full-page illustration paired with its own story-text page.</small>
+                </button>
+              </div>
+            </section>
             {!phone && nextAction}
             <details className="creation-more">
               <summary>More book options</summary>
@@ -301,6 +327,25 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
             </details>
           </>
         )}
+        {step === 2 && (
+          <>
+            <p className="creation-intro">{phone && <strong>Optional. </strong>}Describe the characters in your story, or choose characters you’ve already saved to keep their look consistent. New characters use the art style you picked for this book.</p>
+            <button type="button" className="library-secondary creation-vault-button" aria-haspopup="dialog" onClick={() => setShowVault(true)}>
+              <Users size={18} aria-hidden="true" /> Open Saved Characters <span>{vaultCharacters.length}</span>
+            </button>
+            {showVault && <VaultPicker vault={vaultCharacters} roster={characters} onDone={saveVaultSelection} onClose={() => setShowVault(false)} />}
+            {phone && roster}
+            {phone && <button type="button" className="library-secondary creation-add-character" aria-expanded={showCharacterForm} onClick={() => setShowCharacterForm(!showCharacterForm)}><Plus size={17} aria-hidden="true" /> {showCharacterForm ? 'Hide character form' : 'Add a character'}</button>}
+            {(!phone || showCharacterForm) && <form className="creation-form" onSubmit={addCharacter}>
+              <label>Character Name<input className="editor-input" value={characterName} maxLength={100} onChange={(event) => setCharacterName(event.target.value)} /></label>
+              <label>Appearance &amp; Personality<textarea className="editor-input" rows={3} value={characterDescription} maxLength={1600} onChange={(event) => setCharacterDescription(event.target.value)} /></label>
+              <label className="creation-checkbox"><input type="checkbox" checked={saveToVault} onChange={(event) => setSaveToVault(event.target.checked)} /> Save to Character Vault</label>
+              <button type="submit" className="library-secondary" disabled={!characterName.trim() || !characterDescription.trim()}><Plus size={17} aria-hidden="true" /> Add character</button>
+            </form>}
+            {!phone && nextAction}
+            {!phone && roster}
+          </>
+        )}
         {step === 3 && (
           <>
             {!phone && nextAction}
@@ -316,12 +361,12 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
                 ))}</ul>
               </section>
               <section>
-                <div className="creation-summary-heading"><h2>Characters</h2><button type="button" className="library-text-button" aria-label="Edit characters" onClick={() => { setReturnToReview(true); goTo(1); }}>Edit</button></div>
+                <div className="creation-summary-heading"><h2>Characters</h2><button type="button" className="library-text-button" aria-label="Edit characters" onClick={() => { setReturnToReview(true); goTo(2); }}>Edit</button></div>
                 <CharacterRoster characters={characters} />
               </section>
               <section>
-                <div className="creation-summary-heading"><h2>Book Style &amp; Length</h2><button type="button" className="library-text-button" aria-label="Edit book style and length" onClick={() => { setReturnToReview(true); goTo(2); }}>Edit</button></div>
-                <p>{storyTarget} illustrated story pages · {style?.label}</p>
+                <div className="creation-summary-heading"><h2>Book Style &amp; Length</h2><button type="button" className="library-text-button" aria-label="Edit book style and length" onClick={() => { setReturnToReview(true); goTo(1); }}>Edit</button></div>
+                <p>{storyTarget} illustrated story pages · {style?.label} · {layoutMode === 'facing' ? 'Facing spreads' : 'Text on artwork'}</p>
                 <p className="creation-muted">{CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup)?.label} · {CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle)?.label} · {CHILDRENS_TRIM_SIZES[config.trimSize]?.label}</p>
               </section>
             </div>

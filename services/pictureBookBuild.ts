@@ -72,6 +72,8 @@ export async function runPictureBookBuild(
   };
   const config = createDefaultChildrensConfig(initial.childrensConfig);
   const characters = initial.characterBible ?? [];
+  const preferredLayoutMode: 'facing' | 'full-bleed' =
+    initial.pictureBookLayoutMode === 'facing' ? 'facing' : 'full-bleed';
   const sources = initial.sources.filter((source) => !source.isProcessing && (
     source.type === SourceType.TEXT ? source.content.trim()
       : source.type === SourceType.AUDIO ? source.transcription?.trim() || source.rawTranscript?.trim()
@@ -84,7 +86,7 @@ export async function runPictureBookBuild(
     let result: Awaited<ReturnType<typeof generateChildrensStoryboard>>;
     try {
       result = await retryOnce(async () => {
-        const storyboard = await generateChildrensStoryboard(sources, config, characters, initial.customInstruction);
+        const storyboard = await generateChildrensStoryboard(sources, config, characters, initial.customInstruction, preferredLayoutMode);
         if (!Array.isArray(storyboard?.pages) || storyboard.pages.length !== getStoryPageTarget(initial) ||
             storyboard.pages.some((page) => !page.storyText?.trim() || !page.illustrationPrompt?.trim())) {
           throw new Error('The writing model returned an incomplete storyboard. Retry to write the full book.');

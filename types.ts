@@ -207,6 +207,7 @@ export interface BookProject {
   characterBible?: CharacterBibleEntry[];
   picturePages?: PicturePage[];
   pictureBookCreationStep?: PictureBookCreationStep;
+  pictureBookLayoutMode?: 'facing' | 'full-bleed'; // Preferred illustration layout chosen during creation
   pictureBookBuild?: PictureBookBuild;
 }
 

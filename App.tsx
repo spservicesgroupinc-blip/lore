@@ -646,6 +646,9 @@ const App: React.FC = () => {
           ? imported.picturePages
           : []
         : undefined,
+      pictureBookLayoutMode: isKids && (imported.pictureBookLayoutMode === 'facing' || imported.pictureBookLayoutMode === 'full-bleed')
+        ? imported.pictureBookLayoutMode
+        : undefined,
     };
 
     cancelledPictures.current.delete(normalized.id);
@@ -791,6 +794,7 @@ ${priorBeats}
          bookType: 'childrens',
          childrensConfig: carriedConfig,
          pictureBookCreationStep: 0,
+         pictureBookLayoutMode: originalProject.pictureBookLayoutMode,
          characterBible: carriedCharacters,
          picturePages: [],
        };
