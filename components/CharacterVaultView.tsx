@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { VaultCharacter } from '../types';
 import { CHILDRENS_ART_STYLE_PRESETS, toDataUri } from '../services/kidsPresets';
 import {
+  ChevronDown,
   Copy,
   Image as ImageIcon,
   Lock,
+  Pencil,
   Search,
   Trash2,
   Unlock,
@@ -59,7 +61,8 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
   return (
     <div className="character-vault-view space-y-6">
       {/* Toolbar */}
-      {characters.length > 0 && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {characters.length > 0 && <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
           <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-200/70 sm:bg-white sm:border sm:border-slate-200 rounded-xl sm:rounded-lg p-1">
             <button
@@ -117,7 +120,9 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
             </div>
           )}
         </div>
+      </div>
 
+      <p className="text-xs text-slate-500">Every character can be edited. Locked means the design is approved for reuse — unlock it anytime to make changes.</p>
       </div>}
 
       {characters.length === 0 ? (
@@ -144,7 +149,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onEdit(char)}
-                  aria-label={`Open ${char.name || 'untitled character'}`}
+                  aria-label={`Edit ${char.name || 'untitled character'}`}
                   className="character-vault-art w-full aspect-[16/10] bg-white border-b border-slate-100 relative flex items-center justify-center overflow-hidden group text-left"
                 >
                   {char.turnaroundSheetUrl ? (
@@ -170,6 +175,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEdit(char)}
+                      aria-label={`Edit ${char.name || 'untitled character'}`}
                       className="character-vault-name text-left group min-w-0"
                     >
                       <h3 className="font-serif font-bold text-lg text-slate-900 group-hover:text-blue-700 transition-colors leading-snug break-words">
@@ -221,45 +227,54 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                   </div>
                 </div>
 
-                <details className="border-t border-slate-100 px-4">
-                  <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-slate-700">Actions</summary>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onToggleLock(char)}
-                      disabled={!isLocked && !char.turnaroundSheetUrl}
-                      className="min-h-11 min-w-11 inline-grid place-items-center text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-35"
-                      title={
-                        isLocked
-                          ? 'Unlock character for editing'
-                          : char.turnaroundSheetUrl
-                            ? 'Lock character'
-                            : 'Generate a turnaround sheet before locking'
-                      }
-                      aria-label={isLocked ? 'Unlock character' : 'Lock character'}
-                    >
-                      {isLocked ? <Unlock size={15} /> : <Lock size={15} />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDuplicate(char)}
-                      className="min-h-11 min-w-11 inline-grid place-items-center text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
-                      title="Duplicate character"
-                      aria-label="Duplicate character"
-                    >
-                      <Copy size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(char.id)}
-                      className="min-h-11 min-w-11 inline-grid place-items-center text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                      title="Delete character"
-                      aria-label="Delete character"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </details>
+                <div className="border-t border-slate-100 px-4 pt-3 pb-4 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(char)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-700 text-sm font-semibold transition-colors"
+                  >
+                    <Pencil size={15} aria-hidden="true" />
+                    Edit character
+                  </button>
+                  <details className="character-vault-actions group">
+                    <summary className="min-h-11 inline-flex items-center gap-1 px-1 cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-800">
+                      More actions
+                      <ChevronDown size={14} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onToggleLock(char)}
+                        disabled={!isLocked && !char.turnaroundSheetUrl}
+                        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-blue-50 text-xs font-semibold text-slate-700 hover:text-blue-700 transition-colors disabled:opacity-45"
+                      >
+                        {isLocked ? <Unlock size={14} aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />}
+                        {isLocked ? 'Unlock for editing' : 'Lock character'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDuplicate(char)}
+                        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-blue-50 text-xs font-semibold text-slate-700 hover:text-blue-700 transition-colors"
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                        Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(char.id)}
+                        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-red-50 text-xs font-semibold text-slate-700 hover:text-red-600 transition-colors"
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        Delete
+                      </button>
+                    </div>
+                    {!isLocked && !char.turnaroundSheetUrl && (
+                      <p className="pb-2 pt-1 text-[11px] leading-snug text-slate-500">
+                        Locking needs a turnaround sheet — add artwork in the editor first.
+                      </p>
+                    )}
+                  </details>
+                </div>
               </div>
             );
           })}
