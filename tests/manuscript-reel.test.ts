@@ -283,10 +283,14 @@ test('reel planning API validates sources and recovers from unusable model outpu
     assert.equal(response.status, 502);
     const failure = await response.json();
     assert.match(failure.error, /reel/i);
+    assert.match(failure.error, /again|retry/i);
     assert.doesNotMatch(failure.error, /shorter (section|manuscript)/i);
     assert.equal(failure.plan, undefined);
-    const fallbackRequests = attempts.filter(request => request.model === fallback);
-    assert.ok(fallbackRequests.length > 0);
-    for (const request of fallbackRequests) assert.equal(request.reasoning, undefined);
+    assert.deepEqual(attempts.map(({ model, max_tokens }) => [model, max_tokens]), [
+      [primary, 8192],
+      [primary, 12_288],
+      [fallback, 12_288],
+    ]);
+    assert.equal(attempts.at(-1)?.reasoning, undefined);
   });
 });
