@@ -95,14 +95,6 @@
   .picture-creation .creation-add-character { margin-block: 12px; width: 100%; }
   .picture-creation .creation-roster { margin-top: 8px; }
   .creation-summary .library-text-button { min-width: 44px; }
-  .creation-styles .creation-style-swatch[data-style] {
-    aspect-ratio: 1;
-    background: var(--lore-surface-subtle) url('/assets/lore-art-style-samples.webp') 0 0 / 300% 200% no-repeat;
-  }
-  .creation-styles .creation-style-swatch[data-style="gouache"] { background-position: 50% 0; }
-  .creation-styles .creation-style-swatch[data-style="3d-storybook"] { background-position: 100% 0; }
-  .creation-styles .creation-style-swatch[data-style="ink-wash"] { background-position: 0 100%; }
-  .creation-styles .creation-style-swatch[data-style="paper-cutout"] { background-position: 50% 100%; }
   .picture-build-status .picture-build-meter progress { height: 8px; }
   .picture-build-status .picture-build-actions { margin: 0; }
 

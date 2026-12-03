@@ -27,6 +27,7 @@ import {
   Check,
   Image as ImageIcon,
   Loader2,
+  Palette,
   Plus,
   RotateCcw,
   Sparkles,
@@ -36,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { ArtStylePreview } from './ArtStylePreview';
 import './character-builder.css';
 
 interface CharacterBuilderModalProps {
@@ -549,16 +551,12 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                 <button
                   key={preset.id}
                   type="button"
-                  className="character-builder-style"
+                  className={preset.id === 'custom' ? 'character-builder-style character-builder-style-custom' : 'character-builder-style'}
                   aria-pressed={draft.lockedArtStyle === preset.id}
                   disabled={isLocked}
                   onClick={() => handleArtStyleChange(preset.id)}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="character-builder-swatch"
-                    data-style={preset.id}
-                  />
+                  {preset.id === 'custom' ? <Palette size={22} aria-hidden="true" /> : <ArtStylePreview preset={preset.id} />}
                   <strong>{preset.label}</strong>
                   <small>{preset.shortDescription}</small>
                 </button>

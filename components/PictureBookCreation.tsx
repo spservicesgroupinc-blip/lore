@@ -11,6 +11,7 @@ import {
   createDefaultChildrensConfig, toDataUri,
 } from '../services/kidsPresets';
 import { getStoryPageTarget } from '../services/pictureBookBuild';
+import { ArtStylePreview } from './ArtStylePreview';
 import { LibraryDialog } from './LibraryChrome';
 import { SourceInput } from './SourceInput';
 import './picture-creation.css';
@@ -28,6 +29,7 @@ const STYLES = [
   { id: '3d-storybook', label: '3D Animated', hint: 'Soft sculpted detail' },
   { id: 'ink-wash', label: 'Classic Ink & Wash', hint: 'Airy ink linework' },
   { id: 'paper-cutout', label: 'Paper Collage', hint: 'Layered cut paper' },
+  { id: 'pastel', label: 'Chalk Pastel', hint: 'Soft, glowing textures' },
 ] as const;
 
 interface Props {
@@ -291,7 +293,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
                   const preset = CHILDRENS_ART_STYLE_PRESETS.find((candidate) => candidate.id === id);
                   return (
                     <button type="button" key={id} aria-pressed={config.artStylePreset === id} onClick={() => updateConfig({ artStylePreset: id, artStylePrompt: preset?.defaultPrompt })}>
-                      <span aria-hidden="true" className="creation-style-swatch" data-style={id} />
+                      <ArtStylePreview preset={id} />
                       <strong>{label}</strong><small>{hint}</small>
                     </button>
                   );

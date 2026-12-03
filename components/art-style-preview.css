@@ -1,0 +1,14 @@
+.art-style-preview {
+  display: block;
+  aspect-ratio: 1;
+  margin-bottom: 4px;
+  border-radius: 5px;
+  background: var(--lore-surface-subtle) url('/assets/lore-art-style-samples.webp') 0 0 / 300% 200% no-repeat;
+}
+
+/* Each square in the 3 × 2 image depicts the same scene in a different medium. */
+.art-style-preview[data-style="gouache"] { background-position: 50% 0; }
+.art-style-preview[data-style="3d-storybook"] { background-position: 100% 0; }
+.art-style-preview[data-style="ink-wash"] { background-position: 0 100%; }
+.art-style-preview[data-style="paper-cutout"] { background-position: 50% 100%; }
+.art-style-preview[data-style="pastel"] { background-position: 100% 100%; }

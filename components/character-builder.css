@@ -127,6 +127,7 @@
 .character-builder-style {
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: 2px;
   padding: 9px;
   text-align: left;
@@ -142,34 +143,16 @@
 .character-builder-style strong { font-size: .875rem; font-weight: 730; line-height: 1.25; }
 .character-builder-style small { font-size: .75rem; color: var(--lore-muted); line-height: 1.3; }
 
-.character-builder-swatch {
-  display: block;
-  aspect-ratio: 3.5;
-  margin-bottom: 4px;
-  border-radius: 5px;
-  background: #e8e5df;
+.character-builder-style-custom {
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
 }
 
-.character-builder-swatch[data-style="watercolor"] {
-  background: radial-gradient(ellipse at 15% 75%, #7599c8c9, transparent 72%), radial-gradient(ellipse at 80% 65%, #dfa99caa, transparent 62%), #f0eade;
-}
-.character-builder-swatch[data-style="gouache"] {
-  background: linear-gradient(145deg, #4f6d99 0 36%, #a46652 36% 58%, #e9bc7f 58%);
-}
-.character-builder-swatch[data-style="pastel"] {
-  background: radial-gradient(ellipse at 25% 30%, #f3d3e4, transparent 65%), radial-gradient(ellipse at 75% 45%, #cdd9f0, transparent 62%), radial-gradient(ellipse at 45% 82%, #fbe6c8, transparent 60%), #f7efe9;
-}
-.character-builder-swatch[data-style="ink-wash"] {
-  background: repeating-linear-gradient(117deg, transparent 0 11px, #42557236 12px 13px, transparent 14px 17px), radial-gradient(ellipse at 20% 70%, #acb8cb, #f4efdf 65%);
-}
-.character-builder-swatch[data-style="3d-storybook"] {
-  background: radial-gradient(circle at 63% 38%, #f1d99b, #bd8247 22%, transparent 24%), radial-gradient(circle at 28% 62%, #c0d5f5, #597eaf 21%, transparent 23%), #8b9bb3;
-}
-.character-builder-swatch[data-style="paper-cutout"] {
-  background: linear-gradient(27deg, #c4775e 22%, #e0ad75 23% 51%, transparent 52%), linear-gradient(125deg, #487cb4 20%, #e7dcc5 21% 58%, #718fa1 59%);
-}
-.character-builder-swatch[data-style="custom"] {
-  background: radial-gradient(circle at 30% 40%, #e7effc, transparent 62%), radial-gradient(circle at 72% 62%, #fdf1dc, transparent 60%), #f2f0ea;
+.character-builder-style-custom > svg {
+  grid-row: span 2;
+  align-self: center;
+  color: var(--lore-primary);
 }
 
 .character-builder-style-summary {
@@ -220,8 +203,8 @@
 .character-builder-link { min-height: 44px; padding-inline: 7px; color: var(--lore-primary); font-size: .8125rem; font-weight: 650; }
 .character-builder-link:disabled { opacity: .55; }
 
-@media (max-width: 400px) {
-  .character-builder-styles { grid-template-columns: 1fr; }
+@media (min-width: 600px) {
+  .character-builder-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 360px) {
