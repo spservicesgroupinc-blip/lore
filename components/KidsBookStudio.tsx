@@ -28,6 +28,7 @@ import {
   generateImageWithMeta,
   generateSpeech,
   refineChapterText,
+  shouldPauseAiBatch,
 } from '../services/ai';
 import {
   exportKidsBookToDocx,
@@ -102,8 +103,6 @@ interface KidsBookStudioProps {
 }
 
 const kidsAudioCache = new Map<string, AudioBuffer>();
-
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   project,
@@ -278,52 +277,25 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       charRefIndexMap
     );
 
-    const MAX_ATTEMPTS = 3;
-    let lastError: any = null;
-
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      try {
-        const res = await generateImageWithMeta(prompt, trim.aspectRatio, {
-          mode: 'childrens-illustration',
-          referenceImages,
-          referenceLabels,
-        });
-        const compressed = await compressImageBase64(res.image, 1800, 0.92);
-        onPatchPage(page.id, (latest) => ({
-          previousImageBase64: latest.imageBase64 || latest.previousImageBase64,
-          imageBase64: compressed,
-          imageStatus: 'done',
-          errorMessage: undefined,
-        }));
-        return { ok: true, warning: res.warning };
-      } catch (err: any) {
-        lastError = err;
-        const status = Number(err?.status || 0);
-        const isFatal =
-          status === 401 ||
-          status === 402 ||
-          status === 403 ||
-          String(err?.message || '').includes('OPENROUTER_API_KEY');
-        if (isFatal) {
-          updatePageById(page.id, {
-            imageStatus: 'error',
-            errorMessage: err?.message || 'API authorization or credit error.',
-          });
-          return {
-            ok: false,
-            fatal: true,
-            error: err?.message || 'API error stopped generation.',
-          };
-        }
-        if (attempt < MAX_ATTEMPTS - 1 && !cancelBatchRef.current) {
-          await delay(2000 * Math.pow(2, attempt));
-        }
-      }
+    try {
+      const res = await generateImageWithMeta(prompt, trim.aspectRatio, {
+        mode: 'childrens-illustration',
+        referenceImages,
+        referenceLabels,
+      });
+      const compressed = await compressImageBase64(res.image, 1800, 0.92);
+      onPatchPage(page.id, (latest) => ({
+        previousImageBase64: latest.imageBase64 || latest.previousImageBase64,
+        imageBase64: compressed,
+        imageStatus: 'done',
+        errorMessage: undefined,
+      }));
+      return { ok: true, warning: res.warning };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to generate illustration.';
+      updatePageById(page.id, { imageStatus: 'error', errorMessage: message });
+      return { ok: false, fatal: shouldPauseAiBatch(error), error: message };
     }
-
-    const msg = lastError?.message || 'Failed to generate illustration.';
-    updatePageById(page.id, { imageStatus: 'error', errorMessage: msg });
-    return { ok: false, error: msg };
   };
 
   const handleGenerateAllMissing = async () => {

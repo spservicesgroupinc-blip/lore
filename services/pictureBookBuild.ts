@@ -1,6 +1,6 @@
 import type { BookProject, PictureBookBuild, PicturePage } from '../types';
 import { SourceType } from '../types';
-import { generateChildrensStoryboard, generateImageWithMeta } from './ai';
+import { generateChildrensStoryboard, generateImageWithMeta, shouldPauseAiBatch } from './ai';
 import { collectOrderedReferencesForCover, collectOrderedReferencesForPage } from './characterVault';
 import { composeChildrensCoverPrompt, composePageIllustrationPrompt, compressImageBase64, createDefaultChildrensConfig, getTrimSpec } from './kidsPresets';
 
@@ -43,11 +43,6 @@ export function preparePictureBookRetry(project: BookProject): BookProject {
   };
 }
 
-function isAccountError(error: unknown) {
-  const status = (error as { status?: number } | null)?.status;
-  return status === 401 || status === 402 || status === 403;
-}
-
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Try again.';
 
 async function retryOnce<T>(work: () => Promise<T>, isActive: () => boolean): Promise<T> {
@@ -55,13 +50,9 @@ async function retryOnce<T>(work: () => Promise<T>, isActive: () => boolean): Pr
     return await work();
   } catch (error) {
     if (!isActive()) throw error;
-    const status = (error as { status?: number } | null)?.status;
-    const message = errorMessage(error);
-    const retryAfter = /Retry in about (\d+) (seconds|minutes)/i.exec(message);
-    const delay = retryAfter
-      ? Number(retryAfter[1]) * (retryAfter[2] === 'minutes' ? 60000 : 1000)
-      : status === 429 ? 5000 : 1200;
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    // The API has already tried compatible models for provider failures.
+    if (typeof (error as { status?: number } | null)?.status === 'number') throw error;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
     if (!isActive()) throw error;
     return work();
   }
@@ -145,7 +136,7 @@ export async function runPictureBookBuild(
       await save({ outline: { ...outline, coverImage: image }, pictureBookBuild: { phase: 'illustrating' } });
     } catch (error) {
       coverError = errorMessage(error);
-      if (isAccountError(error)) {
+      if (shouldPauseAiBatch(error)) {
         await save({ pictureBookBuild: { phase: 'needs-attention', coverError, error: coverError } });
         return current;
       }
@@ -169,7 +160,7 @@ export async function runPictureBookBuild(
       artwork = await generateArt(prompt, 'childrens-illustration', references);
     } catch (error) {
       await save({ picturePages: updatePage(page.id, { imageStatus: 'error', errorMessage: errorMessage(error) }) });
-      if (isAccountError(error)) {
+      if (shouldPauseAiBatch(error)) {
         await save({ pictureBookBuild: { phase: 'needs-attention', coverError, error: errorMessage(error) } });
         return current;
       }

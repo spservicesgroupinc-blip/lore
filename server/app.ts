@@ -101,7 +101,7 @@ function isSafeExternalHttpsUrl(urlStr: string): boolean {
 function sendAiError(res: Response, error: unknown, fallbackMessage: string) {
   if (error instanceof OpenRouterError) {
     if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
-    res.status(error.status).json({ error: error.message });
+    res.status(error.status).json({ error: error.message, code: error.code, attemptedModels: error.attemptedModels });
     return;
   }
   console.error(fallbackMessage, { errorType: error instanceof Error ? error.name : typeof error });
@@ -1866,7 +1866,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
             return result;
           } catch (err: any) {
             const status = Number(err?.status || 0);
-            const isParamRejection = status === 400 || status === 422;
+            const isParamRejection = (status === 400 || status === 422) && err?.code !== 'content_filtered';
             if (!isParamRejection) {
               throw err;
             }
@@ -1892,77 +1892,87 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
       };
 
       let warning: string | undefined;
+      const readGeneratedImage = async (data: any, attemptDeadline: number) => {
+        const choice = data?.choices?.[0];
+        if (choice?.finish_reason === 'content_filter') {
+          throw new OpenRouterError(422, 'The provider blocked this artwork. Review the prompt and try again.', undefined, 'content_filtered');
+        }
+        const message = choice?.message;
+        let imageSourceUrl: string | undefined;
+
+        if (Array.isArray(message?.images) && message.images.length > 0) {
+          const firstImg = message.images[0];
+          imageSourceUrl =
+            firstImg?.image_url?.url ||
+            firstImg?.url ||
+            (firstImg?.b64_json
+              ? `data:image/png;base64,${firstImg.b64_json}`
+              : undefined);
+        }
+
+        if (!imageSourceUrl && Array.isArray(message?.content)) {
+          for (const part of message.content) {
+            if (part?.type === "image_url" && part?.image_url?.url) {
+              imageSourceUrl = part.image_url.url;
+              break;
+            }
+          }
+        }
+
+        if (typeof imageSourceUrl !== "string" || !imageSourceUrl) {
+          throw new OpenRouterError(502, "OpenRouter returned no artwork.", undefined, "invalid_response");
+        }
+
+        let base64Image = "";
+        let mimeType = "image/png";
+
+        if (imageSourceUrl.startsWith("data:")) {
+          const match = imageSourceUrl.match(/^data:([^;]+);base64,(.+)$/s);
+          if (!match || !match[1].startsWith("image/") || !Buffer.from(match[2], "base64").length) {
+            throw new OpenRouterError(502, "OpenRouter returned invalid artwork.");
+          }
+          mimeType = match[1];
+          base64Image = match[2];
+        } else if (isSafeExternalHttpsUrl(imageSourceUrl)) {
+          const asset = await fetchAndRead(imageSourceUrl, { redirect: "error" }, attemptDeadline - Date.now(), async (response) => {
+            if (!response.ok) throw new OpenRouterError(502, "The generated image could not be downloaded.");
+            const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+            if (!contentType.startsWith("image/")) {
+              throw new OpenRouterError(502, "The generated asset was not a valid image.");
+            }
+            return { mimeType: contentType, bytes: Buffer.from(await response.arrayBuffer()) };
+          });
+          if (!asset.bytes.length) throw new OpenRouterError(502, "OpenRouter returned an empty image.");
+          mimeType = asset.mimeType;
+          base64Image = asset.bytes.toString("base64");
+        } else {
+          throw new OpenRouterError(502, "OpenRouter returned an unsupported artwork URL.");
+        }
+        return { base64Image, mimeType, usage: data.usage };
+      };
+
       const { data, usedModel: usedModelId } = await runWithModels(
         preset,
         safeRefs.length ? ["text", "image"] : ["text"],
         async (target, timeout) => {
           warning = undefined;
-          return { data: await callImageModel(target, timeout) };
+          const attemptDeadline = Date.now() + timeout;
+          const result = await callImageModel(target, timeout);
+          return {
+            data: await readGeneratedImage(result, attemptDeadline),
+            actualModel: typeof result.model === "string" ? result.model : undefined,
+          };
         },
         imageDeadline - Date.now() - 3_000,
       );
       if (usedModelId !== preset.id) {
-        warning = [`Used ${usedModelId} because the selected image model was unavailable or slow.`, warning]
+        warning = [`Used ${usedModelId} because the selected image model could not complete the request.`, warning]
           .filter(Boolean).join(" ");
       }
 
-      const message = data?.choices?.[0]?.message;
-      let imageSourceUrl: string | undefined;
-
-      if (Array.isArray(message?.images) && message.images.length > 0) {
-        const firstImg = message.images[0];
-        imageSourceUrl =
-          firstImg?.image_url?.url ||
-          firstImg?.url ||
-          (firstImg?.b64_json
-            ? `data:image/png;base64,${firstImg.b64_json}`
-            : undefined);
-      }
-
-      if (!imageSourceUrl && Array.isArray(message?.content)) {
-        for (const part of message.content) {
-          if (part?.type === "image_url" && part?.image_url?.url) {
-            imageSourceUrl = part.image_url.url;
-            break;
-          }
-        }
-      }
-
-      if (!imageSourceUrl) {
-        res
-          .status(500)
-          .json({ error: "No image data found in OpenRouter response." });
-        return;
-      }
-
-      let base64Image = "";
-      let mimeType = "image/png";
-
-      if (imageSourceUrl.startsWith("data:")) {
-        const match = imageSourceUrl.match(/^data:([^;]+);base64,(.+)$/s);
-        if (!match) {
-          throw new Error("Invalid base64 image data returned by OpenRouter.");
-        }
-        mimeType = match[1];
-        base64Image = match[2];
-      } else if (isSafeExternalHttpsUrl(imageSourceUrl)) {
-        const asset = await fetchAndRead(imageSourceUrl, { redirect: "error" }, imageDeadline - Date.now(), async (response) => {
-          if (!response.ok) throw new OpenRouterError(502, "The generated image could not be downloaded.");
-          const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-          if (!contentType.startsWith("image/")) {
-            throw new OpenRouterError(502, "The generated asset was not a valid image.");
-          }
-          return { mimeType: contentType, bytes: Buffer.from(await response.arrayBuffer()) };
-        });
-        mimeType = asset.mimeType;
-        base64Image = asset.bytes.toString("base64");
-      } else {
-        throw new Error("Unsupported image URL returned by model.");
-      }
-
       res.json({
-        image: base64Image,
-        mimeType,
+        image: data.base64Image,
+        mimeType: data.mimeType,
         warning,
         usage: {
           model: usedModelId,

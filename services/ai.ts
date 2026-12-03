@@ -185,15 +185,13 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
       }
     }
     const retryAfter = response.headers.get('retry-after');
-    if (retryAfter && (response.status === 429 || response.status === 503)) {
+    if (retryAfter) {
       const seconds = /^\d+$/.test(retryAfter)
         ? Number(retryAfter)
         : Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000);
       if (seconds > 0) message += ` Retry in about ${seconds < 60 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}.`;
     }
-    const err = new Error(message) as Error & { status?: number };
-    err.status = response.status;
-    throw err;
+    throw Object.assign(new Error(message), { status: response.status, code: data?.code });
   }
 
   if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.error === 'string') {
@@ -210,6 +208,15 @@ async function postAI<T extends { usage?: UsagePayload | null }>(
   }
 
   return data as T;
+}
+
+export function shouldPauseAiBatch(error: unknown): boolean {
+  const failure = error as { status?: number; code?: string; message?: string } | null;
+  return [401, 402, 403, 429, 503, 504].includes(failure?.status ?? 0)
+    || failure?.code === 'configuration'
+    || failure?.code === 'provider_unavailable'
+    || failure?.code === 'upstream_timeout'
+    || (typeof failure?.message === 'string' && failure.message.includes('OPENROUTER_API_KEY'));
 }
 
 export interface BookAgentReply {

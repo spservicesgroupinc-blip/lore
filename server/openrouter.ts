@@ -1,9 +1,9 @@
 import {
+  BALANCED_WRITING_MODEL,
   DEFAULT_MODEL_PREFERENCES,
   FAST_GEMINI_MODEL,
   FREE_CHAT_ROUTER,
   MODEL_PRESETS,
-  getPresetsForTask,
   isFreeModel,
 } from "../services/models.js";
 import type { ModelPreset, ModelTask } from "../services/models.js";
@@ -13,7 +13,14 @@ export const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBD
 export const AI_REQUEST_BUDGET_MS = IS_SERVERLESS ? 52_000 : 120_000;
 
 export class OpenRouterError extends Error {
-  constructor(readonly status: number, message: string, readonly retryAfter?: string) {
+  attemptedModels?: string[];
+
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly retryAfter?: string,
+    readonly code?: string,
+  ) {
     super(message);
     this.name = "OpenRouterError";
   }
@@ -22,7 +29,7 @@ export class OpenRouterError extends Error {
 function headers() {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key) {
-    throw new OpenRouterError(500, "OPENROUTER_API_KEY is not configured on the server.");
+    throw new OpenRouterError(500, "OPENROUTER_API_KEY is not configured on the server.", undefined, "configuration");
   }
   return {
     Authorization: `Bearer ${key}`,
@@ -33,40 +40,53 @@ function headers() {
   };
 }
 
-function upstreamError(status: number, error: any, retryAfter?: string | null) {
+function upstreamError(status: number, error: any, retryAfter?: string | null, rateLimitReset?: string | null) {
   const code = Number(error?.code);
   const resolved = status >= 400 ? status : code >= 400 && code < 600 ? code : 502;
   const raw = typeof error?.message === "string" ? error.message : "";
+  const limitSource = error?.metadata?.limit_source;
+  let reason = resolved >= 500 ? "provider_unavailable" : "invalid_request";
   let message = `OpenRouter could not complete the request (${resolved}).`;
-  if (resolved === 400 || resolved === 422) {
+  if ((resolved === 400 || resolved === 422) && /content.filter|moderat|safety polic/i.test(raw)) {
+    reason = "content_filtered";
+    message = "The provider blocked this response. Review the content and try again.";
+  } else if (resolved === 400 || resolved === 422) {
     message = /context|too (long|large)|token limit/i.test(raw)
       ? "This request exceeds the model's input limit. Try a shorter section or fewer attachments."
       : "OpenRouter rejected the request. Check the input or try another model in AI settings.";
   } else if (resolved === 401 || resolved === 403) {
+    reason = "access_denied";
     message = "OpenRouter denied the request. Check the API key and account permissions.";
   } else if (resolved === 402) {
-    message = "OpenRouter credits are insufficient. Choose a free preset where available or add credits.";
+    const busy = limitSource === "openrouter_in_flight_budget" || error?.metadata?.reason === "in_flight_budget_exhausted";
+    reason = busy ? "account_busy" : "insufficient_credits";
+    message = busy ? "OpenRouter is already processing too many paid requests. Wait for those requests to finish." :
+      "OpenRouter credits or the key spending limit are insufficient. Choose a free preset where available or check your OpenRouter balance.";
   } else if (resolved === 404) {
+    reason = "provider_unavailable";
     message = "OpenRouter has no available provider for this model. Try a different model in AI settings.";
   } else if (resolved === 429) {
-    message = "OpenRouter's rate limit was reached. Wait before retrying and check your account's quota if it persists.";
-    // Treat an account quota error as terminal even when a provider omits Retry-After.
-    if (!retryAfter && /quota|per.day|account|daily/i.test(raw)) {
-      const failure = new OpenRouterError(resolved, message);
-      failure.name = "OpenRouterQuotaError";
-      return failure;
+    const providerLimit = limitSource === "upstream_provider_shared_pool" || (!limitSource && /upstream|provider/i.test(raw));
+    const accountLimit = !providerLimit && (Boolean(limitSource || retryAfter) || /quota|per.day|account|daily/i.test(raw));
+    reason = accountLimit ? "account_rate_limit" : "provider_rate_limit";
+    message = accountLimit ? "OpenRouter's account rate limit was reached. Wait before retrying and check your quota if it persists." :
+      "The model's provider is rate-limited. Try again shortly.";
+    if (!retryAfter && accountLimit && rateLimitReset && /^\d{13}$/.test(rateLimitReset)) {
+      const seconds = Math.ceil((Number(rateLimitReset) - Date.now()) / 1000);
+      if (seconds > 0) retryAfter = String(seconds);
     }
-  } else if (resolved === 408 || resolved === 504) {
-    message = "OpenRouter timed out. Try a shorter section, smaller upload, or a faster preset.";
+  } else if (resolved === 408 || resolved === 504 || resolved === 524) {
+    reason = "upstream_timeout";
+    message = "OpenRouter or its provider timed out. Try again shortly or choose a faster preset.";
   }
   const retry = retryAfter && (/^\d{1,8}$/.test(retryAfter) || Number.isFinite(Date.parse(retryAfter)))
     ? retryAfter : undefined;
-  return new OpenRouterError(resolved, message, retry);
+  return new OpenRouterError(resolved, message, retry, reason);
 }
 
 async function readResponseError(response: Response) {
   const data = await response.json().catch(() => null);
-  return upstreamError(response.status, data?.error, response.headers.get("retry-after"));
+  return upstreamError(response.status, data?.error, response.headers.get("retry-after"), response.headers.get("x-ratelimit-reset"));
 }
 
 export async function fetchAndRead<T>(
@@ -77,20 +97,22 @@ export async function fetchAndRead<T>(
   firstContentMs?: number,
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = () => new OpenRouterError(504, "OpenRouter timed out. Try a shorter section, smaller upload, or a faster preset.");
+  const timeout = (firstOutput = false) => firstOutput
+    ? new OpenRouterError(504, "The model took too long to start responding.", undefined, "first_output_timeout")
+    : new OpenRouterError(504, "The model did not finish within Lore's request limit. Try a shorter section or a faster preset.", undefined, "request_timeout");
   if (timeoutMs <= 0) throw timeout();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const firstTimer = firstContentMs === undefined ? undefined : setTimeout(() => controller.abort(), firstContentMs);
+  const timer = setTimeout(() => controller.abort(timeout()), timeoutMs);
+  const firstTimer = firstContentMs === undefined ? undefined : setTimeout(() => controller.abort(timeout(true)), firstContentMs);
   const receivedContent = () => clearTimeout(firstTimer);
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
     const result = await read(response, receivedContent);
-    if (controller.signal.aborted) throw timeout();
+    if (controller.signal.aborted) throw controller.signal.reason;
     return result;
   } catch (error) {
-    if (controller.signal.aborted) throw timeout();
+    if (controller.signal.aborted) throw controller.signal.reason;
     if (error instanceof TypeError) {
-      throw new OpenRouterError(502, "The connection to OpenRouter was interrupted. Try again shortly.");
+      throw new OpenRouterError(502, "The connection to OpenRouter was interrupted. Try again shortly.", undefined, "provider_unavailable");
     }
     throw error;
   } finally {
@@ -116,7 +138,7 @@ function post<T>(
 
 async function readJson(response: Response) {
   const data = await response.json().catch(() => null);
-  if (data?.error) throw upstreamError(response.status, data.error, response.headers.get("retry-after"));
+  if (data?.error) throw upstreamError(response.status, data.error, response.headers.get("retry-after"), response.headers.get("x-ratelimit-reset"));
   if (!data || typeof data !== "object") {
     throw new OpenRouterError(502, "OpenRouter returned an unreadable response. Try again shortly.");
   }
@@ -156,6 +178,7 @@ const catalogs = new Map<boolean, {
   pending?: Promise<Map<string, CatalogModel> | undefined>;
 }>();
 const unavailableUntil = new Map<string, number>();
+const slowUntil = new Map<string, number>();
 
 async function getCatalog(speech: boolean) {
   let cache = catalogs.get(speech);
@@ -188,12 +211,12 @@ async function getCatalog(speech: boolean) {
   return entry.pending;
 }
 
-const FAST_FALLBACK: Record<ModelTask, string> = {
-  writing: FAST_GEMINI_MODEL,
-  editing: FAST_GEMINI_MODEL,
-  transcription: FAST_GEMINI_MODEL,
-  image: "google/gemini-3.1-flash-lite-image",
-  tts: DEFAULT_MODEL_PREFERENCES.tts,
+const PAID_FALLBACKS: Record<ModelTask, string[]> = {
+  writing: [FAST_GEMINI_MODEL, "deepseek/deepseek-v4.1-flash", BALANCED_WRITING_MODEL],
+  editing: [FAST_GEMINI_MODEL, BALANCED_WRITING_MODEL, "deepseek/deepseek-v4.1-flash"],
+  transcription: [FAST_GEMINI_MODEL, BALANCED_WRITING_MODEL],
+  image: ["google/gemini-3.1-flash-lite-image", DEFAULT_MODEL_PREFERENCES.image, "openai/gpt-5.4-image-2"],
+  tts: [DEFAULT_MODEL_PREFERENCES.tts, "google/gemini-3.8-flash-tts", "google/gemini-2.5-flash-tts"],
 };
 const FREE_WRITING_MODEL = "google/gemma-4-31b-it:free";
 
@@ -224,8 +247,9 @@ export async function getUnavailablePresets() {
 }
 
 function recoverable(error: unknown): error is OpenRouterError {
-  if (!(error instanceof OpenRouterError) || error.retryAfter || error.name === "OpenRouterQuotaError") return false;
-  return [404, 408, 429].includes(error.status) || (error.status >= 500 && error.status < 600);
+  if (!(error instanceof OpenRouterError) || error.code === "account_rate_limit") return false;
+  if (error.status === 429) return error.code === "provider_rate_limit";
+  return [404, 408].includes(error.status) || (error.status >= 500 && error.status < 600);
 }
 
 export async function runWithModels<T>(
@@ -242,28 +266,50 @@ export async function runWithModels<T>(
   const output = outputForTask(task);
   const alternatives = free
     ? [FREE_CHAT_ROUTER, FREE_WRITING_MODEL, "google/gemma-4-26b-a4b-it:free"]
-    : [FAST_FALLBACK[task], DEFAULT_MODEL_PREFERENCES[task], ...getPresetsForTask(task).map(({ id }) => id)];
-  const candidates = [...new Set([preset.id, ...alternatives])]
-    .filter((id) => isFreeModel(id) === free && modelAvailable(catalog, id, output, requiredInput))
-    .slice(0, 2);
+    : PAID_FALLBACKS[task];
+  const routeKey = (id: string) => [task, ...requiredInput.slice().sort(), id].join(":");
+  const coolingDown = (id: string) => (slowUntil.get(routeKey(id)) ?? 0) > Date.now();
+  const compatible = [...new Set([preset.id, ...alternatives])]
+    .filter((id) => isFreeModel(id) === free && modelAvailable(catalog, id, output, requiredInput));
+  const available = compatible.filter((id) => !coolingDown(id));
+  const candidates = (available.length ? available : compatible).slice(0, 3);
   if (!candidates.length) {
-    throw new OpenRouterError(503, "OpenRouter has no compatible Lore preset available for this request. Try again shortly or choose another preset.");
+    throw new OpenRouterError(503, "OpenRouter has no compatible Lore preset available for this request. Try again shortly or choose another preset.", undefined, "provider_unavailable");
   }
 
+  const attemptedModels: string[] = [];
+  const timedOutModels: string[] = [];
   for (const [index, id] of candidates.entries()) {
     const remaining = deadline - Date.now();
-    const canFallback = index === 0 && candidates.length > 1;
-    const reserve = canFallback ? Math.min(remaining / 2, IS_SERVERLESS ? 19_000 : 32_000) : 0;
+    const next = candidates[index + 1];
+    const reserve = next ? Math.floor(Math.min(remaining / 2, IS_SERVERLESS ? 24_000 : 40_000)) : 0;
+    attemptedModels.push(id);
+    const startedAt = Date.now();
     try {
       const { data, actualModel } = await run(id, remaining - reserve, catalog?.get(id)?.supported_parameters);
-      return { data, usedModel: actualModel || id, routeModel: id };
+      const usedModel = actualModel || id;
+      for (const timedOut of timedOutModels) slowUntil.set(routeKey(timedOut), Date.now() + 60_000);
+      if (id !== preset.id) {
+        console.info("OpenRouter used a compatible model", { task, selectedModel: preset.id, usedModel, attemptedModels, elapsedMs: Date.now() - startedAt });
+      }
+      return { data, usedModel, routeModel: id };
     } catch (error) {
-      if (error instanceof OpenRouterError && error.status === 404) unavailableUntil.set(id, Date.now() + 5 * 60_000);
-      if (!canFallback || !recoverable(error) || deadline - Date.now() < 4_000) throw error;
-      console.warn("OpenRouter trying a compatible fallback", { task, model: id, status: error.status });
+      if (!(error instanceof OpenRouterError)) throw error;
+      if (error.status === 404) unavailableUntil.set(id, Date.now() + 5 * 60_000);
+      if ([408, 504, 524].includes(error.status)) timedOutModels.push(id);
+      const recover = recoverable(error);
+      if (!next || !recover || deadline - Date.now() < 6_000) {
+        error.attemptedModels = attemptedModels;
+        if (recover && attemptedModels.length > 1) {
+          error.message = `Tried ${attemptedModels.length} compatible models. ${error.message}`;
+          console.warn("OpenRouter fallback attempts exhausted", { task, attemptedModels, status: error.status, code: error.code });
+        }
+        throw error;
+      }
+      console.warn("OpenRouter trying a compatible fallback", { task, model: id, nextModel: next, status: error.status, code: error.code, elapsedMs: Date.now() - startedAt });
     }
   }
-  throw new OpenRouterError(503, "OpenRouter could not find an available model.");
+  throw new OpenRouterError(503, "OpenRouter could not find an available model.", undefined, "provider_unavailable");
 }
 
 export function extractTextFromMessageContent(content: unknown): string {
@@ -286,10 +332,10 @@ export function parseJsonResponse(rawText: string) {
 
 function assertComplete(content: string, finishReason?: string, complete = true) {
   if (finishReason === "length") {
-    throw new OpenRouterError(502, "The model cut short its reply at the output limit. Try a shorter section.");
+    throw new OpenRouterError(502, "The model cut short its reply at the output limit. Try a shorter section.", undefined, "invalid_response");
   }
   if (finishReason === "content_filter") {
-    throw new OpenRouterError(422, "The provider blocked this response. Review the content and try again.");
+    throw new OpenRouterError(422, "The provider blocked this response. Review the content and try again.", undefined, "content_filtered");
   }
   if (!complete || finishReason === "error" || finishReason === "tool_calls") {
     throw new OpenRouterError(502, "OpenRouter interrupted the reply before it finished.");
@@ -330,7 +376,7 @@ async function streamedChat(payload: Record<string, unknown>, timeout: number, f
       } catch {
         throw new OpenRouterError(502, "OpenRouter returned an unreadable streaming reply.");
       }
-      if (chunk?.error) throw upstreamError(response.status, chunk.error);
+      if (chunk?.error) throw upstreamError(response.status, chunk.error, response.headers.get("retry-after"), response.headers.get("x-ratelimit-reset"));
       model = chunk.model || model;
       usage = chunk.usage ?? usage;
       const choice = chunk.choices?.[0];
@@ -391,7 +437,7 @@ export function openRouterChat(
       else delete payload.response_format;
     }
     if (params?.length && !params.includes("temperature")) delete payload.temperature;
-    const firstTokenTimeout = options.firstTokenTimeoutMs ?? (IS_SERVERLESS ? 18_000 : 32_000);
+    const firstTokenTimeout = options.firstTokenTimeoutMs ?? (IS_SERVERLESS ? 22_000 : 32_000);
     const data = await streamedChat(payload, timeout, Math.min(timeout, firstTokenTimeout));
     if (body.response_format?.type === "json_schema") {
       try {
@@ -402,7 +448,7 @@ export function openRouterChat(
           throw new Error("Missing required fields");
         }
       } catch {
-        throw new OpenRouterError(502, "The model returned an incomplete or invalid result. Try again or choose a different preset.");
+        throw new OpenRouterError(502, "The model returned an incomplete or invalid result. Try again or choose a different preset.", undefined, "invalid_response");
       }
     }
     return { data, actualModel: typeof data.model === "string" ? data.model : undefined };

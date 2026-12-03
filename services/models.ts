@@ -65,7 +65,7 @@ export const MODEL_TASK_META: Record<
 
 export const FAST_GEMINI_MODEL = 'google/gemini-3.1-flash-lite';
 export const FREE_CHAT_ROUTER = 'openrouter/free';
-const BALANCED_WRITING_MODEL = 'google/gemini-3.8-flash';
+export const BALANCED_WRITING_MODEL = 'google/gemini-3.8-flash';
 
 export function isFreeModel(id: string): boolean {
   return id === FREE_CHAT_ROUTER || id.endsWith(':free');
@@ -74,12 +74,21 @@ export function isFreeModel(id: string): boolean {
 export const MODEL_PRESETS: ModelPreset[] = [
   // --- Writing & Outlining (Verified live OpenRouter IDs) ---
   {
+    id: FAST_GEMINI_MODEL,
+    name: 'Gemini 3.1 Flash Lite',
+    provider: 'Google',
+    task: 'writing',
+    description: 'Fast drafting and outlining with support for image references.',
+    badge: 'Recommended',
+    apiMode: 'chat',
+    pricing: { input: 0.25, output: 1.5, type: 'token', label: '$0.25 / $1.50 per 1M text' },
+  },
+  {
     id: BALANCED_WRITING_MODEL,
     name: 'Gemini 3.8 Flash',
     provider: 'Google',
     task: 'writing',
     description: 'A general-purpose draft and outline model with support for image references.',
-    badge: 'Recommended',
     apiMode: 'chat',
     pricing: { input: 0.825, output: 4.125, type: 'token', label: '$0.825 / $4.125 per 1M text' },
   },
@@ -336,7 +345,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
 ];
 
 export const DEFAULT_MODEL_PREFERENCES: ModelPreferences = {
-  writing: BALANCED_WRITING_MODEL,
+  writing: FAST_GEMINI_MODEL,
   editing: FAST_GEMINI_MODEL,
   image: 'google/gemini-3.1-flash-image',
   transcription: FAST_GEMINI_MODEL,

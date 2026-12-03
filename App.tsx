@@ -28,7 +28,7 @@ import { PictureBookReader } from './components/PictureBookReader';
 import { KidsProjectEditor } from './components/KidsProjectEditor';
 import { AuthScreen } from './components/AuthScreen';
 import { BookAgentChat } from './components/BookAgentChat';
-import { generateChildrensStoryboard, generateOutline, writeChapter } from './services/ai';
+import { generateChildrensStoryboard, generateOutline, shouldPauseAiBatch, writeChapter } from './services/ai';
 import { StorageService, getUserStorageKey } from './services/storage';
 import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/cloud';
 import { ModelPreferencesService } from './services/models';
@@ -535,7 +535,7 @@ const App: React.FC = () => {
           if (!content.trim()) throw new Error('The model returned an empty chapter.');
           updateChapter(chapter.chapterNumber, { content });
         } catch (error: any) {
-          const pauseBatch = [401, 402, 403, 429, 503].includes(error?.status) || error?.message?.includes('OPENROUTER_API_KEY');
+          const pauseBatch = shouldPauseAiBatch(error);
           updateChapter(chapter.chapterNumber, {
             generationError: error?.message || 'This chapter could not be written. Try again.',
           });
@@ -1095,9 +1095,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
           }));
           completed += 1;
         } catch (error: any) {
-          const pauseBatch =
-            [401, 402, 403, 429, 503].includes(error?.status) ||
-            error?.message?.includes('OPENROUTER_API_KEY');
+          const pauseBatch = shouldPauseAiBatch(error);
           const message = error?.message || 'This chapter could not be written. Retry it from the manuscript.';
           handlePatchProject(projectId, (latest) => ({
             ...latest,
