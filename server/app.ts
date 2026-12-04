@@ -5,6 +5,11 @@ import { findPreset } from "../services/models.js";
 import type { ModelTask } from "../services/models.js";
 import { buildReelChatPayload, isReelCallToAction, readReelContext, readReelPlan } from "./manuscriptReel.js";
 import { REEL_STYLE_NOTE_LIMIT } from "../services/manuscriptReel.js";
+import { chapterReviewResponseFormat, chapterReviewSystemPrompt, readChapterReview } from "./chapterReview.js";
+import {
+  buildManuscriptPromptContext, chapterDraftSystemPrompt, chapterPolishSystemPrompt,
+  cleanChapterBody, describeWritingPreset, isManuscriptContext, isManuscriptProse, manuscriptDirection, manuscriptGrounding,
+} from "./manuscriptPrompts.js";
 import {
   AI_REQUEST_BUDGET_MS,
   IS_SERVERLESS,
@@ -140,6 +145,25 @@ interface BookOutlinePayload {
   title: string;
   description: string;
   chapters: ChapterOutlinePayload[];
+}
+
+function validateBookOutline(value: unknown) {
+  const outline = value as Partial<BookOutlinePayload> | null;
+  if (typeof outline?.title !== "string" || !outline.title.trim()
+      || typeof outline.description !== "string" || !outline.description.trim()
+      || !Array.isArray(outline.chapters) || !outline.chapters.length) {
+    throw new Error("The book outline is incomplete.");
+  }
+
+  const chapterNumbers = new Set<number>();
+  for (const chapter of outline.chapters) {
+    if (!chapter || !Number.isSafeInteger(chapter.chapterNumber) || chapter.chapterNumber < 0
+        || chapterNumbers.has(chapter.chapterNumber) || typeof chapter.title !== "string"
+        || !chapter.title.trim() || typeof chapter.summary !== "string") {
+      throw new Error("The book outline contains an invalid chapter.");
+    }
+    chapterNumbers.add(chapter.chapterNumber);
+  }
 }
 
 function buildMultimodalUserParts(
@@ -1421,6 +1445,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
       const {
         sources = [],
         customInstruction,
+        style,
         model,
         mode = "standard",
         childrensConfig,
@@ -1429,6 +1454,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
       } = (req.body || {}) as {
         sources?: SourcePayload[];
         customInstruction?: string;
+        style?: string;
         model?: string;
         mode?: "standard" | "childrens-storyboard";
         childrensConfig?: {
@@ -1666,37 +1692,27 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         return;
       }
 
-      // Standard book outline path (unchanged behavior)
-      let promptText = `You are a professional book editor. Analyze the provided source materials to create a comprehensive book outline.
-
-The source material may include text notes, audio transcripts, and visual references (images).
-Your job is to find the narrative arc, themes, and key events to structure a cohesive non-fiction or fiction book.
-
-STRUCTURE REQUIREMENTS:
-1. Introduction: Include a distinct "Introduction" chapter first (assign it chapterNumber: 0). This section MUST set the context, tone, and hook the reader. It MUST NOT summarize the entire book's plot or ending.
-2. Chapter 1: Begin the actual narrative or main content here, following the Introduction.
-3. Subsequent Chapters: Develop the story/content step-by-step.
-
-If images are provided, incorporate their visual details (settings, characters, mood) into the descriptions and summaries.
-
-Return ONLY valid JSON matching this exact structure (no markdown fences, no commentary):
+      // Standard book outline
+      const outlineSystemPrompt = `Build a cohesive manuscript outline from the writer's directions and reference material.
+${manuscriptDirection}
+${manuscriptGrounding}
+Honor the writer's chapter count and structure. By default, start with an Introduction numbered 0 that sets the context and hooks the reader before Chapter 1. When the writer asks to omit a separate introduction, begin at Chapter 1. Keep subsequent chapter numbers consecutive.
+Give each chapter a clear purpose, specific beats or takeaways, relevant continuity details, and an ending that sets up the next chapter. Assign reveals to the chapter where readers should first learn them. Use images as visual references where relevant.
+Return ONLY valid JSON matching this exact structure (no Markdown fences, no commentary):
 {
   "title": "A creative and engaging title for the book",
   "description": "A compelling synopsis of the book",
   "chapters": [
-    { "chapterNumber": 0, "title": "Introduction title", "summary": "Detailed points to cover" },
     { "chapterNumber": 1, "title": "Chapter 1 title", "summary": "Detailed plot points to cover" }
   ]
 }`;
-
-      if (customInstruction && customInstruction.trim()) {
-        promptText += `\n\nIMPORTANT SPECIAL INSTRUCTIONS:\nThe user has provided specific guidance for this outline: "${customInstruction}".\nYou must prioritize this request when structuring the book.`;
-      }
-
-      const contentParts = buildMultimodalUserParts(promptText, sources);
+      const contentParts = buildMultimodalUserParts(JSON.stringify({
+        instructions: typeof customInstruction === "string" ? customInstruction.trim() : "",
+        preset: describeWritingPreset(style),
+      }), sources);
 
       const outlinePayload = {
-        messages: [{ role: "user", content: contentParts }],
+        messages: [{ role: "system", content: outlineSystemPrompt }, { role: "user", content: contentParts }],
         response_format: {
           type: "json_schema",
           json_schema: {
@@ -1738,19 +1754,10 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
         },
       };
 
-      const { data, usedModel } = await openRouterChat(preset, outlinePayload);
-
-      const rawText = extractTextFromMessageContent(
-        data?.choices?.[0]?.message?.content
-      );
-
-      if (!rawText) {
-        throw new Error(
-          "AI returned an empty response. Please try again or check your source material."
-        );
-      }
-
-      const outline = parseJsonResponse(rawText);
+      const { data, usedModel } = await openRouterChat(preset, outlinePayload, {
+        validateStructuredResult: validateBookOutline,
+      });
+      const outline = parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content));
 
       res.json({
         outline,
@@ -2022,75 +2029,27 @@ Return ONLY valid JSON matching this exact structure (no markdown fences, no com
   // 5. Chapter Writing
   router.post("/chapter", async (req: Request, res: Response) => {
     try {
-      const {
-        chapter,
-        outline,
-        sources = [],
-        style = "standard",
-        model,
-      } = (req.body || {}) as {
-        chapter?: ChapterOutlinePayload;
-        outline?: BookOutlinePayload;
-        sources?: SourcePayload[];
-        style?: string;
-        model?: string;
-      };
-
-      if (!chapter || !outline) {
+      const context: unknown = req.body;
+      if (!isManuscriptContext(context)) {
         res.status(400).json({ error: "Missing chapter or outline data." });
         return;
       }
 
-      const preset = resolveAllowedModel("writing", model);
-      const isIntro = chapter.chapterNumber === 0;
-      const chapterLabel = isIntro
-        ? "Introduction"
-        : `Chapter ${chapter.chapterNumber}`;
+      const sources: SourcePayload[] = Array.isArray(req.body.sources) ? req.body.sources : [];
+      const prompt = buildManuscriptPromptContext(context, sources);
+      const images = sources.filter(source => source?.type === "IMAGE");
+      const preset = resolveAllowedModel("writing", req.body.model);
+      const { data, usedModel } = await openRouterChat(preset, {
+        messages: [
+          { role: "system", content: chapterDraftSystemPrompt },
+          { role: "user", content: buildMultimodalUserParts(JSON.stringify(prompt), images) },
+        ],
+      });
 
-      const styleInstructions: Record<string, string> = {
-        standard: "Write in a clear, engaging, and professional manner.",
-        literary: "Use rich descriptions, metaphors, and elevated prose.",
-        humorous: "Be witty, light-hearted, and entertaining.",
-        technical: "Be precise, factual, and educational.",
-        simple:
-          "Use simple vocabulary and direct sentence structures for high readability.",
-        sarcastic:
-          "Write in a highly sarcastic, witty manner with adult humor and a cynical, sharp tone. Do not be afraid to be edgy.",
-      };
-
-      const contextIntro = `You are a best-selling author. Write the full content for the ${chapterLabel}: "${chapter.title}".
-         
-Book Title: ${outline.title}
-Book Description: ${outline.description}
-
-Summary/Goals for this section: ${chapter.summary}
-
-Writing Style: ${styleInstructions[style] || styleInstructions["standard"]}
-
-Instructions:
-- Write in an engaging, high-quality literary style matching the requested tone.
-- Ensure continuity with the overall book theme.
-- Use the source material as the factual/narrative basis but expand creatively.
-- Format with Markdown (headers, paragraphs). Do NOT repeat the chapter title as an H1 heading at the very top.
-- If images are provided in the source material, use them to vividly describe scenes, characters, or items.
-${
-  isIntro
-    ? "- IMPORTANT: This is the Introduction. Focus on setting the stage, introducing the world/characters, and hooking the reader. Do NOT summarize the entire plot."
-    : ""
-}`;
-
-      const contentParts = buildMultimodalUserParts(contextIntro, sources, 5000);
-
-      const { data, usedModel } = await openRouterChat(
-        preset,
-        {
-          messages: [{ role: "user", content: contentParts }],
-        },
-      );
-
-      const content = extractTextFromMessageContent(
-        data?.choices?.[0]?.message?.content
-      );
+      const content = cleanChapterBody(extractTextFromMessageContent(data?.choices?.[0]?.message?.content), context.chapter);
+      if (!isManuscriptProse(content)) {
+        throw new OpenRouterError(502, "The model returned no chapter prose. Try again.", undefined, "invalid_response");
+      }
 
       res.json({
         content,
@@ -2111,6 +2070,8 @@ ${
         mode = "standard",
         storyStyle,
         ageGroup,
+        context,
+        sources,
       } = (req.body || {}) as {
         currentContent?: string;
         instruction?: string;
@@ -2118,6 +2079,8 @@ ${
         mode?: "standard" | "childrens-page";
         storyStyle?: string;
         ageGroup?: string;
+        context?: unknown;
+        sources?: SourcePayload[];
       };
 
       if (typeof currentContent !== "string" || !currentContent.trim() || typeof instruction !== "string" || !instruction.trim()) {
@@ -2128,8 +2091,7 @@ ${
       const preset = resolveAllowedModel("editing", model);
       const isChildrensPage = mode === "childrens-page";
 
-      const prompt = isChildrensPage
-        ? `You are an expert children's picture book editor.
+      const childrenPrompt = `You are an expert children's picture book editor.
 Target Age Group: ${ageGroup || "3-5"}
 Storytelling Style: ${storyStyle || "rhyming"}
 
@@ -2141,35 +2103,69 @@ ${currentContent}
 Rules:
 - Keep the text concise, punchy, and tailored for reading aloud to ages ${ageGroup || "3-5"} (typically 1-4 short sentences).
 - ${storyStyle === "rhyming" ? "Preserve natural, musical rhyme and bouncy read-aloud meter." : "Keep warm, clear read-aloud rhythm."}
-- Return ONLY the rewritten story page text with no markdown headings, quotes, or conversational filler.`
-        : `You are an expert book editor.
-
-Task: ${instruction}
-
-Current Text:
-${currentContent}
-
-Return ONLY the rewritten text in Markdown format. Do not add conversational filler.`;
+- Return ONLY the rewritten story page text with no markdown headings, quotes, or conversational filler.`;
+      const manuscriptPrompt = !isChildrensPage && isManuscriptContext(context)
+        ? buildManuscriptPromptContext(context, Array.isArray(sources) ? sources : [], currentContent)
+        : undefined;
 
       const { data, usedModel } = await openRouterChat(preset, {
-        messages: [
-          {
-            role: "user",
-            content: prompt,
-          },
+        messages: isChildrensPage ? [{ role: "user", content: childrenPrompt }] : [
+          { role: "system", content: chapterPolishSystemPrompt },
+          { role: "user", content: JSON.stringify({ ...manuscriptPrompt, editRequest: instruction, currentContent }) },
         ],
       });
 
-      const content =
-        extractTextFromMessageContent(data?.choices?.[0]?.message?.content) ||
-        currentContent;
+      const content = extractTextFromMessageContent(data?.choices?.[0]?.message?.content);
+      if (!isChildrensPage && content !== currentContent && !isManuscriptProse(content)) {
+        throw new OpenRouterError(502, "The model returned no revised text. Your draft is still available.", undefined, "invalid_response");
+      }
 
       res.json({
-        content: content.trim(),
+        content: isChildrensPage ? (content || currentContent).trim() : content,
         usage: extractUsage(data, usedModel),
       });
     } catch (error: any) {
       sendAiError(res, error, "Failed to refine chapter text.");
+    }
+  });
+
+  router.post("/chapter-review", async (req: Request, res: Response) => {
+    try {
+      const { currentContent, context, sources, model } = req.body || {};
+      if (typeof currentContent !== "string" || !currentContent.trim() || !isManuscriptContext(context)) {
+        res.status(400).json({ error: "Add chapter text before running a review." });
+        return;
+      }
+
+      const materials: SourcePayload[] = Array.isArray(sources) ? sources : [];
+      const prompt = buildManuscriptPromptContext(context, materials, currentContent);
+      const evidence = new Map<string, { reference: string; text: string }>();
+      for (const { id, reference, text } of prompt.sources) evidence.set(id, { reference, text });
+      if (prompt.instructions) evidence.set("instructions", { reference: "Special instructions", text: prompt.instructions });
+      for (const beat of [prompt.chapter, ...prompt.outline.chapters]) {
+        if (beat.summary.trim()) evidence.set(beat.id, { reference: `Outline: ${beat.title}`, text: beat.summary });
+      }
+      for (const neighbor of [prompt.preceding, prompt.following]) {
+        if (neighbor) evidence.set(neighbor.id, { reference: neighbor.title, text: neighbor.excerpt });
+      }
+
+      const readReview = (result: unknown) => readChapterReview(result, currentContent, evidence, prompt.contextExcerpted);
+      const images = materials.filter(source => source?.type === "IMAGE");
+      const { data, usedModel } = await openRouterChat(resolveAllowedModel("editing", model), {
+        messages: [
+          { role: "system", content: chapterReviewSystemPrompt },
+          { role: "user", content: buildMultimodalUserParts(JSON.stringify({
+            ...prompt, currentContent,
+            evidence: [...evidence].map(([id, { reference }]) => ({ id, reference })),
+          }), images) },
+        ],
+        response_format: chapterReviewResponseFormat,
+      }, { validateStructuredResult: readReview });
+
+      const review = readReview(parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content)));
+      res.json({ review, usage: extractUsage(data, usedModel) });
+    } catch (error: unknown) {
+      sendAiError(res, error, "Failed to review this chapter.");
     }
   });
 

@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { ChapterContent, BookOutline, CloudExportRecord, User } from '../types';
 import { ChevronLeft, ChevronRight, Loader2, Download, PenLine, Save, Play, Square, FileText, FileDown, Film, Image as ImageIcon, Wand2, Menu, ChevronDown, Ellipsis, Settings, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { generateSpeech, generateImage, refineChapterText } from '../services/ai';
+import { generateSpeech, generateImage, refineChapterText, reviewChapter } from '../services/ai';
 import { Notification } from './Notification';
 import { CloudService, isSafeDriveUrl } from '../services/cloud';
 import {
@@ -13,16 +13,19 @@ import {
 } from '../services/pdfExporter';
 import { exportBookToDocx } from '../services/docxExporter';
 import { getChapterGenerationError, getManuscriptExportOutline, getManuscriptReadiness, hasUsableChapterText } from '../services/manuscript';
+import type { ManuscriptWritingProject } from '../services/manuscript';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { isPhoneLayout, usePhoneLayout } from '../hooks/usePhoneLayout';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { ManuscriptChapters } from './ManuscriptChapters';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
+import { ChapterReviewResults, type ChapterReviewStatus } from './ChapterReviewResults';
 
 interface BookReaderProps {
   projectId?: string;
   outline: BookOutline;
   chapters: ChapterContent[];
+  manuscriptProject: ManuscriptWritingProject;
   onChapterUpdate: (chapterNumber: number, updates: Partial<ChapterContent>, expectedTitle?: string) => void;
   selectedVoice?: string;
   onVoiceChange?: (voice: string) => void;
@@ -38,6 +41,12 @@ interface BookReaderProps {
   onOpenModels?: () => void;
   onOpenSalesReel: () => void;
   phoneChapterPositions?: Map<string, number>;
+}
+
+interface ChapterDraft {
+  chapterNumber: number;
+  original: string;
+  content: string;
 }
 
 // Audio Cache
@@ -115,6 +124,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
   projectId,
   outline, 
   chapters, 
+  manuscriptProject,
   onChapterUpdate, 
   selectedVoice, 
   onVoiceChange,
@@ -146,10 +156,16 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [isExportingDocs, setIsExportingDocs] = useState(false);
-  const [draft, setDraft] = useState<{ chapterNumber: number; original: string; content: string } | null>(null);
+  const [draft, setDraft] = useState<ChapterDraft | null>(null);
   const [leaveConfirmation, setLeaveConfirmation] = useState<{ proceed: () => void; stay?: () => void } | null>(null);
   const [polishInstruction, setPolishInstruction] = useState('');
   const [isPolishing, setIsPolishing] = useState(false);
+  const [review, setReview] = useState<{
+    project: ManuscriptWritingProject;
+    draft: ChapterDraft;
+    result: ChapterReviewStatus;
+  } | null>(null);
+  const reviewRequestRef = useRef<AbortController | null>(null);
   const [isCoverGenerating, setIsCoverGenerating] = useState(false);
   const [isChapterImageGenerating, setIsChapterImageGenerating] = useState(false);
   const [notification, setNotification] = useState<{message: string, type: 'error' | 'success'} | null>(null);
@@ -168,11 +184,19 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const currentError = currentChapter ? getChapterGenerationError(currentChapter) : undefined;
   const isChapterWriting = Boolean(currentChapter?.isGenerating && isWriting);
   const isEditing = Boolean(draft && draft.chapterNumber === currentChapter?.chapterNumber);
+  const currentReview = isEditing && review && review.draft === draft && review.project === manuscriptProject
+    ? review.result : null;
+  const isReviewing = currentReview?.status === 'loading';
   const writingDialog = useModalDialog(isMobileViewport && isEditing);
   const canEdit = currentChapter && !isChapterWriting && (!isWriting || hasUsableChapterText(currentChapter));
   const hasUnsavedDraft = Boolean(draft && draft.original !== draft.content);
   const readiness = getManuscriptReadiness({ outline, chapters });
   const exportOutline = getManuscriptExportOutline(outline, readiness.ready);
+
+  useEffect(() => () => {
+    reviewRequestRef.current?.abort();
+    reviewRequestRef.current = null;
+  }, [draft, isEditing, manuscriptProject]);
 
   useEffect(() => {
     stopAudio();
@@ -395,16 +419,35 @@ export const BookReader: React.FC<BookReaderProps> = ({
   };
 
   const handlePolish = async () => {
-    if (!draft || isPolishing || !polishInstruction.trim() || !draft.content.trim()) return;
+    if (!draft || isPolishing || isReviewing || !polishInstruction.trim() || !draft.content.trim()) return;
     setIsPolishing(true);
-    setPolishInstruction('');
     try {
-      const polished = await refineChapterText(draft.content, polishInstruction);
-      setDraft(latest => latest === draft ? { ...latest, content: polished } : latest);
-    } catch (e) {
-      showNotification("Polish failed.", 'error');
+      const polished = await refineChapterText(draft.content, polishInstruction, undefined, {
+        manuscript: { project: manuscriptProject, chapterNumber: draft.chapterNumber },
+      });
+      setDraft(latest => latest === draft && polished !== draft.content ? { ...draft, content: polished } : latest);
+    } catch (error) {
+      showNotification(error instanceof Error ? error.message : 'Could not refine the chapter. Try again.', 'error');
     } finally {
       setIsPolishing(false);
+    }
+  };
+
+  const handleReviewChapter = async () => {
+    if (!isEditing || !draft || !draft.content.trim() || isPolishing || reviewRequestRef.current) return;
+    const controller = new AbortController();
+    reviewRequestRef.current = controller;
+    const publish = (result: ChapterReviewStatus) => {
+      if (!controller.signal.aborted) setReview({ project: manuscriptProject, draft, result });
+    };
+    publish({ status: 'loading' });
+    try {
+      const result = await reviewChapter(draft.content, manuscriptProject, draft.chapterNumber, controller.signal);
+      publish({ status: 'complete', review: result });
+    } catch (error) {
+      publish({ status: 'error', message: error instanceof Error ? error.message : 'Could not review the chapter. Try again.' });
+    } finally {
+      if (reviewRequestRef.current === controller) reviewRequestRef.current = null;
     }
   };
 
@@ -449,6 +492,13 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
   const closeEditing = () => requestChapterNavigation(() => setDraft(null));
 
+  const reviewButton = draft && (
+    <button type="button" className="library-secondary editor-review-button" onClick={handleReviewChapter}
+      disabled={isReviewing || isPolishing || !draft.content.trim()}>
+      Review chapter
+    </button>
+  );
+
   const chapterList = (
     <ManuscriptChapters
       chapters={chapters}
@@ -478,15 +528,19 @@ export const BookReader: React.FC<BookReaderProps> = ({
               <textarea id="phone-chapter-text" className="editor-input" aria-label="Chapter manuscript" value={draft.content}
                 onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
               <details className="phone-refine">
-                <summary>Refine with AI</summary>
+                <summary>Refine or review with AI</summary>
                 <label htmlFor="phone-refinement">Refinement instructions</label>
                 <textarea id="phone-refinement" className="editor-input" rows={3} value={polishInstruction}
                   onChange={(event) => setPolishInstruction(event.target.value)} />
-                <button type="button" className="library-secondary" onClick={handlePolish}
-                  disabled={isPolishing || !draft.content.trim() || !polishInstruction.trim()}>
-                  {isPolishing ? 'Refining…' : 'Refine'}
-                </button>
+                <div className="editor-chapter-tools">
+                  <button type="button" className="library-secondary" onClick={handlePolish}
+                    disabled={isPolishing || isReviewing || !draft.content.trim() || !polishInstruction.trim()}>
+                    {isPolishing ? 'Refining…' : 'Refine'}
+                  </button>
+                  {reviewButton}
+                </div>
               </details>
+              <ChapterReviewResults result={currentReview} />
               {notification && <p role={notification.type === 'error' ? 'alert' : 'status'}>{notification.message}</p>}
             </main>
             <footer className="phone-writing-footer">
@@ -659,7 +713,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
                               <div className="space-y-4">
                                  {/* Edit Toolbar */}
                                  <div className="editor-manuscript-editbar">
-                                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 flex-1 basis-[15rem] min-w-0">
                                        <div className="p-1.5 bg-purple-100 text-purple-600 rounded"><Wand2 size={14} /></div>
                                        <input 
                                          aria-label="Refinement instructions"
@@ -669,17 +723,23 @@ export const BookReader: React.FC<BookReaderProps> = ({
                                          className="flex-1 min-w-0 bg-white border border-slate-200 rounded px-2 py-2 text-sm focus:ring-1 focus:ring-purple-500 outline-none"
                                        />
                                        <button 
+                                          type="button"
                                           onClick={handlePolish}
-                                           disabled={isPolishing || !draft.content.trim() || !polishInstruction.trim()}
+                                          disabled={isPolishing || isReviewing || !draft.content.trim() || !polishInstruction.trim()}
                                           className="text-xs font-bold bg-purple-600 text-white px-3 py-1.5 rounded hover:bg-purple-700 transition-colors"
                                        >
-                                          {isPolishing ? <Loader2 size={12} className="animate-spin" /> : 'Refine'}
+                                          {isPolishing ? 'Refining…' : 'Refine'}
                                        </button>
                                     </div>
-                                     <button onClick={saveEditing} className="flex items-center gap-1 text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700 transition-colors">
-                                       <Save size={12} /> Save
-                                    </button>
+                                    <div className="editor-chapter-tools">
+                                      {reviewButton}
+                                      <button type="button" onClick={saveEditing}
+                                        className="flex items-center gap-1 text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700 transition-colors">
+                                        <Save size={12} aria-hidden="true" /> Save
+                                      </button>
+                                    </div>
                                  </div>
+                                 <ChapterReviewResults result={currentReview} />
 
                                  <textarea 
                                     aria-label="Chapter manuscript"

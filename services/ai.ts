@@ -3,7 +3,6 @@ import {
   BookAgentMessage,
   BookAgentPlan,
   BookOutline,
-  ChapterOutline,
   CharacterBibleEntry,
   CharacterVisualDNA,
   ChildrensAgeGroup,
@@ -19,6 +18,8 @@ import { PricingService } from './pricing';
 import { ModelPreferencesService } from './models';
 import { ImageAspectRatio } from './kidsPresets';
 import type { ManuscriptReelContext, ManuscriptReelPlan, ReelCallToAction } from './manuscriptReel';
+import { buildManuscriptContext } from './manuscript';
+import type { ChapterReview, ManuscriptWritingProject } from './manuscript';
 
 export interface TrendResult {
   summary?: string;
@@ -548,15 +549,16 @@ export const generateCharacterVisualDNA = async (input: {
 
 export const generateOutline = async (
   sources: Source[],
-  customInstruction?: string,
-  modelOverride?: string
+  options?: { customInstruction?: string; style?: WritingStyle; modelOverride?: string },
 ): Promise<BookOutline> => {
-  const model = modelOverride || ModelPreferencesService.getPreferences().writing;
+  const model = options?.modelOverride || ModelPreferencesService.getPreferences().writing;
   const safeSources = await prepareSourcesForApi(sources);
   const data = await postAI<{
     outline: BookOutline;
     usage?: UsagePayload | null;
-  }>('outline', { sources: safeSources, customInstruction, model, mode: 'standard' });
+  }>('outline', {
+    sources: safeSources, customInstruction: options?.customInstruction, style: options?.style, model, mode: 'standard',
+  });
   return data.outline;
 };
 
@@ -663,19 +665,19 @@ export const generateImage = async (
 };
 
 export const writeChapter = async (
-  chapter: ChapterOutline,
-  outline: BookOutline,
-  sources: Source[],
-  style: WritingStyle = 'standard',
-  modelOverride?: string
+  project: ManuscriptWritingProject,
+  chapterNumber: number,
+  completedDuringRun?: ReadonlyMap<number, string>,
 ): Promise<string> => {
-  const model = modelOverride || ModelPreferencesService.getPreferences().writing;
-  const safeSources = await prepareSourcesForApi(sources);
+  const model = ModelPreferencesService.getPreferences().writing;
+  const context = buildManuscriptContext(project, chapterNumber, completedDuringRun);
+  const sources = await prepareSourcesForApi(project.sources);
   const data = await postAI<{
     content: string;
     usage?: UsagePayload | null;
-  }>('chapter', { chapter, outline, sources: safeSources, style, model });
-  return data.content || '';
+  }>('chapter', { ...context, sources, model });
+  if (typeof data.content !== 'string' || !data.content.trim()) throw new Error('The model returned an empty chapter.');
+  return data.content;
 };
 
 export const refineChapterText = async (
@@ -686,9 +688,15 @@ export const refineChapterText = async (
     mode?: 'standard' | 'childrens-page';
     storyStyle?: string;
     ageGroup?: string;
+    manuscript?: { project: ManuscriptWritingProject; chapterNumber: number };
   }
 ): Promise<string> => {
   const model = modelOverride || ModelPreferencesService.getPreferences().editing;
+  const manuscript = options?.mode === 'childrens-page' ? undefined : options?.manuscript;
+  const context = manuscript ? buildManuscriptContext(manuscript.project, manuscript.chapterNumber) : undefined;
+  const sources = manuscript
+    ? await prepareSourcesForApi(manuscript.project.sources.filter(source => source?.type !== 'IMAGE'))
+    : undefined;
   const data = await postAI<{
     content: string;
     usage?: UsagePayload | null;
@@ -699,9 +707,33 @@ export const refineChapterText = async (
     mode: options?.mode || 'standard',
     storyStyle: options?.storyStyle,
     ageGroup: options?.ageGroup,
+    context,
+    sources,
   });
+  if (options?.mode !== 'childrens-page' && (typeof data.content !== 'string' || !data.content.trim())) {
+    throw new Error('The model returned an empty edit. Your draft is still available.');
+  }
   return data.content || currentContent;
 };
+
+export async function reviewChapter(
+  currentContent: string,
+  project: ManuscriptWritingProject,
+  chapterNumber: number,
+  signal?: AbortSignal,
+): Promise<ChapterReview> {
+  const context = buildManuscriptContext(project, chapterNumber);
+  const sources = await prepareSourcesForApi(project.sources);
+  signal?.throwIfAborted();
+  const model = ModelPreferencesService.getPreferences().editing;
+  const { review } = await postAI<{ review: ChapterReview; usage?: UsagePayload | null }>(
+    'chapter-review', { currentContent, context, sources, model }, signal,
+  );
+  if (!Array.isArray(review?.findings) || typeof review.contextExcerpted !== 'boolean') {
+    throw new Error('The model returned an unreadable chapter review. Try again.');
+  }
+  return review;
+}
 
 export const generateSpeech = async (
   text: string,

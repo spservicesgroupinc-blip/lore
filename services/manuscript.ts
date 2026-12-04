@@ -1,4 +1,84 @@
-import type { BookOutline, BookProject, ChapterContent } from '../types.js';
+import type { BookOutline, BookProject, ChapterContent, ChapterOutline, WritingStyle } from '../types.js';
+
+export type ManuscriptWritingProject = Pick<BookProject, 'outline' | 'chapters' | 'sources' | 'customInstruction' | 'writingStyle'>;
+
+export interface ManuscriptExcerpt {
+  chapterNumber: number;
+  title: string;
+  excerpt: string;
+  excerpted: boolean;
+}
+
+export interface ManuscriptContext {
+  outline: Pick<BookOutline, 'title' | 'description' | 'chapters'>;
+  chapter: ChapterOutline;
+  instructions?: string;
+  style?: WritingStyle;
+  preceding?: ManuscriptExcerpt;
+  following?: ManuscriptExcerpt;
+}
+
+export interface ChapterReview {
+  findings: Array<{
+    category: 'continuity' | 'voice' | 'outline' | 'repetition' | 'author-instructions' | 'factual-grounding' | 'copyedit';
+    passage: string;
+    issue: string;
+    suggestion: string;
+    evidence?: { reference: string; quote: string };
+  }>;
+  contextExcerpted: boolean;
+}
+
+export const MANUSCRIPT_EXCERPT_LIMIT = 3_500;
+
+function neighboringExcerpt(
+  candidates: ChapterOutline[],
+  saved: Map<number, ChapterContent>,
+  completedDuringRun: ReadonlyMap<number, string> | undefined,
+  edge: 'start' | 'end',
+): ManuscriptExcerpt | undefined {
+  for (const { chapterNumber, title } of candidates) {
+    const chapter = saved.get(chapterNumber);
+    const text = (chapter && !chapter.isGenerating && hasUsableChapterText(chapter)
+      ? chapter.content
+      : completedDuringRun?.get(chapterNumber))?.trim();
+    if (!text) continue;
+
+    const excerpted = text.length > MANUSCRIPT_EXCERPT_LIMIT;
+    let excerpt = text;
+    if (excerpted) {
+      excerpt = edge === 'start' ? text.slice(0, MANUSCRIPT_EXCERPT_LIMIT) : text.slice(-MANUSCRIPT_EXCERPT_LIMIT);
+      const paragraphBreak = edge === 'start' ? excerpt.lastIndexOf('\n\n') : excerpt.indexOf('\n\n');
+      if (edge === 'start' && paragraphBreak > MANUSCRIPT_EXCERPT_LIMIT / 2) excerpt = excerpt.slice(0, paragraphBreak);
+      if (edge === 'end' && paragraphBreak >= 0 && paragraphBreak < MANUSCRIPT_EXCERPT_LIMIT / 2) excerpt = excerpt.slice(paragraphBreak + 2);
+    }
+    return { chapterNumber, title, excerpt: excerpt.trim(), excerpted };
+  }
+}
+
+export function buildManuscriptContext(
+  project: ManuscriptWritingProject,
+  chapterNumber: number,
+  completedDuringRun?: ReadonlyMap<number, string>,
+): ManuscriptContext {
+  const outline = project.outline;
+  if (!outline) throw new Error('Add an outline first.');
+  const chapters = [...outline.chapters].sort((left, right) => left.chapterNumber - right.chapterNumber);
+  const saved = new Map(project.chapters.map(chapter => [chapter.chapterNumber, chapter]));
+  const existing = saved.get(chapterNumber);
+  const chapter = chapters.find(item => item.chapterNumber === chapterNumber)
+    ?? (existing && { chapterNumber, title: existing.title, summary: '' });
+  if (!chapter) throw new Error('This chapter is no longer in the manuscript.');
+
+  return {
+    outline: { title: outline.title, description: outline.description, chapters },
+    chapter,
+    instructions: project.customInstruction,
+    style: project.writingStyle,
+    preceding: neighboringExcerpt(chapters.filter(item => item.chapterNumber < chapterNumber).reverse(), saved, completedDuringRun, 'end'),
+    following: neighboringExcerpt(chapters.filter(item => item.chapterNumber > chapterNumber), saved, completedDuringRun, 'start'),
+  };
+}
 
 export function getChapterGenerationError(chapter: ChapterContent): string | undefined {
   if (chapter.generationError) return chapter.generationError;

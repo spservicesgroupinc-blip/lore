@@ -185,8 +185,18 @@
 .editor-export-actions button:hover { background: var(--lore-surface-subtle); }
 .editor-export-actions button:disabled { opacity: .55; }
 
-.editor-manuscript-editbar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--lore-line); border-radius: 14px; background: var(--lore-paper); box-shadow: var(--lore-shadow-soft); }
+.editor-manuscript-editbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--lore-line); border-radius: 14px; background: var(--lore-paper); box-shadow: var(--lore-shadow-soft); }
 .editor-manuscript-editbar button { min-height: 44px; }
+.editor-chapter-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.editor-review-button { white-space: nowrap; }
+.editor-review-status { color: var(--lore-muted); font-size: .875rem; }
+.editor-review-status:empty { position: absolute; }
+.editor-review-error { color: var(--lore-danger); font-size: .875rem; }
+.editor-review-results { overflow-wrap: anywhere; font-size: .875rem; color: var(--lore-ink); }
+.editor-review-results > p { color: var(--lore-muted); }
+.editor-review-results li { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--lore-line); }
+.editor-review-results blockquote { padding-inline-start: 10px; border-inline-start: 2px solid var(--lore-control-line); font-style: italic; }
+.editor-review-results li span { color: var(--lore-muted); }
 .storyboard-art-direction { border-top: 1px solid var(--lore-line); }
 .storyboard-art-direction > summary {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px;

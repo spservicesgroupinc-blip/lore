@@ -133,6 +133,70 @@ test('AI routes recover from retired models and incomplete responses', async (t)
     assert.deepEqual(requests.splice(0).map(({ model }) => model), [liveEditor]);
   });
 
+  await t.test('the chapter prompt prioritizes the brief, sees adjoining chapters, and finds a late source detail', async () => {
+    const response = await post('chapter', {
+      instructions: 'First person present. Use plain sentences.',
+      style: 'literary',
+      outline: { title: 'The Harbor', description: 'A mystery.', chapters: [
+        { chapterNumber: 1, title: 'Departure', summary: 'Inez pockets a brass key.' },
+        { chapterNumber: 2, title: 'Green ledger', summary: 'Inez finds the harbor ledger.' },
+        { chapterNumber: 3, title: 'The forgery', summary: 'Reveal who forged it here.' },
+      ] },
+      chapter: { chapterNumber: 2, title: 'Green ledger', summary: 'Inez finds the harbor ledger.' },
+      preceding: { chapterNumber: 1, title: 'Departure', excerpt: 'I pocket the brass key.' },
+      following: { chapterNumber: 3, title: 'The forgery', excerpt: 'Tavi admits it at dawn.' },
+      sources: [{ id: 'note', type: 'TEXT', name: 'Harbor notes',
+        content: `${'Old background. '.repeat(2600)}\n\nThe green ledger is hidden under the harbor stairs.` }],
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const [request] = requests.splice(0);
+    assert.equal(request.messages[0].role, 'system');
+    assert.match(request.messages[0].content, /takes precedence over.*preset/i);
+    const context = JSON.parse(request.messages[1].content[0].text);
+    assert.equal(context.instructions, 'First person present. Use plain sentences.');
+    assert.equal(context.preceding.excerpt, 'I pocket the brass key.');
+    assert.equal(context.following.excerpt, 'Tavi admits it at dawn.');
+    assert.match(JSON.stringify(context), /green ledger is hidden under the harbor stairs/);
+    assert.match(JSON.stringify(context), /Reveal who forged it here/);
+    assert.equal(context.contextExcerpted, true);
+    assert.ok(request.messages[1].content[0].text.length < 28_000);
+  });
+
+  await t.test('memoir drafting receives late transcript details that share no words with the chapter brief', async () => {
+    const detail = 'In 2007, they called me Sparky at Cormorant Hall.';
+    reply = () => Response.json({ choices: [{ message: { content: '# Early Days\n\nThey called me Sparky.' } }] });
+    const response = await post('chapter', {
+      instructions: 'Memoir in first person past. Preserve the recorded details.',
+      outline: { title: 'My Story' },
+      chapter: { chapterNumber: 1, title: 'Early Days', summary: 'Describe first impressions.' },
+      sources: [{ type: 'AUDIO', name: 'Interview', transcription: `${'Background from earlier recordings. '.repeat(1_400)}\n\n${detail}` }],
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).content, 'They called me Sparky.');
+    const [request] = requests.splice(0);
+    const context = JSON.parse(request.messages[1].content[0].text);
+    assert.ok(context.sources.some(({ reference, text }: { reference: string; text: string }) =>
+      reference === 'Interview' && text.includes(detail)));
+    assert.match(request.messages[0].content, /Include specific claims, remembered dialogue.*only when the material supports them/);
+    reply = success;
+  });
+
+  await t.test('rejects malformed outline chapters inside a provider attempt and uses a compatible fallback', async () => {
+    const introduction = { chapterNumber: 0, title: 'Introduction', summary: 'Introduce the harbor.' };
+    const outline = { title: 'The Harbor', description: 'One winter on the shore.', chapters: [introduction] };
+    for (const invalidChapters of [[null], [introduction, introduction], [{ ...introduction, title: 123 }]]) {
+      reply = (body) => Response.json({ choices: [{
+        message: { content: JSON.stringify(body.model === liveEditor ? { ...outline, chapters: invalidChapters } : outline) },
+        finish_reason: 'stop',
+      }], usage: { prompt_tokens: 12, completion_tokens: 9 } });
+      const response = await post('outline', { sources: [] });
+      const attempts = requests.splice(0).map(({ model }) => model);
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.deepEqual((await response.json()).outline, outline);
+      assert.deepEqual(attempts, [liveEditor, fastBackup]);
+    }
+  });
+
   await t.test('Claude timeout then failed Gemini use DeepSeek, with a short cooldown for Claude', async () => {
     reply = (body) => body.model === claude
       ? Response.json({ error: { message: 'Provider timed out' } }, { status: 504 })
@@ -195,6 +259,107 @@ test('AI routes recover from retired models and incomplete responses', async (t)
     const failure = await response.json();
     assert.match(failure.error, /cut short|output limit/i);
     assert.equal(failure.content, undefined);
+    requests.splice(0);
+  });
+
+  const reportChapter = { chapterNumber: 1, title: 'Attendance', summary: 'Explain the limits of the comparison.' };
+  const reportContext = {
+    chapter: reportChapter,
+    outline: { title: 'Workshop report', description: 'Nonfiction. A small workshop.', chapters: [reportChapter] },
+    instructions: 'Use plain prose and report measured results only.',
+    style: 'simple',
+  };
+
+  await t.test('outlining keeps the brief and preset distinct and supports omitting the introduction', async () => {
+    reply = () => Response.json({ choices: [{ message: { content: JSON.stringify(reportContext.outline) } }] });
+    const response = await post('outline', { customInstruction: 'Start at Chapter 1 with no separate introduction.', style: 'simple' });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).outline.chapters.map((chapter: any) => chapter.chapterNumber), [1]);
+    const [request] = requests.splice(0);
+    assert.match(request.messages[0].content, /asks to omit a separate introduction/);
+    assert.deepEqual(JSON.parse(request.messages[1].content[0].text), {
+      instructions: 'Start at Chapter 1 with no separate introduction.',
+      preset: 'Use familiar vocabulary and direct sentences without flattening the voice.',
+    });
+  });
+
+  await t.test('a narrow manuscript edit retains deliberate dialect and receives the author brief', async () => {
+    const original = "‘Ain’t no ferries left,’ she said.\n\nShe waas right.";
+    const edited = original.replace('waas', 'was');
+    reply = () => Response.json({ choices: [{ message: { content: edited } }] });
+    const response = await post('refine', {
+      currentContent: original,
+      instruction: 'Correct the typo in the last sentence.',
+      context: { ...reportContext, instructions: 'Keep intentional dialect in dialogue.' },
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).content, edited);
+    const [request] = requests.splice(0);
+    assert.match(request.messages[0].content, /smallest edits.*intentional dialect/);
+    const context = JSON.parse(request.messages[1].content);
+    assert.equal(context.currentContent, original);
+    assert.equal(context.instructions, 'Keep intentional dialect in dialogue.');
+    assert.equal(context.editRequest, 'Correct the typo in the last sentence.');
+  });
+
+  await t.test('a manuscript edit preserves Markdown indentation and rejects a reply containing only a preamble', async () => {
+    const original = '    let total = 12;\n';
+    reply = () => Response.json({ choices: [{ message: { content: original } }] });
+    const noChange = await post('refine', { currentContent: original, instruction: 'Keep the example.' });
+    assert.equal(noChange.status, 200);
+    assert.equal((await noChange.json()).content, original);
+
+    reply = () => Response.json({ choices: [{ message: { content: 'Here is your revised chapter:' } }] });
+    const preamble = await refine();
+    assert.equal(preamble.status, 502);
+    assert.equal((await preamble.json()).code, 'invalid_response');
+    requests.splice(0);
+  });
+
+  await t.test('chapter review verifies source evidence and draft passages without returning replacement prose', async () => {
+    const currentContent = 'Attendance rose from 9 to 15. This proves the workshop caused the improvement.';
+    const source = { type: 'TEXT', name: 'Attendance notes', content: 'Attendance rose from 9 to 12.' };
+    const findings = [
+      { category: 'factual-grounding', passage: 'Attendance rose from 9 to 15.', issue: 'Wrong attendance count.',
+        suggestion: 'Use 12 as the second count.', evidenceId: 'S1.1', evidenceQuote: source.content },
+      { category: 'factual-grounding', passage: 'This proves the workshop caused the improvement.',
+        issue: 'The causal claim has no supplied support.', suggestion: 'Report the change without attributing a cause.',
+        evidenceId: '', evidenceQuote: '' },
+      { category: 'outline', passage: 'This proves the workshop caused the improvement.',
+        issue: 'The required comparison limits are missing.', suggestion: 'Describe what the two observations can establish.',
+        evidenceId: 'chapter-brief', evidenceQuote: reportChapter.summary },
+    ];
+    reply = (body) => Response.json({ choices: [{ message: { content: JSON.stringify({
+      findings: body.model === liveEditor ? [{ ...findings[0], passage: 'An invented draft quote.' }] : findings,
+    }) } }] });
+    const response = await post('chapter-review', { context: reportContext, currentContent, sources: [source] });
+    assert.equal(response.status, 200, await response.clone().text());
+    const result = await response.json();
+    assert.equal(result.content, undefined);
+    assert.equal(result.review.contextExcerpted, false);
+    assert.equal(result.review.findings.length, 3);
+    assert.deepEqual(result.review.findings[0].evidence, { reference: source.name, quote: source.content });
+    assert.equal(result.review.findings[1].evidence, undefined);
+    assert.equal(result.review.findings[2].evidence.quote, reportChapter.summary);
+    const attempts = requests.splice(0);
+    assert.ok(attempts.length >= 2);
+    const reviewPrompt = JSON.parse(attempts[0].messages[1].content[0].text);
+    assert.deepEqual(reviewPrompt.evidence[0], { id: 'S1.1', reference: source.name });
+    assert.equal(reviewPrompt.currentContent, currentContent);
+  });
+
+  await t.test('a fabricated source quote cannot be shown as a valid review', async () => {
+    reply = () => Response.json({ choices: [{ message: { content: JSON.stringify({ findings: [{
+      category: 'factual-grounding', passage: 'Attendance rose.', issue: 'Incorrect count.', suggestion: 'Correct the total.',
+      evidenceId: 'S1.1', evidenceQuote: 'An invented note.',
+    }] }) } }] });
+    const response = await post('chapter-review', {
+      context: reportContext, currentContent: 'Attendance rose.',
+      sources: [{ type: 'TEXT', name: 'Attendance notes', content: 'Attendance rose from 9 to 12.' }],
+    });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).code, 'invalid_response');
+    requests.splice(0);
   });
 });
 

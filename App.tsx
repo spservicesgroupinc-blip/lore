@@ -499,9 +499,10 @@ const App: React.FC = () => {
       if (chapterNumber !== undefined && chapter.chapterNumber !== chapterNumber) return false;
       const existing = project.chapters.find(item => item.chapterNumber === chapter.chapterNumber);
       return !existing || !hasUsableChapterText(existing);
-    });
+    }).sort((left, right) => left.chapterNumber - right.chapterNumber);
     if (!targets.length) return;
     const pending = new Set(targets.map(chapter => chapter.chapterNumber));
+    const completedDuringRun = new Map<number, string>();
     generationRef.current = true;
     setGeneratingProjectId(projectId);
 
@@ -525,7 +526,12 @@ const App: React.FC = () => {
     try {
       await requestWakeLock();
       for (const chapter of targets) {
-        if (loadedUserKeyRef.current !== userKey || !projectsRef.current.some(item => item.id === projectId)) break;
+        if (loadedUserKeyRef.current !== userKey) break;
+        const latest = projectsRef.current.find(item => item.id === projectId);
+        if (!latest?.outline) break;
+        const target = latest.outline.chapters.find(item => item.chapterNumber === chapter.chapterNumber);
+        const existing = latest.chapters.find(item => item.chapterNumber === chapter.chapterNumber);
+        if (!target || (existing && hasUsableChapterText(existing))) continue;
         handlePatchProject(projectId, latest => ({
           ...latest,
           chapters: latest.chapters.map(item => item.chapterNumber === chapter.chapterNumber
@@ -533,9 +539,10 @@ const App: React.FC = () => {
             : item),
         }));
         try {
-          const content = await writeChapter(chapter, outline, project.sources, style);
-          if (!content.trim()) throw new Error('The model returned an empty chapter.');
+          const content = await writeChapter({ ...latest, writingStyle: latest.writingStyle ?? style }, target.chapterNumber, completedDuringRun);
+          if (loadedUserKeyRef.current !== userKey) break;
           updateChapter(chapter.chapterNumber, { content });
+          completedDuringRun.set(chapter.chapterNumber, content);
         } catch (error: any) {
           const pauseBatch = shouldPauseAiBatch(error);
           updateChapter(chapter.chapterNumber, {
@@ -899,7 +906,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
       plan.audience.trim() ? `Target audience: ${plan.audience.trim()}.` : '',
       plan.tone.trim() ? `Tone: ${plan.tone.trim()}.` : '',
       !isKids && plan.chapterCount > 0
-        ? `The finished outline must contain exactly ${plan.chapterCount} chapters total, including the Introduction.`
+        ? `The finished outline must contain exactly ${plan.chapterCount} entries total. Count the Introduction if the outline includes one.`
         : '',
     ]
       .filter(Boolean)
@@ -1001,7 +1008,9 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
         total: 1,
         label: 'Structuring the chapters',
       });
-      const generatedOutline = await generateOutline(sources, customInstruction);
+      const generatedOutline = await generateOutline(sources, {
+        customInstruction, style: project.writingStyle,
+      });
       const outline = {
         ...generatedOutline,
         title: generatedOutline.title?.trim() || project.title,
@@ -1052,6 +1061,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
       }));
 
       let completed = 0;
+      const completedDuringRun = new Map<number, string>();
       const failedChapters: string[] = [];
       for (let index = 0; index < chapters.length; index += 1) {
         if (isCancelled()) break;
@@ -1082,15 +1092,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
         }));
 
         try {
-          const content = await writeChapter(
-            chapter,
-            outline,
-            sources,
-            plan.writingStyle || 'standard'
-          );
-          if (!content.trim()) {
-            throw new Error('The model returned an empty chapter.');
-          }
+          const latest = projectsRef.current.find(item => item.id === projectId);
+          const writingProject = latest?.outline ? latest : { ...(latest ?? project), outline };
+          const content = await writeChapter(writingProject, chapter.chapterNumber, completedDuringRun);
+          completedDuringRun.set(chapter.chapterNumber, content);
           handlePatchProject(projectId, (latest) => ({
             ...latest,
             chapters: getManuscriptChapters(latest).map((item) =>

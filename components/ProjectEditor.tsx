@@ -119,7 +119,9 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
     setPendingAction('outline');
     setError(null);
     try {
-      const generatedOutline = await generateOutline(project.sources, project.customInstruction);
+      const generatedOutline = await generateOutline(project.sources, {
+        customInstruction: project.customInstruction, style: selectedStyle,
+      });
       updateProject({
         outline: generatedOutline,
         chapters: [],
@@ -373,7 +375,9 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
 
         {project.currentStep === 2 && project.outline && (
           <BookReader 
+            key={project.id}
             projectId={project.id}
+            manuscriptProject={project}
             outline={project.outline} 
             chapters={project.chapters.length ? getManuscriptChapters(project) : project.chapters}
             selectedVoice={project.audioVoice || 'Kore'}
