@@ -236,15 +236,23 @@
   --dialog-travel: 100%;
   --dialog-start-opacity: 1;
   transform: translateY(var(--dialog-travel)); opacity: var(--dialog-start-opacity);
-  transition: transform 240ms cubic-bezier(.22, .75, .27, 1), opacity 240ms ease-out;
+  transition-property: transform, opacity;
+}
+.library-dialog, .library-dialog::backdrop {
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(.22, .75, .27, 1);
 }
 .library-dialog[data-entered]:not([data-closing]) { transform: translateY(0); opacity: 1; }
-.library-dialog::backdrop { opacity: 0; transition: opacity 240ms ease-out; }
+.library-dialog::backdrop { opacity: 0; transition-property: opacity; }
 .library-dialog[data-entered]:not([data-closing])::backdrop { opacity: 1; }
-.library-dialog[data-closing] {
-  transition: transform 180ms cubic-bezier(.4, 0, .65, 1), opacity 180ms ease-in;
+.library-dialog[data-closing], .library-dialog[data-closing]::backdrop {
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(.4, 0, .65, 1);
 }
-.library-dialog[data-closing]::backdrop { transition: opacity 180ms ease-in; }
+
+@media (max-width: 767px), (max-width: 932px) and (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .library-dialog::backdrop { backdrop-filter: blur(2px); }
+}
 
 @media (min-width: 768px) {
   .library-topbar { padding-inline: 20px; }
@@ -261,8 +269,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .library-dialog[open] { transform: none; opacity: 1; }
-  .library-dialog[open]::backdrop { opacity: 1; }
+  .library-dialog[open] { transform: none; opacity: 1; transition: none; }
+  .library-dialog[open]::backdrop { opacity: 1; transition: none; backdrop-filter: none; }
   :is(.library-primary, .library-secondary, .library-text-button, .lore-icon-button, .library-action):active { transform: none; }
   :is(.library-project-open, .library-filters button):active { opacity: 1; }
 }

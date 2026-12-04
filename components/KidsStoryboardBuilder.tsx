@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOutline,
   CharacterBibleEntry,
@@ -34,6 +34,7 @@ import {
 import { EditorOptions } from './EditorChrome';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { PicturePagesDialog } from './PicturePagesDialog';
+import { useConfirmation } from './ActionConfirmation';
 
 interface KidsStoryboardBuilderProps {
   outline: BookOutline;
@@ -45,7 +46,7 @@ interface KidsStoryboardBuilderProps {
   onUpdateOutline: (outline: BookOutline) => void;
   onUpdateConfig: (updates: Partial<ChildrensConfig>) => void;
   onUpdatePages: (pages: PicturePage[]) => void;
-  onRegenerateStoryboard: () => void;
+  onRegenerateStoryboard: React.MouseEventHandler<HTMLButtonElement>;
   isRegenerating: boolean;
   onGenerateCover: () => void;
   isGeneratingCover: boolean;
@@ -75,12 +76,23 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   isGeneratingCover,
   onContinueToStudio,
 }) => {
+  const confirm = useConfirmation();
+  const storyPages = useRef<HTMLElement>(null);
+  const focusAfterDelete = useRef(false);
+  const latestPageState = useRef({ pages, onUpdatePages });
+  latestPageState.current = { pages, onUpdatePages };
   const [showPages, setShowPages] = useState(false);
   const [showPageActions, setShowPageActions] = useState(false);
   const selectedPageIndex = Math.max(0, pages.findIndex((page) => page.id === selectedPageId));
   const page = pages[selectedPageIndex];
   const kdpSummary = calculateKdpInteriorPages(pages);
   const trim = getTrimSpec(config.trimSize);
+
+  useEffect(() => {
+    if (!focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
+    storyPages.current?.focus();
+  }, [pages]);
 
   const reindex = (list: PicturePage[]): PicturePage[] =>
     list.map((p, idx) => ({ ...p, pageNumber: idx + 1 }));
@@ -151,10 +163,22 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
     onUpdatePages(reindex([...pages, newPage]));
   };
 
-  const deletePage = (id: string) => {
-    if (!window.confirm('Delete this page from the storyboard?')) return;
-    onSelectPage(pages[selectedPageIndex + 1]?.id ?? pages[selectedPageIndex - 1]?.id ?? '');
-    onUpdatePages(reindex(pages.filter((p) => p.id !== id)));
+  const deletePage = async (pageToDelete: PicturePage, trigger: HTMLButtonElement) => {
+    trigger.focus({ preventScroll: true });
+    const approved = await confirm({
+      title: `Delete page ${pageToDelete.pageNumber}?`,
+      description: `Remove page ${pageToDelete.pageNumber}, its story text, and any artwork from “${outline.title}”. The remaining pages will be renumbered.`,
+      action: 'Delete page',
+    });
+    if (!approved) return;
+
+    const { pages: currentPages, onUpdatePages: updateCurrentPages } = latestPageState.current;
+    const index = currentPages.findIndex((item) => item.id === pageToDelete.id);
+    if (index < 0) return;
+    focusAfterDelete.current = true;
+    setShowPageActions(false);
+    onSelectPage(currentPages[index + 1]?.id ?? currentPages[index - 1]?.id ?? '');
+    updateCurrentPages(reindex(currentPages.filter((item) => item.id !== pageToDelete.id)));
   };
 
   const movePage = (index: number, direction: -1 | 1) => {
@@ -168,7 +192,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
 
   return (
     <div className="picture-review">
-      <section aria-label="Story pages">
+      <section ref={storyPages} tabIndex={-1} aria-label="Story pages">
         {page ? (
           <div className="picture-review-nav">
             <button type="button" className="lore-icon-button" aria-label="Previous story page" disabled={selectedPageIndex === 0} onClick={() => onSelectPage(pages[selectedPageIndex - 1].id)}>
@@ -195,7 +219,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
                 <LibraryAction icon={<Plus size={18} />} onClick={() => dismiss(addPage)}>Add page</LibraryAction>
                 <LibraryAction icon={<ArrowUp size={18} />} disabled={selectedPageIndex === 0} onClick={() => dismiss(() => movePage(selectedPageIndex, -1))}>Move page earlier</LibraryAction>
                 <LibraryAction icon={<ArrowDown size={18} />} disabled={selectedPageIndex >= pages.length - 1} onClick={() => dismiss(() => movePage(selectedPageIndex, 1))}>Move page later</LibraryAction>
-                <LibraryAction danger icon={<Trash2 size={18} />} onClick={() => dismiss(() => deletePage(page.id))}>Delete page</LibraryAction>
+                <LibraryAction danger icon={<Trash2 size={18} />} onClick={(event) => { void deletePage(page, event.currentTarget); }}>Delete page</LibraryAction>
               </div>
             )}
           </LibraryDialog>
@@ -418,6 +442,7 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
               <button
                 type="button"
                 onClick={onRegenerateStoryboard}
+                aria-haspopup={pages.length > 0 ? 'dialog' : undefined}
                 disabled={isRegenerating}
                 className="editor-tool-button"
               >

@@ -31,7 +31,10 @@ export function LibraryNavigation({ section, onSelect, onCreate, onSettings }: {
       <button type="button" aria-current={section === 'characters' ? 'page' : undefined} onClick={() => onSelect('characters')}><Users size={19} aria-hidden="true" /> Characters</button>
       <button type="button" className="library-new" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
       <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}><Archive size={19} aria-hidden="true" /> Exports</button>
-      <button type="button" aria-haspopup="dialog" onClick={onSettings}><Settings size={19} aria-hidden="true" /> Settings</button>
+      <button type="button" aria-haspopup="dialog" onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        onSettings();
+      }}><Settings size={19} aria-hidden="true" /> Settings</button>
     </nav>
   );
 }
@@ -42,15 +45,18 @@ interface DialogProps {
   children: ReactNode | ((dismiss: DismissDialog) => ReactNode);
   title: string;
   onClose: () => void;
+  descriptionId?: string;
   wide?: boolean;
 }
 
-export function LibraryDialog({ children, title, onClose, wide = false }: DialogProps) {
+const dialogExitFallbackMs = 240;
+
+export function LibraryDialog({ children, title, onClose, descriptionId, wide = false }: DialogProps) {
   const ref = useModalDialog();
   const titleId = useId();
   const [entered, setEntered] = useState(false);
   const [closing, setClosing] = useState(false);
-  const pendingClose = useRef<number | null>(null);
+  const pendingClose = useRef<{ timer: number; afterClose?: () => void } | null>(null);
 
   useEffect(() => {
     let enterFrame = 0;
@@ -60,22 +66,28 @@ export function LibraryDialog({ children, title, onClose, wide = false }: Dialog
     return () => {
       cancelAnimationFrame(initialFrame);
       cancelAnimationFrame(enterFrame);
-      if (pendingClose.current !== null) window.clearTimeout(pendingClose.current);
+      if (pendingClose.current) window.clearTimeout(pendingClose.current.timer);
     };
   }, []);
 
+  const finishClose = () => {
+    const pending = pendingClose.current;
+    if (!pending) return;
+    pendingClose.current = null;
+    window.clearTimeout(pending.timer);
+    onClose();
+    pending.afterClose?.();
+  };
+
   const dismiss: DismissDialog = (afterClose) => {
-    if (pendingClose.current !== null) return;
-    const finish = () => {
+    if (pendingClose.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       onClose();
       afterClose?.();
-    };
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      finish();
       return;
     }
+    pendingClose.current = { timer: window.setTimeout(finishClose, dialogExitFallbackMs), afterClose };
     setClosing(true);
-    pendingClose.current = window.setTimeout(finish, 180);
   };
 
   return (
@@ -83,9 +95,17 @@ export function LibraryDialog({ children, title, onClose, wide = false }: Dialog
       ref={ref}
       className={`library-dialog${wide ? ' library-dialog-wide' : ''}`}
       aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       data-entered={entered || undefined}
       data-closing={closing || undefined}
-      onClickCapture={(event) => { if (closing) event.stopPropagation(); }}
+      onTransitionEnd={(event) => {
+        if (event.target === event.currentTarget && event.propertyName === 'transform') finishClose();
+      }}
+      onClickCapture={(event) => {
+        if (!closing) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onCancel={(event) => { event.preventDefault(); dismiss(); }}
       onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}
     >

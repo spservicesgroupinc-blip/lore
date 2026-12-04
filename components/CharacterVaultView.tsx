@@ -19,6 +19,7 @@ interface CharacterVaultViewProps {
   onDuplicate: (character: VaultCharacter) => void;
   onToggleLock: (character: VaultCharacter) => void;
   onDelete: (id: string) => void;
+  deleteDisabled?: boolean;
 }
 
 type VaultFilter = 'all' | 'locked' | 'draft';
@@ -29,6 +30,7 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
   onDuplicate,
   onToggleLock,
   onDelete,
+  deleteDisabled,
 }) => {
   const [statusFilter, setStatusFilter] = useState<VaultFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -261,8 +263,12 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDelete(char.id)}
-                        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-red-50 text-xs font-semibold text-slate-700 hover:text-red-600 transition-colors"
+                        disabled={deleteDisabled}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          onDelete(char.id);
+                        }}
+                        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-red-50 text-xs font-semibold text-slate-700 hover:text-red-600 transition-colors disabled:opacity-50"
                       >
                         <Trash2 size={14} aria-hidden="true" />
                         Delete

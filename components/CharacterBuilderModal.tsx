@@ -564,7 +564,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
               Every illustration — the character sheet and every scene they appear in — is painted in this style. You can change it anytime.
             </p>
             {unlockBanner}
-            <div className="character-builder-styles" aria-label="Art style">
+            <div className="character-builder-styles" role="group" aria-label="Art style">
               {CHILDRENS_ART_STYLE_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
@@ -574,9 +574,13 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   disabled={isLocked}
                   onClick={() => handleArtStyleChange(preset.id)}
                 >
-                  {preset.id === 'custom' ? <Palette size={22} aria-hidden="true" /> : <ArtStylePreview preset={preset.id} />}
-                  <strong>{preset.label}</strong>
-                  <small>{preset.shortDescription}</small>
+                  {preset.id === 'custom' ? (
+                    <span className="character-builder-style-icon" aria-hidden="true"><Palette size={22} /></span>
+                  ) : <ArtStylePreview preset={preset.id} />}
+                  <span className="character-builder-style-copy">
+                    <strong>{preset.label}</strong>
+                    <small>{preset.shortDescription}</small>
+                  </span>
                 </button>
               ))}
             </div>

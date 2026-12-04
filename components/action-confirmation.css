@@ -1,0 +1,73 @@
+.confirmation-description {
+  margin-block: 4px 16px;
+  color: var(--lore-text-secondary);
+  overflow-wrap: anywhere;
+  font-size: .9375rem;
+  line-height: 1.5;
+}
+
+.confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirmation-actions button {
+  min-width: 44px;
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.confirmation-actions .confirmation-danger {
+  background: var(--lore-danger-surface);
+  color: var(--lore-danger);
+  border-color: var(--lore-danger-line);
+}
+
+.confirmation-danger:hover {
+  background: var(--lore-paper);
+  color: var(--lore-danger);
+}
+
+.confirm-swipe { display: none; }
+
+@media (pointer: coarse) {
+  .confirm-swipe {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 54px;
+    margin-bottom: 12px;
+    padding: 8px 52px;
+    border: 1px solid var(--lore-danger-line);
+    border-radius: 10px;
+    background: var(--lore-danger-surface);
+    color: var(--lore-danger);
+    text-align: center;
+    direction: ltr;
+    user-select: none;
+  }
+
+  .confirm-swipe-label {
+    font-size: .875rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+
+  .confirm-swipe-thumb {
+    position: absolute;
+    top: calc(50% - 22px);
+    left: 4px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--lore-danger-line);
+    border-radius: 8px;
+    background: var(--lore-paper);
+    touch-action: none;
+    cursor: grab;
+  }
+}

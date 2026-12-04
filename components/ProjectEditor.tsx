@@ -13,6 +13,7 @@ import {
 } from '../services/models';
 import { SourceInput } from './SourceInput';
 import { OutlineBuilder } from './OutlineBuilder';
+import { useConfirmation } from './ActionConfirmation';
 import { BookReader } from './BookReader';
 import { EditorChrome, EditorOptions } from './EditorChrome';
 import { AlertTriangle, ArrowRight, BookOpen, FileAudio, Loader2, PenTool } from 'lucide-react';
@@ -64,6 +65,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   onExportSaved
 }) => {
   const phone = usePhoneLayout();
+  const confirm = useConfirmation();
   const [pendingAction, setPendingAction] = useState<'outline' | 'cover' | null>(null);
   const pendingActionRef = useRef(false);
   const [localTitle, setLocalTitle] = useState(project.title);
@@ -110,10 +112,17 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
      }
   };
 
-  const handleCreateOutline = async () => {
+  const handleCreateOutline = async (event: React.MouseEvent<HTMLButtonElement>) => {
     if (project.sources.length === 0 || sourcesPending || pendingActionRef.current || isGeneratingGlobal) return;
-    if (project.outline && !window.confirm('Regenerate the outline? This replaces the current outline and removes all generated chapters.')) {
-      return;
+    if (project.outline) {
+      event.currentTarget.focus({ preventScroll: true });
+      const approved = await confirm({
+        title: 'Regenerate outline?',
+        description: `Lore will replace the outline for “${localTitle.trim() || project.title}” and clear its cover artwork and chapter drafts when generation succeeds.`,
+        action: 'Regenerate outline',
+        swipe: 'Swipe to regenerate outline',
+      });
+      if (!approved || pendingActionRef.current) return;
     }
     pendingActionRef.current = true;
     setPendingAction('outline');

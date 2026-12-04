@@ -2,6 +2,7 @@
 import { ArrowRight, ChevronDown, Cloud, Eye, EyeOff, Feather, Link, Loader2, Lock } from 'lucide-react';
 import { User } from '../types';
 import { BACKEND_URL, CloudService } from '../services/cloud';
+import { AccountHelpDialog } from './AccountHelpDialog';
 import { PWAInstallButton } from './PWAInstallButton';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import './auth.css';
@@ -63,6 +64,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
   const phone = usePhoneLayout();
   const [fieldError, setFieldError] = useState<{ id: string; message: string } | null>(null);
   const [mode, setMode] = useState<AuthMode>('login');
+  const [showAccountHelp, setShowAccountHelp] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const configuredBackendUrl = BACKEND_URL.trim();
@@ -358,12 +360,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
             </button>
           </p>
 
+          <button type="button" className="library-text-button" aria-haspopup="dialog" onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setShowAccountHelp(true);
+          }}>
+            {isLogin ? 'Sign-in help' : 'Account help'}
+          </button>
+
           <footer className="lore-auth-footer">
             <span>{isLogin ? <Lock size={14} aria-hidden="true" /> : <Cloud size={15} aria-hidden="true" />} Private Google Drive library</span>
             <PWAInstallButton variant="light" />
           </footer>
         </div>
       </section>
+      {showAccountHelp && <AccountHelpDialog onClose={() => setShowAccountHelp(false)} />}
     </main>
   );
 };

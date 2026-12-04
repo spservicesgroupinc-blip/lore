@@ -41,6 +41,7 @@ import {
   Eye,
   Pencil,
   Play,
+  Info,
 } from 'lucide-react';
 import { researchBookTrends, TrendResult } from '../services/ai';
 import { CloudService, getUserDefaultAuthorName } from '../services/cloud';
@@ -53,6 +54,7 @@ import { canPreviewPictureBook, getPictureBookBuildProgress, isPictureBookBuildi
 import { getManuscriptExportOutline, getManuscriptReadiness } from '../services/manuscript';
 import ReactMarkdown from 'react-markdown';
 import { AppearanceSettings } from './AppearanceSettings';
+import { AccountHelpDialog } from './AccountHelpDialog';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CharacterVaultView } from './CharacterVaultView';
 import { CharacterBuilderModal } from './CharacterBuilderModal';
@@ -72,15 +74,17 @@ interface DashboardProps {
   onPreviewPictureBook: (project: BookProject) => void;
   onPhoneExport?: (project: BookProject) => void;
   onRenameProject: (id: string, title: string) => void;
-  onDeleteProject: (id: string, e: React.MouseEvent) => void;
+  onDeleteProject: (id: string) => Promise<boolean>;
+  driveRemovalFeedback?: (restoreFocus: () => void) => React.ReactNode;
+  driveRemovalPending?: boolean;
   onCreateSequel?: (project: BookProject) => void;
   onSyncProjects?: (projects: BookProject[]) => void;
   onSyncCharacters?: (characters: VaultCharacter[]) => void;
   onSyncExports?: (exportsList: CloudExportRecord[]) => void;
   onExportSaved?: (record: CloudExportRecord) => void;
-  onDeleteExport?: (fileId: string) => void;
+  onDeleteExport?: (fileId: string) => Promise<boolean>;
   onSaveVaultCharacter?: (character: VaultCharacter) => void;
-  onDeleteVaultCharacter?: (id: string) => void;
+  onDeleteVaultCharacter?: (id: string) => Promise<boolean>;
   onDuplicateVaultCharacter?: (character: VaultCharacter) => void;
   onToggleLockVaultCharacter?: (character: VaultCharacter) => void;
   onLogout?: () => void;
@@ -148,6 +152,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onPhoneExport,
   onRenameProject,
   onDeleteProject,
+  driveRemovalFeedback,
+  driveRemovalPending,
   onCreateSequel,
   onSyncProjects,
   onSyncCharacters,
@@ -178,10 +184,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isResearching, setIsResearching] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isRefreshingExports, setIsRefreshingExports] = useState(false);
+  const driveSyncBusy = isSyncing || isRefreshingExports;
   const [trendData, setTrendData] = useState<TrendResult | null>(null);
   const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
   const [showCreateSheet, setShowCreateSheet] = useState(false);
   const [showMenuSheet, setShowMenuSheet] = useState(false);
+  const [showAccountHelp, setShowAccountHelp] = useState(false);
   const [costs, setCosts] = useState<CostSummary>({
     sessionCost: 0,
     totalCost: 0,
@@ -369,7 +377,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleCloudSync = async () => {
-    if (!user || !onSyncProjects || isSyncing || isRefreshingExports) return;
+    if (!user || !onSyncProjects || driveSyncBusy || driveRemovalPending) return;
     setIsSyncing(true);
     setImportFeedback(null);
     try {
@@ -419,7 +427,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleRefreshExports = async () => {
-    if (!user || isSyncing || isRefreshingExports) return;
+    if (!user || driveSyncBusy || driveRemovalPending) return;
     setIsRefreshingExports(true);
     setImportFeedback(null);
     try {
@@ -490,6 +498,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
     libraryFilter === 'standard' ||
     libraryFilter === 'childrens';
 
+  const restoreLibraryFocus = () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) headingRef.current?.focus();
+    });
+  };
+
+  const focusAfterRemoval = async (operation?: Promise<boolean>) => {
+    if (await operation) restoreLibraryFocus();
+  };
+
+  const removalFeedback = driveRemovalFeedback?.(restoreLibraryFocus);
+
   const navigateLibrary = (section: LibraryFilter) => {
     setLibraryFilter(section);
     if (section === 'all') setQuery('');
@@ -531,7 +551,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           )}
           {user && libraryFilter === 'exports' && (
-            <button className="library-secondary" type="button" onClick={handleRefreshExports} disabled={isSyncing || isRefreshingExports}>
+            <button className="library-secondary" type="button" onClick={handleRefreshExports} disabled={driveSyncBusy || driveRemovalPending}>
               {isRefreshingExports ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <Cloud size={18} aria-hidden="true" />}
               {isRefreshingExports ? 'Refreshing…' : 'Refresh exports'}
             </button>
@@ -575,13 +595,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         )}
 
+        {!!removalFeedback && <fieldset className="min-w-0" disabled={driveSyncBusy}>{removalFeedback}</fieldset>}
+
         {libraryFilter === 'characters' ? (
           <CharacterVaultView
             characters={vaultCharacters}
             onEdit={handleOpenEditCharacter}
             onDuplicate={(char) => onDuplicateVaultCharacter?.(char)}
             onToggleLock={(char) => onToggleLockVaultCharacter?.(char)}
-            onDelete={(id) => onDeleteVaultCharacter?.(id)}
+            deleteDisabled={driveSyncBusy}
+            onDelete={(id) => void focusAfterRemoval(onDeleteVaultCharacter?.(id))}
           />
         ) : libraryFilter === 'exports' ? (
           <div className="space-y-4">
@@ -705,12 +728,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         )}
                         {onDeleteExport && phone && (
                           <button type="button" className="lore-icon-button" aria-haspopup="dialog" aria-label={`Manage ${item.fileName}`}
-                            onClick={() => setExportToManage(item)}><MoreHorizontal size={19} aria-hidden="true" /></button>
+                            onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setExportToManage(item); }}><MoreHorizontal size={19} aria-hidden="true" /></button>
                         )}
                         {onDeleteExport && !phone && (
                           <button
                             type="button"
-                            onClick={() => onDeleteExport(item.id)}
+                            disabled={driveSyncBusy || driveRemovalPending}
+                            onClick={(event) => {
+                              event.currentTarget.focus({ preventScroll: true });
+                              void focusAfterRemoval(onDeleteExport(item.id));
+                            }}
                             className="lore-icon-button hover:text-red-600 hover:bg-red-50"
                             title="Remove from Google Drive"
                             aria-label={`Remove ${item.fileName} from Google Drive`}
@@ -785,7 +812,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     </span>
                   </button>
                   {canPreview && <button type="button" className="library-preview-book" aria-label={`Preview ${project.title}`} onClick={() => onPreviewPictureBook(project)}><Play size={15} aria-hidden="true" /> Preview</button>}
-                  <button type="button" className="lore-icon-button library-row-actions" aria-label={`Actions for ${project.title}`} aria-haspopup="dialog" onClick={() => setProjectDialog({ id: project.id, view: 'actions' })}>
+                  <button type="button" className="lore-icon-button library-row-actions" aria-label={`Actions for ${project.title}`} aria-haspopup="dialog" onClick={(event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    setProjectDialog({ id: project.id, view: 'actions' });
+                  }}>
                     <MoreHorizontal size={20} aria-hidden="true" />
                   </button>
                 </article>
@@ -806,8 +836,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {exportToManage && onDeleteExport && (
         <LibraryDialog title={exportToManage.fileName} onClose={() => setExportToManage(null)}>
-          {(dismiss) => <LibraryAction icon={<Trash2 size={18} />} danger
-            onClick={() => dismiss(() => onDeleteExport(exportToManage.id))}>Remove from Drive</LibraryAction>}
+          {(dismiss) => <LibraryAction icon={<Trash2 size={18} />} danger disabled={driveSyncBusy || driveRemovalPending}
+            onClick={() => dismiss(() => void focusAfterRemoval(onDeleteExport(exportToManage.id)))}>Remove from Drive</LibraryAction>}
         </LibraryDialog>
       )}
 
@@ -835,7 +865,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             );
             const install = <PWAInstallButton variant="menu-row" onActionComplete={() => setShowMenuSheet(false)} />;
             const sync = user && (
-              <LibraryAction icon={<Cloud size={20} />} description="Books, characters, exports, and settings in Google Drive" disabled={isSyncing || isRefreshingExports} onClick={() => { setShowMenuSheet(false); void handleCloudSync(); }}>
+              <LibraryAction icon={<Cloud size={20} />} description="Books, characters, exports, and settings in Google Drive" disabled={driveSyncBusy || driveRemovalPending} onClick={() => { setShowMenuSheet(false); void handleCloudSync(); }}>
                 {isSyncing ? 'Syncing…' : 'Sync workspace'}
               </LibraryAction>
             );
@@ -856,6 +886,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Coins size={18} />
               <div><strong>AI usage</strong><span>Session {formatUsd(costs.sessionCost)} · Total {formatUsd(costs.totalCost)} · {formatTokenCount(costs.totalTokens)} tokens</span></div>
             </div>;
+            const accountHelp = (
+              <LibraryAction icon={<Info size={20} />} onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setShowAccountHelp(true);
+              }}>
+                Account help
+              </LibraryAction>
+            );
             const signOut = user && onLogout && (
               <LibraryAction danger icon={<LogOut size={20} />} onClick={() => { setShowMenuSheet(false); onLogout(); }}>
                 Sign out
@@ -865,7 +903,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="phone-settings">
                 <section aria-labelledby="phone-settings-account">
                   <h3 id="phone-settings-account">Account</h3>
-                  {profile}{signOut}
+                  {profile}{accountHelp}{signOut}
                 </section>
                 <AppearanceSettings />
                 <section aria-labelledby="phone-settings-ai">
@@ -882,13 +920,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {profile}
                 <AppearanceSettings />
                 <div className="library-action-list">
-                  {install}{sync}{model}{market}{importBackup}{usage}{signOut}
+                  {install}{sync}{model}{market}{importBackup}{usage}{accountHelp}{signOut}
                 </div>
               </>
             );
           }}
         </LibraryDialog>
       )}
+
+      {showAccountHelp && <AccountHelpDialog onClose={() => setShowAccountHelp(false)} />}
 
       {previewProject && (
         <LibraryDialog title={previewProject.title} onClose={() => setProjectDialog(null)} wide>
@@ -918,35 +958,37 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {projectActions && (projectDialog?.view === 'actions' || projectDialog?.view === 'export') && (
         <LibraryDialog title={projectDialog?.view === 'export' ? `Export ${projectActions.title}` : projectActions.title} onClose={() => setProjectDialog(null)}>
-          <div className="library-action-list">
-            <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectDialog(null); openProject(projectActions); }}>
-              {projectDialog?.view === 'export' ? 'Open editor for more export options' : 'Open project'}
-            </LibraryAction>
-            {projectDialog.view === 'actions' && (
-              <>
-                <LibraryAction icon={<Pencil size={20} />} disabled={isPictureBookBuilding(projectActions.pictureBookBuild)} onClick={() => setProjectDialog({ id: projectActions.id, view: 'rename' })}>Rename book</LibraryAction>
-                {!canPreviewPictureBook(projectActions) && (getProjectArtwork(projectActions) || projectActions.outline?.description || projectActions.picturePages?.some((page) => page.storyText?.trim())) && (
-                  <LibraryAction icon={<Eye size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'preview' })}>Preview book</LibraryAction>
-                )}
-                <LibraryAction icon={<FileDown size={20} />} onClick={() => {
-                  if (onPhoneExport) { setProjectDialog(null); onPhoneExport(projectActions); }
-                  else setProjectDialog({ id: projectActions.id, view: 'export' });
-                }}>Export book</LibraryAction>
-              </>
-            )}
-            {projectDialog.view === 'export' && docxAction && (
-              <LibraryAction icon={exportingDocxId === projectActions.id ? <Loader2 size={20} className="animate-spin" /> : <FileDown size={20} />} description={docxAction.description} onClick={(event) => void handleDownloadDocx(event, projectActions)} disabled={Boolean(exportingDocxId)}>
-                {exportingDocxId === projectActions.id ? 'Preparing DOCX…' : docxAction.draft ? 'Download draft DOCX' : 'Download DOCX'}
+          {(dismiss) => (
+            <div className="library-action-list">
+              <LibraryAction icon={<BookOpen size={20} />} onClick={() => { setProjectDialog(null); openProject(projectActions); }}>
+                {projectDialog?.view === 'export' ? 'Open editor for more export options' : 'Open project'}
               </LibraryAction>
-            )}
-            {projectDialog?.view === 'actions' && onCreateSequel && (projectActions.outline || (projectActions.bookType === 'childrens' && projectActions.picturePages?.length)) && (
-              <LibraryAction icon={<BookCopy size={20} />} onClick={() => { setProjectDialog(null); onCreateSequel(projectActions); }}>Create sequel</LibraryAction>
-            )}
-            <LibraryAction icon={<Download size={20} />} onClick={(event) => { handleBackup(event, projectActions); setProjectDialog(null); }}>Download JSON backup</LibraryAction>
-            {projectDialog?.view === 'actions' && (
-              <LibraryAction danger icon={<Trash2 size={20} />} onClick={(event) => { onDeleteProject(projectActions.id, event); setProjectDialog(null); }}>Delete project</LibraryAction>
-            )}
-          </div>
+              {projectDialog.view === 'actions' && (
+                <>
+                  <LibraryAction icon={<Pencil size={20} />} disabled={isPictureBookBuilding(projectActions.pictureBookBuild)} onClick={() => setProjectDialog({ id: projectActions.id, view: 'rename' })}>Rename book</LibraryAction>
+                  {!canPreviewPictureBook(projectActions) && (getProjectArtwork(projectActions) || projectActions.outline?.description || projectActions.picturePages?.some((page) => page.storyText?.trim())) && (
+                    <LibraryAction icon={<Eye size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'preview' })}>Preview book</LibraryAction>
+                  )}
+                  <LibraryAction icon={<FileDown size={20} />} onClick={() => {
+                    if (onPhoneExport) { setProjectDialog(null); onPhoneExport(projectActions); }
+                    else setProjectDialog({ id: projectActions.id, view: 'export' });
+                  }}>Export book</LibraryAction>
+                </>
+              )}
+              {projectDialog.view === 'export' && docxAction && (
+                <LibraryAction icon={exportingDocxId === projectActions.id ? <Loader2 size={20} className="animate-spin" /> : <FileDown size={20} />} description={docxAction.description} onClick={(event) => void handleDownloadDocx(event, projectActions)} disabled={Boolean(exportingDocxId)}>
+                  {exportingDocxId === projectActions.id ? 'Preparing DOCX…' : docxAction.draft ? 'Download draft DOCX' : 'Download DOCX'}
+                </LibraryAction>
+              )}
+              {projectDialog?.view === 'actions' && onCreateSequel && (projectActions.outline || (projectActions.bookType === 'childrens' && projectActions.picturePages?.length)) && (
+                <LibraryAction icon={<BookCopy size={20} />} onClick={() => { setProjectDialog(null); onCreateSequel(projectActions); }}>Create sequel</LibraryAction>
+              )}
+              <LibraryAction icon={<Download size={20} />} onClick={(event) => { handleBackup(event, projectActions); setProjectDialog(null); }}>Download JSON backup</LibraryAction>
+              {projectDialog?.view === 'actions' && (
+                <LibraryAction danger icon={<Trash2 size={20} />} disabled={driveSyncBusy} onClick={() => dismiss(() => void focusAfterRemoval(onDeleteProject(projectActions.id)))}>Delete project</LibraryAction>
+              )}
+            </div>
+          )}
         </LibraryDialog>
       )}
 

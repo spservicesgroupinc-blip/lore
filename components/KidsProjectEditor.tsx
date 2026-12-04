@@ -34,6 +34,7 @@ import { KidsStoryboardBuilder } from './KidsStoryboardBuilder';
 import { KidsBookStudio } from './KidsBookStudio';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { EditorChrome } from './EditorChrome';
+import { useConfirmation } from './ActionConfirmation';
 import {
   AlertTriangle,
   BookOpen,
@@ -89,6 +90,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   const [showBookSettings, setShowBookSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const phone = usePhoneLayout();
+  const confirm = useConfirmation();
   const [selectedPageId, setSelectedPageId] = useState(() => editPageRequest?.pageId ?? (phone ? phonePagePositions?.get(project.id) : '') ?? '');
   const selectPage = (id: string) => {
     setSelectedPageId(id);
@@ -181,14 +183,22 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
     }
   };
 
-  const handleGenerateStoryboard = async () => {
+  const handleGenerateStoryboard = async (event?: React.MouseEvent<HTMLButtonElement>) => {
     const sources = project.sources.filter((source) => source.id !== storySourceId || source.content.trim());
     if (storyboardPending.current || !sources.length || sources.some((source) => source.isProcessing)) return;
     if (picturePages.length > 0) {
-      const confirmed = window.confirm(
-        'Regenerate the entire storyboard? This replaces all page text, illustration prompts, character assignments, layouts, and generated artwork. Your cover image will be kept.'
-      );
-      if (!confirmed) return;
+      event?.currentTarget.focus({ preventScroll: true });
+      const approved = await confirm({
+        title: 'Regenerate storyboard?',
+        description: `Lore will replace page text, illustration prompts, character assignments, layouts, and page artwork for “${localTitle.trim() || project.title}” when generation succeeds. Your cover stays in place.`,
+        action: 'Regenerate storyboard',
+        swipe: 'Swipe to regenerate storyboard',
+      });
+      if (!approved || storyboardPending.current) return;
+      if (latestProject.current.picturePages !== project.picturePages) {
+        setError('The storyboard changed while confirmation was open. Review the current pages before regenerating.');
+        return;
+      }
     }
     storyboardPending.current = true;
     setIsGeneratingStoryboard(true);

@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { initializeAppUpdates } from './services/appUpdates';
 import App from './App';
+import { ConfirmationProvider } from './components/ActionConfirmation';
 import { initializeAppearance } from './services/appearance';
 import './index.css';
 import './appearance.css';
@@ -19,6 +20,6 @@ initializeAppUpdates();
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <ConfirmationProvider><App /></ConfirmationProvider>
   </React.StrictMode>
 );
