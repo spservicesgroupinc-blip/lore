@@ -144,6 +144,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
   );
   const style = CHILDRENS_ART_STYLE_PRESETS.find((preset) => preset.id === config.artStylePreset);
   const layoutMode = project.pictureBookLayoutMode ?? 'full-bleed';
+  const layoutLabel = layoutMode === 'facing' ? 'Facing spreads' : 'Text on artwork';
   const noteCount = project.sources.filter((source) => source.type === SourceType.TEXT && source.content.trim()).length;
 
   useEffect(() => {
@@ -235,7 +236,10 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
     setShowCharacterForm(false);
   };
 
-  const nextLabel = returnToReview ? 'Back to review' : ['Next: Length & Art Style', 'Next: Characters', 'Review Book'][step];
+  const hasCharacterDraft = Boolean(characterName.trim() || characterDescription.trim());
+  const reviewLabel = characters.length || hasCharacterDraft ? 'Review Book' : 'Skip for now';
+  const stepLabels = ['Next: Length & Art Style', 'Next: Characters', reviewLabel];
+  const nextLabel = returnToReview ? 'Back to review' : stepLabels[step];
   const roster = characters.length > 0 && (
     <section className="creation-roster">
       <h2>In your story</h2>
@@ -247,6 +251,8 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
   const nextAction = (
     <div className="editor-stage-action mobile-action-bar">
       {step === 0 && phone && !hasSource && <p>Add a story note or recording to continue.</p>}
+      {step === 1 && <p className="creation-layout-selection">Page layout <strong>{layoutLabel}</strong></p>}
+      {step === 2 && hasCharacterDraft && <p>Use Add character to include your character in the book.</p>}
       {step === 3 && <p role="status">{processing ? 'Waiting for your materials to finish processing.' : !canBuild ? 'Add a story note or usable reference material to continue.' : 'Lore will write and illustrate every page in the background.'}</p>}
       <button
         type="button" className="editor-primary" disabled={step === 0 ? !hasSource : step === 3 && !canBuild}
@@ -286,6 +292,17 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
                 ))}
               </div>
             </section>
+            <section className="creation-choice-section" aria-labelledby="creation-layout">
+              <h2 id="creation-layout">Page layout</h2>
+              <div className="creation-choices creation-layout">
+                <button type="button" aria-pressed={layoutMode === 'full-bleed'} onClick={() => updateLayoutMode('full-bleed')}>
+                  <strong>Text on artwork</strong><small>Edge-to-edge art, with story text in a clear band over the picture.</small>
+                </button>
+                <button type="button" aria-pressed={layoutMode === 'facing'} onClick={() => updateLayoutMode('facing')}>
+                  <strong>Facing spreads</strong><small>A full-page illustration paired with its own story-text page.</small>
+                </button>
+              </div>
+            </section>
             <section className="creation-choice-section" aria-labelledby="creation-style">
               <h2 id="creation-style">Art style</h2>
               <div className="creation-choices creation-styles">
@@ -300,17 +317,6 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
                 })}
               </div>
               {!STYLES.some(({ id }) => id === config.artStylePreset) && <p className="creation-muted">Saved style: {style?.label}</p>}
-            </section>
-            <section className="creation-choice-section" aria-labelledby="creation-layout">
-              <h2 id="creation-layout">Page layout</h2>
-              <div className="creation-choices creation-layout">
-                <button type="button" aria-pressed={layoutMode === 'full-bleed'} onClick={() => updateLayoutMode('full-bleed')}>
-                  <strong>Text on artwork</strong><small>Edge-to-edge art, with story text in a clear band over the picture.</small>
-                </button>
-                <button type="button" aria-pressed={layoutMode === 'facing'} onClick={() => updateLayoutMode('facing')}>
-                  <strong>Facing spreads</strong><small>A full-page illustration paired with its own story-text page.</small>
-                </button>
-              </div>
             </section>
             {!phone && nextAction}
             <details className="creation-more">
@@ -331,7 +337,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
         )}
         {step === 2 && (
           <>
-            <p className="creation-intro">{phone && <strong>Optional. </strong>}Describe the characters in your story, or choose characters you’ve already saved to keep their look consistent. New characters use the art style you picked for this book.</p>
+            <p className="creation-intro"><strong>Optional. </strong>Describe the characters in your story, or choose characters you’ve already saved to keep their look consistent. New characters use the art style you picked for this book.</p>
             <button type="button" className="library-secondary creation-vault-button" aria-haspopup="dialog" onClick={() => setShowVault(true)}>
               <Users size={18} aria-hidden="true" /> Open Saved Characters <span>{vaultCharacters.length}</span>
             </button>
@@ -368,7 +374,7 @@ export function PictureBookCreation({ project, vaultCharacters, onPatch, onSaveC
               </section>
               <section>
                 <div className="creation-summary-heading"><h2>Book Style &amp; Length</h2><button type="button" className="library-text-button" aria-label="Edit book style and length" onClick={() => { setReturnToReview(true); goTo(1); }}>Edit</button></div>
-                <p>{storyTarget} illustrated story pages · {style?.label} · {layoutMode === 'facing' ? 'Facing spreads' : 'Text on artwork'}</p>
+                <p>{storyTarget} illustrated story pages · {style?.label} · {layoutLabel}</p>
                 <p className="creation-muted">{CHILDRENS_AGE_GROUPS.find(({ id }) => id === config.ageGroup)?.label} · {CHILDRENS_STORY_STYLES.find(({ id }) => id === config.storyStyle)?.label} · {CHILDRENS_TRIM_SIZES[config.trimSize]?.label}</p>
               </section>
             </div>

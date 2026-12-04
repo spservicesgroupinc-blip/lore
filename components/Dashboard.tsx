@@ -56,7 +56,7 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CharacterVaultView } from './CharacterVaultView';
 import { CharacterBuilderModal } from './CharacterBuilderModal';
-import { LibraryAction, LibraryChrome, LibraryDialog } from './LibraryChrome';
+import { LibraryAction, LibraryDialog, LibraryHeader, LibraryNavigation } from './LibraryChrome';
 
 interface DashboardProps {
   projects: BookProject[];
@@ -513,13 +513,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         />
       )}
 
-      <LibraryChrome
-        section={isLibraryTab ? 'library' : libraryFilter}
-        onSelect={(section) => navigateLibrary(section === 'library' ? 'all' : section)}
-        onPlan={onOpenAgent}
-        onCreate={() => setShowCreateSheet(true)}
-        onSettings={() => setShowMenuSheet(true)}
-      />
+      <LibraryHeader onPlan={onOpenAgent} />
 
       <main className="library-main" id="content">
         <div className="library-page-title">
@@ -794,6 +788,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </>
         )}
       </main>
+      <LibraryNavigation
+        section={isLibraryTab ? 'library' : libraryFilter}
+        onSelect={(section) => navigateLibrary(section === 'library' ? 'all' : section)}
+        onCreate={() => setShowCreateSheet(true)}
+        onSettings={() => setShowMenuSheet(true)}
+      />
 
       {exportToManage && onDeleteExport && (
         <LibraryDialog title={exportToManage.fileName} onClose={() => setExportToManage(null)}>

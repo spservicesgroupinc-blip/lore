@@ -1073,7 +1073,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       },
                     })
                   }
-                  className="bg-white border border-slate-200 rounded-md px-2 py-1 font-medium text-slate-700"
+                  className="editor-input"
                 >
                   {CHILDRENS_FONT_OPTIONS.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -1101,13 +1101,14 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       },
                     })
                   }
-                  className="w-24 accent-blue-600"
+                  className="min-h-[44px] w-full accent-[var(--lore-primary)]"
                 />
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-slate-600">Color:</span>
+                <label htmlFor={fieldId + '-text-color'} className="font-semibold text-slate-700">Text color</label>
                 <input
+                  id={fieldId + '-text-color'}
                   type="color"
                   value={config.typography.textColor}
                   onChange={(e) =>
@@ -1118,7 +1119,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       },
                     })
                   }
-                  className="w-7 h-7 rounded border border-slate-200 bg-white cursor-pointer"
+                  className="h-[44px] w-[44px] cursor-pointer rounded-lg border border-[var(--lore-control-line)] bg-[var(--lore-paper)] p-1"
                 />
               </div>
 
@@ -1139,7 +1140,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       },
                     })
                   }
-                  className="bg-white border border-slate-200 rounded-md px-2 py-1 font-medium text-slate-700"
+                  className="editor-input"
                 >
                   <option value="blended">Automatic contrast</option>
                   <option value="none">Minimal fade</option>
@@ -1158,7 +1159,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       stopAudio();
                       onUpdateProject({ audioVoice: e.target.value });
                     }}
-                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none text-slate-700 font-medium"
+                    className="editor-input"
                   >
                     <option value="Kore">Kore (Clear)</option>
                     <option value="Puck">Puck (Upbeat)</option>
@@ -1167,7 +1168,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                     <option value="Zephyr">Zephyr (Bright)</option>
                     <option value="Aoede">Aoede (Soft)</option>
                   </select>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer select-none px-2 py-1 rounded-lg hover:bg-slate-50">
+                  <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-slate-600 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={autoReadBook}

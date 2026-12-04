@@ -5,13 +5,7 @@ import './library.css';
 
 type LibrarySection = 'library' | 'characters' | 'exports';
 
-export function LibraryChrome({ section, onSelect, onPlan, onCreate, onSettings }: {
-  section: LibrarySection;
-  onSelect: (section: LibrarySection) => void;
-  onPlan?: () => void;
-  onCreate: () => void;
-  onSettings: () => void;
-}) {
+export function LibraryHeader({ onPlan }: { onPlan?: () => void }) {
   return (
     <header className="library-navigation">
       <div className="library-topbar">
@@ -21,14 +15,24 @@ export function LibraryChrome({ section, onSelect, onPlan, onCreate, onSettings 
         </span>
         {onPlan && <button type="button" className="library-text-button library-plan-desktop" onClick={onPlan} aria-haspopup="dialog"><Sparkles size={16} aria-hidden="true" /> Plan</button>}
       </div>
-      <nav className="library-nav" aria-label="Workspace">
-        <button type="button" aria-current={section === 'library' ? 'page' : undefined} onClick={() => onSelect('library')}><BookOpen size={19} aria-hidden="true" /> Library</button>
-        <button type="button" aria-current={section === 'characters' ? 'page' : undefined} onClick={() => onSelect('characters')}><Users size={19} aria-hidden="true" /> Characters</button>
-        <button type="button" className="library-new" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
-        <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}><Archive size={19} aria-hidden="true" /> Exports</button>
-        <button type="button" aria-haspopup="dialog" onClick={onSettings}><Settings size={19} aria-hidden="true" /> Settings</button>
-      </nav>
     </header>
+  );
+}
+
+export function LibraryNavigation({ section, onSelect, onCreate, onSettings }: {
+  section: LibrarySection;
+  onSelect: (section: LibrarySection) => void;
+  onCreate: () => void;
+  onSettings: () => void;
+}) {
+  return (
+    <nav className="library-nav" aria-label="Workspace">
+      <button type="button" aria-current={section === 'library' ? 'page' : undefined} onClick={() => onSelect('library')}><BookOpen size={19} aria-hidden="true" /> Library</button>
+      <button type="button" aria-current={section === 'characters' ? 'page' : undefined} onClick={() => onSelect('characters')}><Users size={19} aria-hidden="true" /> Characters</button>
+      <button type="button" className="library-new" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
+      <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}><Archive size={19} aria-hidden="true" /> Exports</button>
+      <button type="button" aria-haspopup="dialog" onClick={onSettings}><Settings size={19} aria-hidden="true" /> Settings</button>
+    </nav>
   );
 }
 
