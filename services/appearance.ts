@@ -1,3 +1,5 @@
+import { themeColor } from '../theme';
+
 export type Appearance = 'system' | 'light' | 'dark';
 
 const storageKey = 'lore-appearance';
@@ -23,7 +25,7 @@ function applyAppearance() {
   const root = document.documentElement;
   root.dataset.appearance = preference;
   root.dataset.theme = dark ? 'dark' : 'light';
-  const chromeColor = dark ? (preference === 'system' ? '#34475e' : '#19263a') : '#f7f5f0';
+  const chromeColor = dark ? themeColor.dark : themeColor.light;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', chromeColor);
 }
 

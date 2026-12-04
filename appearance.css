@@ -1,67 +1,136 @@
 @media screen {
+  /* ==========================================================================
+     Dark theme — one calibrated palette.
+
+     Tonal spread: canvas #08101d → surface-1 #1a2740 is +10.1 OKLCH L,
+     roughly 3.5× the light-mode canvas→card delta (2.9), so elevated cards
+     stay distinguishable on OLED and low-brightness displays.
+
+     There is deliberately no second "system" dark palette: `data-appearance`
+     only selects the browser chrome color now. A dim variant, if wanted,
+     must be an explicit third theme with its own calibrated steps.
+     ========================================================================== */
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --lore-ink: #eef3fc;
-    --lore-ink-deep: #f8faff;
-    --lore-paper: #19263a;
-    --lore-canvas: #101827;
-    --lore-canvas-tint: #213452;
-    --lore-surface-subtle: #23334b;
-    --lore-muted: #b4c3d9;
-    --lore-line: #374963;
-    --lore-control-line: #6a809f;
-    --lore-primary: #a6cbff;
-    --lore-primary-hover: #c6deff;
-    --lore-primary-soft: #233c60;
-    --lore-action: #a9ccff;
-    --lore-action-hover: #c6deff;
-    --lore-on-action: #122646;
-    --lore-art: #a6cbff;
-    --lore-art-soft: #263b57;
-    --lore-voice: #f1cb91;
-    --lore-voice-soft: #423623;
-    --lore-character: #dcc7fa;
-    --lore-character-soft: #3c3050;
-    --lore-gold-deep: #ebc888;
-    --lore-danger: #ffbbb2;
-    --lore-danger-surface: #482a27;
-    --lore-danger-line: #784943;
-    --lore-shadow-soft: 0 1px 4px rgb(0 0 0 / 24%);
-    --lore-shadow-lift: 0 3px 8px rgb(0 0 0 / 22%), 0 18px 40px rgb(0 0 0 / 30%);
+
+    /* ---- Tier 2: surfaces ------------------------------------------------ */
+    --lore-surface-canvas: #08101d;
+    --lore-surface-sunken: #050a14;
+    --lore-surface-1: #1a2740;
+    --lore-surface-2: #243350;
+    --lore-surface-3: #2e3f5e;
+    --lore-surface-subtle: #101a2c;
+
+    /* ---- Tier 2: text ---------------------------------------------------- */
+    --lore-ink: #e8eef8;
+    --lore-ink-deep: #f4f8ff;
+    --lore-muted: #a9b7cc;
+    --lore-subtle: #8fa0b8;
+    --lore-on-action: #0e1a2c;
+
+    /* ---- Tier 2: borders ------------------------------------------------- */
+    --lore-border-subtle: #2a3a55;
+    --lore-border-control: #5c7292;
+    --lore-border-strong: #3a4d6b;
+
+    /* ---- Tier 2: accent — higher lightness, lower chroma than light ------ */
+    --lore-accent: #a5c6f2;
+    --lore-accent-hover: #c2d9f8;
+    --lore-accent-soft: #1c2f49;
+    --lore-primary: #a5c6f2;
+    --lore-primary-hover: #c2d9f8;
+    --lore-primary-soft: #1c2f49;
+    --lore-action: #a5c6f2;
+    --lore-action-hover: #c2d9f8;
+
+    /* ---- Tier 2: status -------------------------------------------------- */
+    --lore-success: #8ed3ab;
+    --lore-success-soft: #16291f;
+    --lore-success-line: #2f4a3a;
+    --lore-warning: #ecc98c;
+    --lore-warning-soft: #2b2417;
+    --lore-warning-line: #4a3d28;
+    --lore-danger: #f6b3ab;
+    --lore-danger-surface: #331e1d;
+    --lore-danger-line: #5c3835;
+    --lore-info: #a4c8ec;
+    --lore-info-soft: #16263a;
+    --lore-info-line: #2f4460;
+
+    /* ---- Tier 2: editorial accents --------------------------------------- */
+    --lore-gold: #d9b877;
+    --lore-gold-deep: #e8c78d;
+    --lore-gold-soft: #4a3b22;
+    --lore-art: #a5c6f2;
+    --lore-art-soft: #1c2f49;
+    --lore-voice: #ecc98c;
+    --lore-voice-soft: #2b2417;
+    --lore-character: #c9b8ec;
+    --lore-character-soft: #2a2438;
+    --lore-kids: #f0a95e;
+    --lore-kids-deep: #f5c07f;
+    --lore-kids-soft: #33261a;
+    --lore-kids-ink: #f5c07f;
+    --lore-sky: #9dc2e8;
+    --lore-sky-soft: #1b2a3a;
+
+    /* ---- RGB channels for Tailwind alpha modifiers ----------------------- */
+    --surface-canvas-rgb: 8 16 29;
+    --surface-sunken-rgb: 5 10 20;
+    --surface-1-rgb: 26 39 64;
+    --surface-2-rgb: 36 51 80;
+    --surface-3-rgb: 46 63 94;
+    --text-primary-rgb: 232 238 248;
+    --text-secondary-rgb: 169 183 204;
+    --text-tertiary-rgb: 143 160 184;
+    --text-inverse-rgb: 16 26 44;
+    --border-subtle-rgb: 42 58 85;
+    --border-control-rgb: 92 114 146;
+    --accent-rgb: 165 198 242;
+    --accent-hover-rgb: 194 217 248;
+    --accent-soft-rgb: 28 47 73;
+    --accent-contrast-rgb: 14 26 44;
+    --success-rgb: 142 211 171;
+    --success-soft-rgb: 22 41 31;
+    --success-border-rgb: 47 74 58;
+    --warning-rgb: 236 201 140;
+    --warning-soft-rgb: 43 36 23;
+    --warning-border-rgb: 74 61 40;
+    --danger-rgb: 246 179 171;
+    --danger-soft-rgb: 51 30 29;
+    --danger-border-rgb: 92 56 53;
+    --info-rgb: 164 200 236;
+    --info-soft-rgb: 22 38 58;
+    --info-border-rgb: 47 68 96;
+
+    --lore-canvas-tint: #16243a;
+
+    /* ---- Tier 3: elevation ----------------------------------------------
+       Shadows do almost nothing on dark surfaces. Separation comes from
+       tonal steps plus a 1px top highlight, not heavy black blur.          */
+    --lore-shadow-soft: inset 0 1px 0 rgb(255 255 255 / 4%), 0 1px 3px rgb(0 0 0 / 18%);
+    --lore-shadow-lift: inset 0 1px 0 rgb(255 255 255 / 5%), 0 12px 32px rgb(0 0 0 / 28%);
+    --lore-shadow-overlay: inset 0 1px 0 rgb(255 255 255 / 6%), 0 32px 80px rgb(0 0 0 / 36%);
   }
 
-  :root[data-theme="dark"][data-appearance="system"] {
-    --lore-ink: #f7faff;
-    --lore-ink-deep: #fff;
-    --lore-paper: #34475e;
-    --lore-canvas: #28384c;
-    --lore-canvas-tint: #3b506c;
-    --lore-surface-subtle: #405673;
-    --lore-muted: #d9e3f2;
-    --lore-line: #586e8b;
-    --lore-control-line: #9bb1cc;
-    --lore-primary: #cee3ff;
-    --lore-primary-hover: #ecf5ff;
-    --lore-primary-soft: #465e7f;
-    --lore-action: #c4deff;
-    --lore-action-hover: #e2efff;
-    --lore-on-action: #192c47;
-  }
-
-  :root[data-theme="dark"][data-appearance="system"] .mobile-manuscript-prose p {
+  :root[data-theme="dark"] .mobile-manuscript-prose p {
     color: var(--lore-ink);
   }
 
-  :root[data-theme="dark"][data-appearance="system"] .picture-book-reader,
-  :root[data-theme="dark"][data-appearance="system"] .picture-book-reader::backdrop {
-    background-color: var(--lore-canvas, #28384c);
+  :root[data-theme="dark"] .picture-book-reader,
+  :root[data-theme="dark"] .picture-book-reader::backdrop {
+    background-color: var(--lore-surface-canvas);
   }
 
-  :root[data-theme="dark"][data-appearance="system"] .phone-preview :is(.reader-hud, .phone-reader-exit-full) {
+  :root[data-theme="dark"] .phone-preview :is(.reader-hud, .phone-reader-exit-full) {
     background: var(--lore-paper);
   }
 
-  /* Shared color treatment for app panels and controls still using palette utilities. */
+  /* ------------------------------------------------------------------------
+     Temporary compatibility layer for components still using palette
+     utilities. It shrinks with every component migration and is deleted once
+     `bg-white` / `text-slate-*` / `bg-blue-*` no longer appear in components.
+     ------------------------------------------------------------------------ */
   :root[data-theme="dark"] :is(
     .bg-white, .bg-slate-50, .hover\:bg-white:hover, .focus\:bg-white:focus,
     [class~="bg-white/70"], [class~="bg-white/80"], [class~="bg-white/85"], [class~="bg-white/90"], [class~="bg-slate-50/50"]
@@ -106,18 +175,32 @@
     .divide-slate-100 > :not([hidden]) ~ :not([hidden]), .hover\:border-slate-300:hover
   ) { border-color: var(--lore-line); }
 
+  /* Blue utilities → accent */
   :root[data-theme="dark"] :is(
-    .bg-blue-50, .bg-blue-100, .bg-emerald-50, .bg-emerald-100, .hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover,
-    [class~="bg-blue-50/50"], [class~="bg-blue-50/60"], [class~="bg-blue-50/80"], [class~="bg-emerald-50/80"]
+    .bg-blue-50, .bg-blue-100, .hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover,
+    [class~="bg-blue-50/50"], [class~="bg-blue-50/60"], [class~="bg-blue-50/80"]
   ) { background-color: var(--lore-primary-soft); }
 
   :root[data-theme="dark"] :is(
-    .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-emerald-700, .text-emerald-800,
+    .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900,
     .hover\:text-blue-700:hover, .hover\:text-blue-800:hover, .hover\:text-blue-900:hover
   ) { color: var(--lore-primary); }
 
-  :root[data-theme="dark"] :is(.border-blue-100, .border-blue-200, .border-blue-300, .border-emerald-200) { border-color: var(--lore-control-line); }
+  :root[data-theme="dark"] :is(.border-blue-100, .border-blue-200, .border-blue-300) { border-color: var(--lore-control-line); }
 
+  /* Emerald utilities → success. Light mode now resolves to a real green. */
+  :root[data-theme="dark"] :is(
+    .bg-emerald-50, .bg-emerald-100, [class~="bg-emerald-50/80"], .hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover
+  ) { background-color: var(--lore-success-soft); }
+
+  :root[data-theme="dark"] :is(
+    .text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900,
+    .hover\:text-emerald-700:hover, .hover\:text-emerald-800:hover
+  ) { color: var(--lore-success); }
+
+  :root[data-theme="dark"] :is(.border-emerald-100, .border-emerald-200, .border-emerald-300) { border-color: var(--lore-success-line); }
+
+  /* Red utilities → danger */
   :root[data-theme="dark"] :is(.bg-red-50, .bg-red-100, .bg-rose-100, .hover\:bg-red-50:hover, .hover\:bg-red-100:hover, [class~="bg-red-50/70"]) {
     background-color: var(--lore-danger-surface);
   }
@@ -127,9 +210,18 @@
   }
 
   :root[data-theme="dark"] :is(.border-red-100, .border-red-200, [class~="border-red-200/70"]) { border-color: var(--lore-danger-line); }
-  :root[data-theme="dark"] :is(.bg-amber-50, .bg-amber-100, .hover\:bg-amber-100:hover, .hover\:bg-amber-200:hover, [class~="bg-amber-50/40"], [class~="bg-amber-50/70"]) { background-color: var(--lore-voice-soft); }
-  :root[data-theme="dark"] :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: var(--lore-voice); }
-  :root[data-theme="dark"] :is(.border-amber-100, .border-amber-200) { border-color: #695231; }
+
+  /* Amber utilities → warning */
+  :root[data-theme="dark"] :is(
+    .bg-amber-50, .bg-amber-100, .hover\:bg-amber-100:hover, .hover\:bg-amber-200:hover,
+    [class~="bg-amber-50/40"], [class~="bg-amber-50/70"]
+  ) { background-color: var(--lore-warning-soft); }
+
+  :root[data-theme="dark"] :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: var(--lore-warning); }
+
+  :root[data-theme="dark"] :is(.border-amber-100, .border-amber-200) { border-color: var(--lore-warning-line); }
+
+  /* Purple utilities → editorial character accent */
   :root[data-theme="dark"] :is(.bg-purple-50, .bg-purple-100) { background-color: var(--lore-character-soft); }
   :root[data-theme="dark"] :is(.text-purple-600, .text-purple-700) { color: var(--lore-character); }
 }

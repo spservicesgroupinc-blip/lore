@@ -10,9 +10,9 @@
   overflow: hidden;
   border: 1px solid var(--lore-line);
   border-radius: 20px;
-  background: var(--lore-paper);
+  background: var(--lore-surface-2);
   color: var(--lore-ink);
-  box-shadow: 0 32px 80px rgb(15 23 42 / 28%);
+  box-shadow: var(--lore-shadow-overlay);
 }
 
 .agent-dialog::backdrop {
@@ -35,8 +35,9 @@
   align-items: center;
   gap: 11px;
   padding: max(14px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px));
-  color: #fffdf8;
-  background: #19263a;
+  color: var(--lore-ink);
+  background: var(--lore-surface-subtle);
+  border-bottom: 1px solid var(--lore-border-subtle);
 }
 
 .agent-avatar {
@@ -45,10 +46,10 @@
   width: 40px;
   height: 40px;
   flex: none;
-  border: 1px solid #64748b;
+  border: 1px solid var(--lore-border-control);
   border-radius: 12px;
-  color: #e8cf9b;
-  background: #1e293b;
+  color: var(--lore-gold-deep);
+  background: var(--lore-surface-1);
 }
 
 .agent-head-copy {
@@ -70,7 +71,7 @@
   align-items: center;
   gap: 6px;
   margin: 3px 0 0;
-  color: #cbd5e1;
+  color: var(--lore-muted);
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -82,7 +83,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #c9ab70;
+  background: var(--lore-gold);
 }
 
 .agent-icon-button {
@@ -93,16 +94,16 @@
   height: 44px;
   flex: none;
   border-radius: 10px;
-  color: #e2e8f0;
+  color: var(--lore-ink);
 }
 
 .agent-icon-button:hover {
-  background: #334155;
-  color: #fff;
+  background: var(--lore-surface-1);
+  color: var(--lore-ink-deep);
 }
 
 .agent-head :focus-visible {
-  outline-color: #e8cf9b;
+  outline-color: var(--lore-gold-deep);
 }
 
 /* Conversation */
@@ -114,7 +115,7 @@
   -webkit-overflow-scrolling: touch;
   padding: 20px 18px 10px;
   background:
-    radial-gradient(circle at 12% 0%, rgb(30 64 175 / 5%), transparent 42%),
+    radial-gradient(circle at 12% 0%, rgb(var(--accent-rgb) / 5%), transparent 42%),
     var(--lore-canvas);
 }
 
@@ -152,7 +153,7 @@
   font-size: 0.9rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  box-shadow: var(--lore-shadow-soft);
 }
 
 .agent-bubble p {
@@ -169,7 +170,7 @@
   border-radius: 16px 4px 16px 16px;
   background: var(--lore-action);
   color: var(--lore-on-action);
-  box-shadow: 0 1px 2px rgb(30 64 175 / 22%);
+  box-shadow: 0 1px 2px rgb(var(--accent-rgb) / 22%);
 }
 
 .agent-typing {
@@ -183,7 +184,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--lore-subtle);
   animation: agent-bounce 1.1s ease-in-out infinite;
 }
 
@@ -234,7 +235,7 @@
   border: 1px solid var(--lore-line);
   border-radius: 16px;
   background: var(--lore-paper);
-  box-shadow: 0 10px 28px rgb(15 23 42 / 7%);
+  box-shadow: var(--lore-shadow-lift);
   animation: agent-rise 220ms ease-out;
 }
 
@@ -552,7 +553,7 @@
 
 .agent-composer:focus-within {
   border-color: var(--lore-primary);
-  box-shadow: 0 0 0 3px rgb(30 64 175 / 12%);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 12%);
 }
 
 .agent-composer textarea {
@@ -571,7 +572,7 @@
 }
 
 .agent-composer textarea::placeholder {
-  color: #94a3b8;
+  color: var(--lore-subtle);
 }
 
 .agent-composer textarea:focus {
@@ -596,12 +597,12 @@
 
 .agent-send:disabled {
   background: var(--lore-surface-subtle);
-  color: #94a3b8;
+  color: var(--lore-subtle);
 }
 
 .agent-composer-hint {
   margin: 6px 2px 0;
-  color: #94a3b8;
+  color: var(--lore-subtle);
   font-size: 0.67rem;
   line-height: 1.3;
 }

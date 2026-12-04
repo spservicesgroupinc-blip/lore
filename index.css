@@ -2,40 +2,99 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   Lore color system — Tier 1 palette → Tier 2 semantic aliases.
+
+   Components consume Tier 2 only. Tier 1 steps appear here and in
+   `appearance.css`; they must never appear in component styles.
+   Values are mirrored in `theme.ts` and guarded by tests/theme.test.ts.
+   ========================================================================== */
 :root {
-  --lore-ink: #111827;
-  --lore-ink-deep: #0e1729;
-  --lore-paper: #fff;
-  --lore-canvas: #f7f5f0;
-  --lore-canvas-tint: #e4edfc;
-  --lore-workspace: radial-gradient(ellipse at 18% 0%, var(--lore-canvas-tint), transparent 72%) top center / 100% 46rem no-repeat, var(--lore-canvas);
-  --lore-action: #2454a5;
-  --lore-action-hover: #193e7e;
-  --lore-on-action: #fff;
+  /* ---- Tier 1: global palette ------------------------------------------- */
+  --lore-paper-0: #fffefb;
+  --lore-paper-1: #fdfbf6;
+  --lore-paper-2: #f8f5ee;
+  --lore-paper-3: #f4f1ea;
+  --lore-paper-4: #ece8df;
+  --lore-paper-5: #e3ded4;
+  --lore-paper-6: #cfc8ba;
+  --lore-paper-7: #a8a091;
+
+  --lore-ink-4: #636c7a;
+  --lore-ink-5: #56606f;
+  --lore-ink-6: #3b4451;
+  --lore-ink-7: #242b35;
+  --lore-ink-8: #14181f;
+
+  --lore-blue-600: #2454a5;
+  --lore-blue-700: #1b4185;
+  --lore-gold-300: #ead6ae;
+  --lore-gold-700: #855f22;
+
+  /* ---- Tier 2: surfaces -------------------------------------------------
+     Elevation order: canvas < surface-1 < surface-2 < surface-3.
+     Dark mode doubles canvas→surface-1 separation.                        */
+  --lore-surface-canvas: var(--lore-paper-3);
+  --lore-surface-sunken: var(--lore-paper-4);
+  --lore-surface-1: var(--lore-paper-1);
+  --lore-surface-2: var(--lore-paper-0);
+  --lore-surface-3: var(--lore-paper-0);
+  --lore-surface-subtle: var(--lore-paper-4);
+
+  /* Legacy aliases — existing components keep working unchanged. */
+  --lore-canvas: var(--lore-surface-canvas);
+  --lore-paper: var(--lore-surface-1);
+
+  /* ---- Tier 2: text ----------------------------------------------------- */
+  --lore-ink: var(--lore-ink-8);
+  --lore-ink-deep: #0b0f15;
+  --lore-muted: var(--lore-ink-5);
+  --lore-subtle: var(--lore-ink-4);
+  --lore-on-action: var(--lore-paper-0);
+
+  /* ---- Tier 2: borders --------------------------------------------------
+     `subtle` is decorative hairlines only. `control` is the boundary of
+     interactive controls and must stay ≥ 3:1 against the canvas.          */
+  --lore-border-subtle: var(--lore-paper-5);
+  --lore-border-control: #8a8373;
+  --lore-border-strong: var(--lore-paper-7);
+  --lore-line: var(--lore-border-subtle);
+  --lore-control-line: var(--lore-border-control);
+
+  /* ---- Tier 2: accent --------------------------------------------------- */
+  --lore-accent: var(--lore-blue-600);
+  --lore-accent-hover: var(--lore-blue-700);
+  --lore-accent-soft: #e4edfb;
+  --lore-primary: var(--lore-accent);
+  --lore-primary-hover: var(--lore-accent-hover);
+  --lore-primary-soft: var(--lore-accent-soft);
+  --lore-action: var(--lore-accent);
+  --lore-action-hover: var(--lore-accent-hover);
+
+  /* ---- Tier 2: status --------------------------------------------------- */
+  --lore-success: #1c6b47;
+  --lore-success-soft: #e6f2ea;
+  --lore-success-line: #bcd9c7;
+  --lore-warning: #8a5a12;
+  --lore-warning-soft: #fbf0dc;
+  --lore-warning-line: #e8d3ac;
   --lore-danger: #973c36;
   --lore-danger-surface: #faeae5;
   --lore-danger-line: #ebc4bd;
-  --lore-surface-subtle: #edf1f8;
-  --lore-muted: #536178;
-  --lore-line: #dee4ed;
-  --lore-control-line: #aebbd0;
+  --lore-info: #1f5f9e;
+  --lore-info-soft: #e6f0f9;
+  --lore-info-line: #c2d8ea;
 
-  --lore-accent: #b5873f;
+  /* ---- Tier 2: editorial accents (brand, never status) ------------------ */
   --lore-gold: #b5873f;
-  --lore-gold-soft: #ead6ae;
-  --lore-gold-deep: #855f22;
-
-  --lore-primary: #2454a5;
-  --lore-primary-hover: #193e7e;
-  --lore-primary-soft: #e3edff;
-  --lore-art: #2454a5;
+  --lore-gold-soft: var(--lore-gold-300);
+  --lore-gold-deep: var(--lore-gold-700);
+  --lore-art: var(--lore-blue-600);
   --lore-art-soft: #e7effc;
   --lore-voice: #875007;
   --lore-voice-soft: #fdf1dc;
   --lore-character: #6c3fc0;
   --lore-character-soft: #f0e9fc;
-
-  /* Picture-book marigold + sky */
   --lore-kids: #d9822b;
   --lore-kids-deep: #b8691c;
   --lore-kids-soft: #fdf0da;
@@ -43,9 +102,48 @@
   --lore-sky: #4f7fb3;
   --lore-sky-soft: #e9f1f9;
 
-  --lore-shadow-soft: 0 1px 3px rgb(22 35 60 / 8%);
-  --lore-shadow-lift: 0 2px 4px rgb(22 35 60 / 5%), 0 18px 40px rgb(22 35 60 / 10%);
+  /* ---- Tier 2: document surfaces (theme-independent) -------------------- */
+  --lore-story-paper: #fffaf0;
 
+  /* ---- RGB channels for Tailwind alpha modifiers ------------------------
+     Must mirror the hex tokens above; tests/theme.test.ts asserts parity.  */
+  --surface-canvas-rgb: 244 241 234;
+  --surface-sunken-rgb: 236 232 223;
+  --surface-1-rgb: 253 251 246;
+  --surface-2-rgb: 255 254 251;
+  --surface-3-rgb: 255 254 251;
+  --text-primary-rgb: 20 24 31;
+  --text-secondary-rgb: 86 96 111;
+  --text-tertiary-rgb: 99 108 122;
+  --text-inverse-rgb: 253 251 246;
+  --border-subtle-rgb: 227 222 212;
+  --border-control-rgb: 138 131 115;
+  --accent-rgb: 36 84 165;
+  --accent-hover-rgb: 27 65 133;
+  --accent-soft-rgb: 228 237 251;
+  --accent-contrast-rgb: 255 254 251;
+  --success-rgb: 28 107 71;
+  --success-soft-rgb: 230 242 234;
+  --success-border-rgb: 188 217 199;
+  --warning-rgb: 138 90 18;
+  --warning-soft-rgb: 251 240 220;
+  --warning-border-rgb: 232 211 172;
+  --danger-rgb: 151 60 54;
+  --danger-soft-rgb: 250 234 229;
+  --danger-border-rgb: 235 196 189;
+  --info-rgb: 31 95 158;
+  --info-soft-rgb: 230 240 249;
+  --info-border-rgb: 194 216 234;
+  --story-paper-rgb: 255 250 240;
+
+  /* ---- Tier 3: elevation — tinted, never pure black --------------------- */
+  --lore-shadow-soft: 0 1px 3px rgb(20 24 31 / 6%), 0 1px 2px rgb(20 24 31 / 4%);
+  --lore-shadow-lift: 0 2px 4px rgb(20 24 31 / 5%), 0 18px 40px rgb(20 24 31 / 9%);
+  --lore-shadow-overlay: 0 4px 8px rgb(20 24 31 / 6%), 0 32px 72px rgb(20 24 31 / 14%);
+
+  /* ---- Layout & type ---------------------------------------------------- */
+  --lore-canvas-tint: #e4edfc;
+  --lore-workspace: radial-gradient(ellipse at 18% 0%, var(--lore-canvas-tint), transparent 72%) top center / 100% 46rem no-repeat, var(--lore-canvas);
   --lore-gutter: 16px;
   --lore-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --lore-display: var(--lore-ui);
@@ -64,7 +162,7 @@ body { min-height: 100dvh; overscroll-behavior-x: none; -webkit-tap-highlight-co
 button, a, [role='button'] { touch-action: manipulation; }
 button, a, input, textarea, select, summary { scroll-margin-block: 6rem; }
 :where(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--lore-primary); outline-offset: 3px; }
-::selection { background: #dbeafe; color: #172554; }
+::selection { background: var(--lore-accent-soft); color: var(--lore-ink); }
 button:disabled { cursor: not-allowed; }
 
 .font-serif, .font-storybook-serif { font-family: Merriweather, Georgia, serif; }

@@ -9,9 +9,9 @@
   overflow: hidden;
   border: 1px solid var(--lore-line);
   border-radius: 20px 20px 0 0;
-  background: var(--lore-paper);
+  background: var(--lore-surface-2);
   color: var(--lore-ink);
-  box-shadow: var(--lore-shadow-lift);
+  box-shadow: var(--lore-shadow-overlay);
 }
 
 .lore-model-dialog[open] { display: flex; flex-direction: column; }

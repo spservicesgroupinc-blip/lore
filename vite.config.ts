@@ -2,6 +2,7 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { themeColor } from './theme';
 
 export default defineConfig({
   server: {
@@ -25,8 +26,8 @@ export default defineConfig({
         short_name: 'Lore',
         description:
           'Turn your voice notes, ideas, and research into finished books, cover art, audiobooks, and print-ready PDFs.',
-        theme_color: '#f7f5f0',
-        background_color: '#f7f5f0',
+        theme_color: themeColor.light,
+        background_color: themeColor.light,
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
