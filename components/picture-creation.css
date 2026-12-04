@@ -95,12 +95,13 @@
 .picture-build-thumbnails span[data-failed] { color: var(--lore-danger); background: var(--lore-danger-surface); }
 .picture-build-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .picture-build-errors { margin-top: 14px; overflow-wrap: anywhere; font-size: .875rem; color: var(--lore-danger); }
-.library-book-progress { display: grid; gap: 3px; font-size: .75rem; color: var(--lore-muted); }
+.library-book-progress { display: grid; gap: 3px; color: var(--lore-text-secondary); font-family: var(--lore-font-ui); font-size: var(--lore-font-size-metadata); line-height: 1.35; }
 .library-book-progress progress { height: 5px; }
 .library-preview-book {
   position: absolute; inset: 56px auto auto 8px; display: inline-flex; align-items: center; gap: 4px;
-  min-height: 44px; padding: 0 9px; border-radius: 8px; background: var(--lore-paper); color: var(--lore-ink);
-  font-size: .75rem; font-weight: 720; box-shadow: var(--lore-shadow-soft);
+  min-height: 44px; padding: 0 9px; border: 1px solid var(--lore-hairline); border-radius: 8px;
+  background: var(--lore-bg-surface); color: var(--lore-text-primary);
+  font-family: var(--lore-font-ui); font-size: .75rem; font-weight: 500; box-shadow: var(--lore-shadow-soft);
 }
 .picture-book-ready {
   position: fixed; z-index: 45; inset: auto 16px calc(77px + env(safe-area-inset-bottom, 0px));

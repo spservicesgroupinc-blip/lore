@@ -74,6 +74,30 @@
     --lore-sky: #9dc2e8;
     --lore-sky-soft: #1b2a3a;
 
+    /* ---- Tier 2: library editorial palette (warm charcoal) --------------- */
+    --lore-bg-canvas: #14110f;
+    --lore-bg-surface: #201c18;
+    --lore-text-primary: #f5f0e8;
+    --lore-text-secondary: #c9c0b4;
+    --lore-text-muted: #a89e91;
+    --lore-brand: #e7dccb;
+    --lore-brand-hover: #f5f0e8;
+    --lore-brand-soft: #2a251f;
+    --lore-brand-contrast: #1c1917;
+    --lore-chip-bg: #26211c;
+    --lore-chip-border: #3a332b;
+    --lore-chip-ink: #e8e1d6;
+    --lore-hairline: #332d26;
+    --lore-divider: #2b2620;
+    --lore-input-border: #3a332b;
+    --lore-cover-placeholder: #2a251f;
+    --lore-cover-border: rgb(250 248 245 / 10%);
+    --lore-focus-ring: rgb(231 220 203 / 22%);
+    --lore-library-overlay: rgb(0 0 0 / 60%);
+    --lore-status-warning: #f5c76b;
+    --lore-status-warning-bg: #332711;
+    --lore-status-warning-dot: #f59e0b;
+
     /* ---- RGB channels for Tailwind alpha modifiers ----------------------- */
     --surface-canvas-rgb: 8 16 29;
     --surface-sunken-rgb: 5 10 20;

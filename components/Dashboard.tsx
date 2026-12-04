@@ -561,11 +561,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {importFeedback && (
           <div
             role={importFeedback.type === 'error' ? 'alert' : 'status'}
-            className={`mb-5 px-4 py-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
-              importFeedback.type === 'error'
-                ? 'bg-red-50 border-red-200 text-red-700'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            }`}
+            className={`library-feedback library-feedback-${importFeedback.type}`}
           >
             <span className="font-medium">{importFeedback.message}</span>
             <button
@@ -772,7 +768,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <progress value={pictureBuild.completed} max={pictureBuild.total} aria-label={`Creating ${project.title}`} />
                         </span>
                       )}
-                      {needsAttention && (phone || !canPreview) && <span className="library-project-type">{phone ? 'Needs attention · View progress' : 'Creation needs attention'}</span>}
+                      {needsAttention && (phone || !canPreview) && (
+                        <span className="library-project-status">
+                          <span className="library-status-badge">
+                            <span className="library-status-dot" aria-hidden="true" />
+                            Needs attention
+                          </span>
+                          {phone && (
+                            <span className="library-project-action">
+                              View progress
+                              <ArrowRight size={13} aria-hidden="true" />
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </span>
                   </button>
                   {canPreview && <button type="button" className="library-preview-book" aria-label={`Preview ${project.title}`} onClick={() => onPreviewPictureBook(project)}><Play size={15} aria-hidden="true" /> Preview</button>}
