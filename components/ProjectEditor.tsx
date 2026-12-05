@@ -251,7 +251,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
         </div>
       )}
 
-      <main className={project.currentStep === 2 ? 'editor-workspace is-studio' : 'editor-workspace mobile-action-content'}>
+      <main id="editor-content" className={project.currentStep === 2 ? 'editor-workspace is-studio' : 'editor-workspace mobile-action-content'}>
         {project.currentStep === 0 && (
           <div className="editor-source-stage print:hidden no-print">
             <section className="editor-compose-card">

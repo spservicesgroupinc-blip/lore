@@ -82,6 +82,9 @@ const App: React.FC = () => {
   // Model Selector Modal State
   const [isModelModalOpen, setIsModelModalOpen] = useState(false);
 
+  // Focused task state (hides bottom nav during editors, dialogs, etc.)
+  const [isFocusedTask, setIsFocusedTask] = useState(false);
+
   // Conversational book agent
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const [previewPictureId, setPreviewPictureId] = useState<string | null>(null);
@@ -463,6 +466,20 @@ const App: React.FC = () => {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [user, activeProjectId]);
+
+  // Track focused task state (hide bottom nav during editors, dialogs, etc.)
+  useEffect(() => {
+    const focused = view === AppView.EDITOR ||
+      isModelModalOpen ||
+      isAgentOpen ||
+      previewPictureId !== null ||
+      phoneExport !== null ||
+      videoProjectId !== null ||
+      readyPictureId !== null ||
+      pictureDraftId !== null ||
+      pictureEditTarget !== null;
+    setIsFocusedTask(focused);
+  }, [view, isModelModalOpen, isAgentOpen, previewPictureId, phoneExport, videoProjectId, readyPictureId, pictureDraftId, pictureEditTarget]);
 
   // --- Background Generator Logic ---
 
@@ -1647,7 +1664,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             user={user}
             onCreateProject={handleCreateProject}
             onCreateChildrensProject={handleCreateChildrensProject}
-            onOpenAgent={() => setIsAgentOpen(true)}
+            onOpenAgent={() => { setIsAgentOpen(true); setIsFocusedTask(true); }}
             onCreateFromTrend={handleCreateProjectFromTrend}
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
@@ -1670,9 +1687,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onDuplicateVaultCharacter={handleDuplicateVaultCharacter}
             onToggleLockVaultCharacter={handleToggleLockVaultCharacter}
             onLogout={handleLogout}
-            onOpenModels={() => setIsModelModalOpen(true)}
+            onOpenModels={() => { setIsModelModalOpen(true); setIsFocusedTask(true); }}
             generatingProjectId={generatingProjectId}
             mobileLibraryPosition={mobileLibraryPosition}
+            isFocusedTask={isFocusedTask}
           />
         )
       )}

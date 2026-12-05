@@ -1,0 +1,97 @@
+.swipe-to-confirm {
+  --thumb-size: 48px;
+  --track-height: 56px;
+  --track-radius: calc(var(--track-height) / 2);
+  width: 100%;
+  max-width: 320px;
+  min-height: var(--track-height);
+}
+
+.swipe-to-confirm--destructive {
+  --track-bg: var(--lore-danger-surface);
+  --track-fill: var(--lore-danger);
+  --thumb-bg: var(--lore-danger);
+  --thumb-icon: var(--lore-danger-contrast);
+  --text-color: var(--lore-danger);
+  --swipe-text-color: var(--lore-danger-contrast);
+  --confirm-color: var(--lore-success);
+}
+
+.swipe-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--track-height);
+  border-radius: var(--track-radius);
+  background: var(--track-bg, var(--lore-surface-subtle));
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.swipe-track-bg {
+  position: absolute;
+  inset: 0;
+  background: var(--track-fill, var(--lore-primary));
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+  border-radius: var(--track-radius);
+  transition: transform 50ms linear;
+}
+
+.swipe-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 60px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-color, var(--lore-ink));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 150ms ease, color 150ms ease;
+}
+
+.swipe-label--swipe {
+  color: var(--swipe-text-color, var(--lore-on-action));
+}
+
+.swipe-label--confirm {
+  color: var(--confirm-color, var(--lore-success));
+}
+
+.swipe-thumb {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: calc(var(--thumb-size));
+  height: calc(var(--thumb-size));
+  border-radius: 50%;
+  background: var(--thumb-bg, var(--lore-primary));
+  color: var(--thumb-icon, var(--lore-on-action));
+  display: grid;
+  place-items: center;
+  box-shadow: var(--lore-shadow-lift);
+  transition: transform 50ms linear;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.swipe-thumb svg {
+  width: 22px;
+  height: 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-track-bg,
+  .swipe-thumb {
+    transition: none;
+  }
+}

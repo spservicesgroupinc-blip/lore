@@ -20,7 +20,7 @@ function PasswordField({
   value,
   error,
 }: {
-  autoComplete: 'current-password' | 'new-password';
+  autoComplete: 'current-password' | 'new-password' | 'one-time-code';
   id: string;
   label: string;
   onChange: (value: string) => void;
@@ -75,6 +75,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
   const [penName, setPenName] = useState('');
   const [email, setEmail] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [showOtp, setShowOtp] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const setupRef = useRef<HTMLDetailsElement>(null);
   const backendUrlRef = useRef<HTMLInputElement>(null);
@@ -276,6 +278,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                   error={getFieldError('auth-confirm-password')}
                 />
               )}
+              {showOtp && (
+                <div className="lore-auth-field">
+                  <label htmlFor="auth-otp">One-time code</label>
+                  <input
+                    id="auth-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    aria-describedby="auth-otp-hint"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="Enter code"
+                    className="w-full min-h-[48px] px-3 border border-slate-300 rounded-lg text-base"
+                  />
+                  <p id="auth-otp-hint" className="text-xs text-slate-500 mt-1">Sent via SMS or email</p>
+                </div>
+              )}
+              {!showOtp && isLogin && (
+                <button type="button" className="library-text-button" onClick={() => setShowOtp(true)}>
+                  <span style={{display:'inline-flex',alignItems:'center',gap:6}}>Use one-time code instead</span>
+                </button>
+              )}
             </div>
 
             {!isLogin && (
@@ -308,6 +332,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                       {renderFieldError('signup-email')}
                     </div>
                   </div>
+                  <div className="lore-auth-disclosure-actions" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--lore-line)' }}>
+                    <button type="button" className="library-text-button" onClick={() => { setPenName(''); setEmail(''); }}>
+                      Skip optional fields
+                    </button>
+                  </div>
                 </details>
                 <p className="lore-auth-byline"><span>Book credit</span><strong>By {previewAuthorByline}</strong></p>
               </>
@@ -338,6 +367,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     />
                     {renderFieldError('auth-backend')}
                     <p id="auth-backend-hint">Deploy the provided Google Apps Script, then paste its web app URL.</p>
+                    <div className="lore-auth-disclosure-actions" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--lore-line)' }}>
+                      <button type="button" className="library-text-button" onClick={() => { setBackendUrl(''); setupRef.current && (setupRef.current.open = false); }}>
+                        Skip cloud setup
+                      </button>
+                    </div>
                   </div>
                 </div>
               </details>

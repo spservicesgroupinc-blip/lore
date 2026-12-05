@@ -51,6 +51,7 @@ import { EditorOptions } from './EditorChrome';
 import { PicturePagesDialog } from './PicturePagesDialog';
 import { MobilePicturePageEditor } from './MobilePicturePageEditor';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
+import { useNarrationAudio } from '../hooks/useNarrationAudio';
 import {
   BookOpen,
   ChevronDown,
@@ -169,7 +170,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   const autoReadRef = useRef(autoReadBook);
   autoReadRef.current = autoReadBook;
 
-  const audioContextRef = useRef<AudioContext | null>(null);
+  const { prepareNarration, finishNarration } = useNarrationAudio();
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const playbackRequestId = useRef(0);
 
@@ -227,6 +228,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
   const stopAudio = () => {
     playbackRequestId.current += 1;
+    finishNarration();
     setAudioLoading(false);
     if (audioSourceRef.current) {
       try {
@@ -490,71 +492,52 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
   const playPageAtIndex = async (indexToPlay: number) => {
     const page = pagesRef.current[indexToPlay];
-    if (!page || !page.storyText.trim()) {
-      setIsPlaying(false);
+    if (!page?.storyText.trim()) {
+      stopAudio();
       return;
     }
 
     const requestId = ++playbackRequestId.current;
-    let ctx = audioContextRef.current;
-    if (!ctx) {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      ctx = new AudioCtx();
-      audioContextRef.current = ctx;
-    }
-    if (ctx.state === 'suspended') await ctx.resume();
-
-    const activeVoice = resolveVoice(project.audioVoice);
-    const cacheKey = `${page.id}-${activeVoice}-${page.storyText.trim()}`;
-
-    const startBuffer = (buffer: AudioBuffer) => {
-      if (!ctx || requestId !== playbackRequestId.current) return;
-      if (audioSourceRef.current) {
-        try {
-          audioSourceRef.current.onended = null;
-          audioSourceRef.current.stop();
-        } catch {
-          // Ignore
-        }
+    setAudioLoading(true);
+    try {
+      const ctx = await prepareNarration();
+      if (requestId !== playbackRequestId.current) return;
+      const activeVoice = resolveVoice(project.audioVoice);
+      const cacheKey = page.id + ':' + activeVoice + ':' + page.storyText.trim();
+      let buffer = kidsAudioCache.get(cacheKey);
+      if (!buffer) {
+        const audio = await generateSpeech(page.storyText.slice(0, 4000), activeVoice);
+        if (requestId !== playbackRequestId.current) return;
+        if (!audio) throw new Error('Audio generation returned empty data.');
+        buffer = await decodeAudioBuffer(decodeBase64Bytes(audio), ctx);
+        kidsAudioCache.set(cacheKey, buffer);
       }
+
+      if (requestId !== playbackRequestId.current) return;
+      if (ctx.state !== 'running') throw new Error('Audio is interrupted. Tap Read aloud again.');
+
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(ctx.destination);
       source.onended = () => {
+        if (audioSourceRef.current !== source) return;
         audioSourceRef.current = null;
-        if (autoReadRef.current && indexToPlay + 1 < pagesRef.current.length) {
-          const nextIdx = indexToPlay + 1;
-          onSelectPage(pagesRef.current[nextIdx].id);
-          playPageAtIndex(nextIdx);
+        const nextIndex = indexToPlay + 1;
+        if (autoReadRef.current && nextIndex < pagesRef.current.length) {
+          onSelectPage(pagesRef.current[nextIndex].id);
+          void playPageAtIndex(nextIndex);
         } else {
           setIsPlaying(false);
+          finishNarration();
         }
       };
       audioSourceRef.current = source;
-      source.start(0);
+      source.start();
       setIsPlaying(true);
-    };
-
-    if (kidsAudioCache.has(cacheKey)) {
-      startBuffer(kidsAudioCache.get(cacheKey)!);
-      return;
-    }
-
-    setAudioLoading(true);
-    try {
-      const audioBase64 = await generateSpeech(
-        page.storyText.slice(0, 4000),
-        activeVoice
-      );
-      if (!audioBase64) throw new Error('Audio generation returned empty data.');
-      const bytes = decodeBase64Bytes(audioBase64);
-      const buffer = await decodeAudioBuffer(bytes, ctx, 24000);
-      kidsAudioCache.set(cacheKey, buffer);
-      startBuffer(buffer);
-    } catch (e: any) {
+    } catch (error) {
       if (requestId !== playbackRequestId.current) return;
-      setIsPlaying(false);
-      showNotice(e?.message || 'Read-aloud playback failed.', 'error');
+      stopAudio();
+      showNotice(error instanceof Error ? error.message : 'Read-aloud playback failed.', 'error');
     } finally {
       if (requestId === playbackRequestId.current) setAudioLoading(false);
     }
@@ -565,7 +548,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       stopAudio();
       return;
     }
-    playPageAtIndex(safeIndex);
+    void playPageAtIndex(safeIndex);
   };
 
   // --- Export Handlers ---
@@ -1472,16 +1455,16 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         </div>
         {phone ? (
           <nav className="mobile-action-bar phone-studio-dock" aria-label="Studio controls">
-            <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setShowPages(true)}><Menu size={17} aria-hidden="true" /> Pages</button>
-            <button type="button" className="library-primary" aria-haspopup="dialog" disabled={!selectedCover && !activePage}
-              onClick={() => { stopAudio(); if (selectedCover) setEditCover(true); else if (activePage) setEditingPageId(activePage.id); }}>
-              <Pencil size={16} aria-hidden="true" /> {selectedCover ? 'Edit cover' : 'Edit page'}
+            <button type="button" className="library-secondary dock-secondary" aria-haspopup="dialog" onClick={() => setShowPages(true)}><Menu size={17} aria-hidden="true" /><span className="dock-label">Pages</span></button>
+            <button type="button" className="library-primary dock-primary" disabled={missingCount === 0 || isBatchGenerating}
+              onClick={() => { stopAudio(); handleGenerateAllMissing(); }}>
+              <Wand2 size={16} aria-hidden="true" /> {missingCount > 0 ? `Illustrate ${missingCount} page${missingCount !== 1 ? 's' : ''}` : 'All illustrated'}
             </button>
-            <button type="button" className="library-secondary" disabled={!onPreviewBook} onClick={() => { stopAudio(); onPreviewBook?.(); }}
+            <button type="button" className="library-secondary dock-secondary" disabled={!onPreviewBook} onClick={() => { stopAudio(); onPreviewBook?.(); }}
               aria-description={!onPreviewBook ? 'Available when the cover and story pages are complete' : undefined}>
-              <Play size={16} aria-hidden="true" /> Preview
+              <Play size={16} aria-hidden="true" /><span className="dock-label">Preview</span>
             </button>
-            <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setShowStudioTools(true)}><Ellipsis size={17} aria-hidden="true" /> More</button>
+            <button type="button" className="library-secondary dock-secondary" aria-haspopup="dialog" onClick={() => setShowStudioTools(true)}><Ellipsis size={17} aria-hidden="true" /><span className="dock-label">More</span></button>
           </nav>
         ) : <div className="picture-studio-dock" role="group" aria-label="Studio controls">
           <div>

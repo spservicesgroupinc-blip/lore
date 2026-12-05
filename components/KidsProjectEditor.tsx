@@ -391,7 +391,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         </div>
       )}
 
-      <main ref={workspaceRef} tabIndex={-1} aria-label={KIDS_STEPS[project.currentStep]?.title} className={project.currentStep === 2 ? 'editor-workspace is-studio' : 'editor-workspace'}>
+      <main id="editor-content" ref={workspaceRef} tabIndex={-1} aria-label={KIDS_STEPS[project.currentStep]?.title} className={project.currentStep === 2 ? 'editor-workspace is-studio' : 'editor-workspace'}>
         {(project.currentStep === 0 || showBookSettings) && (
           <KidsProjectSetup
             project={project}

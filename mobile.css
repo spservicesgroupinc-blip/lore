@@ -121,10 +121,16 @@
   .phone-reader-dock .library-primary { flex-grow: 1.45; }
   .phone-reader-dock button { align-content: center; padding: 6px 4px; gap: 4px; }
   .phone-reader-dock svg { flex: none; }
+  .phone-reader-dock .dock-primary { flex-grow: 2; min-width: 140px; }
+  .phone-reader-dock .dock-secondary { flex-grow: 0; min-width: 80px; }
+  .phone-reader-dock .dock-label { display: none; }
+  @media (min-width: 380px) {
+    .phone-reader-dock .dock-label { display: inline; }
+  }
   .chapter-reading-heading { margin-bottom: 20px; padding-bottom: 0; border: 0; text-align: left; }
   .chapter-reading-heading > p { margin-bottom: 4px; color: var(--lore-muted); font-size: .875rem; }
   .lore-editor .mobile-manuscript-prose { display: flex; flex-direction: column; font-size: 1.09375rem; }
-  .mobile-manuscript-prose > .chapter-illustration { order: 1; align-self: center; }
+  .mobile-manuscript-prose > .chapter-illustration { align-self: center; }
   .phone-voice-choice { display: grid; gap: 6px; padding: 10px 12px; font-weight: 650; }
   .phone-writing-dialog {
     inset: 0 0 auto;
@@ -227,6 +233,12 @@
   }
   .phone-studio-dock button > svg { flex: none; }
   .mobile-action-bar.phone-studio-dock > .library-primary { flex-grow: 1.25; }
+  .phone-studio-dock .dock-primary { flex-grow: 2; min-width: 140px; }
+  .phone-studio-dock .dock-secondary { flex-grow: 0; min-width: 80px; }
+  .phone-studio-dock .dock-label { display: none; }
+  @media (min-width: 380px) {
+    .phone-studio-dock .dock-label { display: inline; }
+  }
   .phone-preview[open] {
     display: grid;
     grid-template-areas: 'head' 'page' 'foot';

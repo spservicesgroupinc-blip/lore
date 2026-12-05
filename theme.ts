@@ -1,4 +1,6 @@
 /**
+ * NO GREEN COLORS DO NOT USE GREEN IN UI
+ *
  * Lore color system — single source of truth.
  *
  * Tier 1: `palette`    raw calibrated steps, never consumed by components.
