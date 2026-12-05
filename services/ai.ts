@@ -9,6 +9,7 @@ import {
   ChildrensArtStylePreset,
   ChildrensConfig,
   ChildrensStoryStyle,
+  ManuscriptQuestion,
   MarketTrendIdea,
   PicturePageLayout,
   Source,
@@ -18,7 +19,7 @@ import { PricingService } from './pricing';
 import { ModelPreferencesService } from './models';
 import { ImageAspectRatio } from './kidsPresets';
 import type { ManuscriptReelContext, ManuscriptReelPlan, ReelCallToAction } from './manuscriptReel';
-import { buildManuscriptContext } from './manuscript';
+import { buildManuscriptContext, readSavedManuscriptDirection } from './manuscript';
 import type { ChapterReview, ManuscriptWritingProject } from './manuscript';
 
 export interface TrendResult {
@@ -121,12 +122,10 @@ async function prepareSourcesForApi(sources: Source[]): Promise<Source[]> {
   return Promise.all(
     sources.map(async (source) => {
       if (!source) return source;
-      // The server only reads `transcription` for AUDIO sources; never upload raw base64 audio blobs.
       if (source.type === 'AUDIO') {
-        return {
-          ...source,
-          content: '',
-        };
+        // Use the editable note or transcript selected in Materials.
+        const { rawTranscript: _archivedTranscript, ...activeSource } = source;
+        return { ...activeSource, content: '' };
       }
       if (source.type === 'IMAGE' && source.content) {
         const compacted = await compactImageForUpload(source.content, 896, 0.78);
@@ -562,6 +561,23 @@ export const generateOutline = async (
   });
   return data.outline;
 };
+
+export async function generateManuscriptQuestions(
+  project: Pick<ManuscriptWritingProject, 'outline' | 'sources' | 'customInstruction' | 'writingStyle'>,
+  signal: AbortSignal,
+): Promise<ManuscriptQuestion[]> {
+  if (!project.outline) throw new Error('Add an outline first.');
+  const { title, description, chapters } = project.outline;
+  const sources = project.sources.filter(source => source?.type === 'TEXT' || source?.type === 'AUDIO')
+    .map(({ name, type, content, transcription }) => ({ name, type, content: type === 'TEXT' ? content : undefined, transcription }));
+  const { questions } = await postAI<{ questions: ManuscriptQuestion[]; usage?: UsagePayload | null }>('manuscript-questions', {
+    outline: { title, description, chapters }, sources, customInstruction: project.customInstruction,
+    style: project.writingStyle, model: ModelPreferencesService.getPreferences().editing,
+  }, signal);
+  const direction = readSavedManuscriptDirection({ questions });
+  if (!direction) throw new Error('Lore could not read the writing questions. Try again.');
+  return direction.questions;
+}
 
 export const generateChildrensStoryboard = async (
   sources: Source[],

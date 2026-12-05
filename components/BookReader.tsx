@@ -26,6 +26,7 @@ interface BookReaderProps {
   outline: BookOutline;
   chapters: ChapterContent[];
   manuscriptProject: ManuscriptWritingProject;
+  sampleChapterNumber?: number;
   onChapterUpdate: (chapterNumber: number, updates: Partial<ChapterContent>, expectedTitle?: string) => void;
   selectedVoice?: string;
   onVoiceChange?: (voice: string) => void;
@@ -57,6 +58,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
   outline, 
   chapters, 
   manuscriptProject,
+  sampleChapterNumber,
   onChapterUpdate, 
   selectedVoice, 
   onVoiceChange,
@@ -76,7 +78,11 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const isMobileViewport = usePhoneLayout();
   const [currentChapterIndex, setCurrentChapterIndex] = useState(() => {
     const remembered = isPhoneLayout() && projectId ? phoneChapterPositions?.get(projectId) : undefined;
-    return Math.max(0, chapters.findIndex(({ chapterNumber }) => chapterNumber === remembered));
+    const sampleIndex = chapters.findIndex(({ chapterNumber }) => chapterNumber === sampleChapterNumber);
+    if (sampleIndex >= 0 && !hasUsableChapterText(chapters[sampleIndex])) return sampleIndex;
+
+    const rememberedIndex = chapters.findIndex(({ chapterNumber }) => chapterNumber === remembered);
+    return Math.max(0, rememberedIndex >= 0 ? rememberedIndex : sampleIndex);
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isPhoneLayout());
   const [moreOpen, setMoreOpen] = useState(false);
@@ -116,6 +122,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const canEdit = currentChapter && !isChapterWriting && (!isWriting || hasUsableChapterText(currentChapter));
   const hasUnsavedDraft = Boolean(draft && draft.original !== draft.content);
   const readiness = getManuscriptReadiness({ outline, chapters });
+  const canContinueSample = readiness.missingCount > 0
+    && readiness.chapters.some(({ chapterNumber }) => chapterNumber === sampleChapterNumber);
 
   useEffect(() => () => {
     reviewRequestRef.current?.abort();
@@ -455,10 +463,10 @@ export const BookReader: React.FC<BookReaderProps> = ({
              </div>}
              {isMobileViewport && chapters.length > 0 && (
                <nav className="mobile-action-bar phone-reader-dock" aria-label="Manuscript controls">
-                 <button type="button" className="library-secondary dock-secondary" aria-haspopup="dialog" onClick={() => setIsSidebarOpen(true)}><Menu size={17} aria-hidden="true" /><span className="dock-label">Chapters</span></button>
-                 <button type="button" className="library-primary dock-primary" disabled={!canEdit} onClick={startEditing}><PenLine size={17} aria-hidden="true" /><span className="dock-label">Edit chapter</span></button>
-                 <button type="button" className="library-secondary dock-secondary" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><Ellipsis size={17} aria-hidden="true" /><span className="dock-label">More</span></button>
-                  <button type="button" className="library-secondary dock-secondary" onClick={onOpenExport}><Download size={17} aria-hidden="true" /><span className="dock-label">Export</span></button>
+                 <button type="button" className="library-secondary dock-secondary" aria-label="Chapters" aria-haspopup="dialog" onClick={() => setIsSidebarOpen(true)}><Menu size={17} aria-hidden="true" /><span className="dock-label">Chapters</span></button>
+                 <button type="button" className="library-primary dock-primary" aria-label="Edit chapter" disabled={!canEdit} onClick={startEditing}><PenLine size={17} aria-hidden="true" /><span className="dock-label">Edit chapter</span></button>
+                 <button type="button" className="library-secondary dock-secondary" aria-label="More" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><Ellipsis size={17} aria-hidden="true" /><span className="dock-label">More</span></button>
+                  <button type="button" className="library-secondary dock-secondary" aria-label="Export" onClick={onOpenExport}><Download size={17} aria-hidden="true" /><span className="dock-label">Export</span></button>
                </nav>
              )}
              <a href="#reader-content" className="lore-skip-link">Skip to chapter content</a>
@@ -478,6 +486,16 @@ export const BookReader: React.FC<BookReaderProps> = ({
                         </h1>
                         {isWriting && <p role="status" className="text-sm text-slate-600">{readiness.chapters.length} of {readiness.chapters.length + readiness.missingCount} chapters ready</p>}
                      </div>
+
+                     {canContinueSample && !isEditing && (
+                       <div className="editor-compose-card mb-6 flex flex-col items-start gap-3 print:hidden">
+                         <p className="editor-field-help !mt-0">Review the sample for voice and pacing. Saved edits will guide the remaining chapters.</p>
+                         <button type="button" className="editor-primary w-full sm:w-auto"
+                           disabled={isWriting || isGenerationBusy} onClick={() => requestChapterNavigation(() => onRetry())}>
+                           Write remaining chapters
+                         </button>
+                       </div>
+                     )}
 
                      {isChapterWriting ? (
                         <div className="space-y-6 motion-safe:animate-pulse" aria-busy="true">

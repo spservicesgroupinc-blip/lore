@@ -1,11 +1,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
-import { BookProject, BookOutline, ChapterContent, WritingStyle, User } from '../types';
+import { BookProject, BookOutline, ChapterContent, ManuscriptDirection, WritingStyle, User } from '../types';
 import { generateOutline } from '../services/ai';
 import { getUserDefaultAuthorName } from '../services/cloud';
 import { updateBookCoverArtwork } from '../services/covers';
-import { getManuscriptChapters, getManuscriptReadiness } from '../services/manuscript';
+import { getManuscriptChapters, getManuscriptReadiness, getSampleChapter } from '../services/manuscript';
 import {
   ModelPreferences,
   ModelPreferencesService,
@@ -14,6 +14,7 @@ import {
 } from '../services/models';
 import { SourceInput } from './SourceInput';
 import { OutlineBuilder } from './OutlineBuilder';
+import { ManuscriptDirectionPanel } from './ManuscriptDirectionPanel';
 import { useConfirmation } from './ActionConfirmation';
 import { BookReader } from './BookReader';
 import { EditorChrome, EditorOptions } from './EditorChrome';
@@ -23,7 +24,7 @@ interface ProjectEditorProps {
   project: BookProject;
   onPatchProject: (projectId: string, updater: (project: BookProject) => BookProject) => void;
   onBack: () => void;
-  onStartGeneration: (style: WritingStyle, chapterNumber?: number) => void;
+  onStartGeneration: (style: WritingStyle, chapterNumber?: number, asSample?: boolean) => void;
   isGeneratingGlobal: boolean;
   isGenerationBusy: boolean;
   navigationGuard: React.RefObject<((proceed: () => void, stay?: () => void) => void) | null>;
@@ -117,7 +118,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
       event.currentTarget.focus({ preventScroll: true });
       const approved = await confirm({
         title: 'Regenerate outline?',
-        description: `Lore will replace the outline for “${localTitle.trim() || project.title}” and clear its cover artwork and chapter drafts when generation succeeds.`,
+        description: `Lore will replace the outline for “${localTitle.trim() || project.title}” and clear its writing answers, cover artwork, and chapter drafts when generation succeeds.`,
         action: 'Regenerate outline',
         swipe: 'Swipe to regenerate outline',
       });
@@ -133,6 +134,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
       updateProject({
         outline: generatedOutline,
         chapters: [],
+        manuscriptDirection: undefined,
+        manuscriptSampleChapter: undefined,
         currentStep: 1,
         title: generatedOutline.title
       });
@@ -187,7 +190,9 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
         const updated = chapterNumbers.get(chapter.chapterNumber);
         return updated ? [{ ...chapter, chapterNumber: updated.chapterNumber, title: updated.title }] : [chapter];
       });
-      return { ...latest, chapters, outline: { ...latest.outline, chapters: updatedOutline.chapters } };
+      const sampleChapter = latest.manuscriptSampleChapter;
+      const manuscriptSampleChapter = sampleChapter === undefined ? undefined : chapterNumbers.get(sampleChapter)?.chapterNumber;
+      return { ...latest, chapters, manuscriptSampleChapter, outline: { ...latest.outline, chapters: updatedOutline.chapters } };
     });
   };
 
@@ -197,6 +202,16 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
       chapters: getManuscriptChapters(latest).map(chapter => chapter.chapterNumber === chapterNumber
         && (expectedTitle === undefined || chapter.title === expectedTitle) ? { ...chapter, ...changes } : chapter),
     }));
+  };
+
+  const handleSaveWritingDirection = (manuscriptDirection: ManuscriptDirection) => {
+    const outline = project.outline;
+    onPatchProject(project.id, latest => {
+      if (!outline || latest.outline?.chapters !== outline.chapters || latest.outline.title !== outline.title
+        || latest.outline.description !== outline.description || latest.sources !== project.sources
+        || latest.customInstruction !== project.customInstruction || latest.writingStyle !== project.writingStyle) return latest;
+      return { ...latest, manuscriptDirection };
+    });
   };
 
   const navigateStep = (step: number) => {
@@ -213,6 +228,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   const sourcesPending = project.sources.some((source) => source.isProcessing);
   const writingStyle = WRITING_STYLES.find(({ id }) => id === selectedStyle);
   const manuscriptReady = getManuscriptReadiness(project).ready;
+  const sampleChapter = getSampleChapter(project);
 
   return (
     <div className="lore-editor" data-kind="manuscript">
@@ -347,15 +363,25 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
               onUpdateOutline={handleUpdateOutline}
               authorName={effectiveAuthorName}
               onSaveDetails={handleSaveDetails}
+              writingDirection={project.outline.chapters.length > 0 && (
+                <ManuscriptDirectionPanel project={project} disabled={sourcesPending || pendingAction === 'outline' || isGeneratingGlobal}
+                  onSave={handleSaveWritingDirection} />
+              )}
             />
-            <div className="editor-stage-action mobile-action-bar">
+            <div className="editor-stage-action mobile-action-bar manuscript-stage-actions">
+              {sampleChapter && (
+                <button type="button" className="editor-primary" disabled={pendingAction === 'outline' || isGenerationBusy || sourcesPending}
+                  onClick={() => onStartGeneration(selectedStyle, sampleChapter.chapterNumber, true)}>
+                  Draft one chapter first
+                </button>
+              )}
               <button
                 type="button"
-                className="editor-primary"
-                disabled={pendingAction === 'outline' || (!project.chapters.length && (isGenerationBusy || !project.outline.chapters.length))}
+                className={sampleChapter ? 'editor-tool-button' : 'editor-primary'}
+                disabled={pendingAction === 'outline' || (!project.chapters.length && (isGenerationBusy || sourcesPending || !project.outline.chapters.length))}
                 onClick={() => project.chapters.length ? updateProject({ currentStep: 2 }) : onStartGeneration(selectedStyle)}
               >
-                {project.chapters.length > 0 ? 'Continue manuscript' : 'Start manuscript'}
+                {project.chapters.length > 0 ? 'Continue manuscript' : 'Draft whole book'}
                 <ArrowRight size={17} aria-hidden="true" />
               </button>
               {!project.outline.chapters.length && !project.chapters.length && <p>Add a chapter to start your manuscript.</p>}
@@ -369,6 +395,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
             projectId={project.id}
             manuscriptProject={project}
             outline={project.outline} 
+            sampleChapterNumber={project.manuscriptSampleChapter}
             chapters={project.chapters.length ? getManuscriptChapters(project) : project.chapters}
             selectedVoice={project.audioVoice || 'Kore'}
             onVoiceChange={(voice) => updateProject({ audioVoice: voice })}

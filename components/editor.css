@@ -105,6 +105,12 @@
 .editor-outline button { min-height: 40px; }
 .editor-input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--lore-control-line); border-radius: 10px; background: var(--lore-paper); color: var(--lore-ink); font-size: 1rem; }
 .editor-field-help { margin-top: 8px; font-size: .8rem; color: var(--lore-muted); }
+.manuscript-direction { display: grid; gap: 12px; }
+.manuscript-direction h2 { font: 600 1.35rem/1.2 var(--lore-display); }
+.manuscript-direction .editor-field-help { margin: 0; }
+.manuscript-direction > button { justify-self: start; }
+.manuscript-direction-field { display: grid; gap: 6px; min-width: 0; }
+.manuscript-direction-field label { font-weight: 650; font-size: .88rem; overflow-wrap: anywhere; }
 .editor-link { min-height: 40px; text-align: left; color: var(--lore-primary); font-size: .8rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .editor-alert { position: sticky; top: calc(101px + env(safe-area-inset-top, 0px)); z-index: 39; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--lore-danger-surface); color: var(--lore-danger); font-size: .875rem; border-bottom: 1px solid var(--lore-danger-line); }
 .editor-alert span { flex: 1; overflow-wrap: anywhere; }
@@ -143,6 +149,7 @@
 }
 .editor-stage-action .editor-primary { min-height: 52px; width: min(100%, 24rem); }
 .editor-stage-action p { max-width: 44ch; font-size: .8125rem; line-height: 1.4; text-align: center; color: var(--lore-muted); }
+.manuscript-stage-actions > .editor-tool-button { justify-content: center; }
 
 .editor-reader { background: var(--lore-paper); }
 .editor-reading-surface { background: var(--lore-paper); }
