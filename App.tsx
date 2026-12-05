@@ -41,10 +41,45 @@ import { canPreviewPictureBook, isPictureBookBuilding, preparePictureBookRetry }
 import { ModelSelectorModal } from './components/ModelSelectorModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
+import { useConfirmation } from './components/ActionConfirmation';
+
+type DriveRemoval = {
+  id: string;
+  label: string;
+  kind: 'book' | 'character' | 'export';
+};
+
+type DriveRemovalNotice = DriveRemoval & { status: 'pending' | 'error' | 'success' };
+
+const removeFromDrive = {
+  book: CloudService.deleteProject,
+  character: CloudService.deleteCharacter,
+  export: CloudService.deleteExport,
+};
+
+function driveRemovalKey({ kind, id }: Pick<DriveRemoval, 'kind' | 'id'>) {
+  return kind + ':' + id;
+}
+
+function driveWriteKey(owner: User, itemKey: string) {
+  return getUserStorageKey(owner) + ':' + itemKey;
+}
+
+function driveRemovalMessage({ label, kind, status }: DriveRemovalNotice) {
+  if (status === 'pending') return 'Moving "' + label + '" to Google Drive Trash...';
+  if (status === 'success') {
+    return kind === 'export'
+      ? 'Moved "' + label + '" to Google Drive Trash.'
+      : 'Finished Drive backup removal for "' + label + '".';
+  }
+  return 'Couldn\'t move "' + label + '" to Google Drive Trash. ' +
+    (kind === 'export' ? 'The export is still in your list.' : 'The item was removed from this device.');
+}
 
 const App: React.FC = () => {
   usePhoneViewport();
   const phone = usePhoneLayout();
+  const confirm = useConfirmation();
   const mobileLibraryPosition = useRef<LibraryPosition | null>(null);
   const phoneChapterPositions = useRef(new Map<string, number>());
   const phonePagePositions = useRef(new Map<string, string>());
@@ -54,6 +89,10 @@ const App: React.FC = () => {
   const [projects, setProjects] = useState<BookProject[]>([]);
   const [vaultCharacters, setVaultCharacters] = useState<VaultCharacter[]>([]);
   const [cloudExports, setCloudExports] = useState<CloudExportRecord[]>([]);
+  const [driveRemovalNotices, setDriveRemovalNotices] = useState<DriveRemovalNotice[]>([]);
+  const pendingDriveRemovals = useRef(new Set<string>());
+  const removedDriveKeys = useRef(new Set<string>());
+  const activeDriveWrites = useRef(new Map<string, Set<Promise<void>>>());
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [user, setUser] = useState<User | undefined>(undefined);
@@ -100,6 +139,17 @@ const App: React.FC = () => {
     window.scrollTo(0, 0);
   }, [view, activeProjectId]);
 
+  const trackDriveWrite = useCallback((owner: User, itemKey: string, write: Promise<void>) => {
+    const key = driveWriteKey(owner, itemKey);
+    const active = activeDriveWrites.current.get(key) ?? new Set<Promise<void>>();
+    active.add(write);
+    activeDriveWrites.current.set(key, active);
+    return write.finally(() => {
+      active.delete(write);
+      if (active.size === 0) activeDriveWrites.current.delete(key);
+    });
+  }, []);
+
   const flushDirtyProjects = useCallback(async (overrideUser?: User) => {
     if (flushTimerRef.current) {
       clearTimeout(flushTimerRef.current);
@@ -118,21 +168,22 @@ const App: React.FC = () => {
     for (const id of idsToSync) {
       if (!overrideUser && loadedUserKeyRef.current !== targetUserKey) break;
       const proj = snapshot.find((p) => p.id === id);
-      if (!proj) continue;
+      const key = driveRemovalKey({ kind: 'book', id });
+      if (!proj || removedDriveKeys.current.has(key)) continue;
       if (isPictureBookBuilding(proj.pictureBookBuild)) {
         dirtyProjectIdsRef.current.add(id);
         continue;
       }
       try {
-        await CloudService.syncUp(targetUser, proj);
+        await trackDriveWrite(targetUser, key, CloudService.syncUp(targetUser, proj));
       } catch (err) {
         console.warn(`Background cloud sync failed for "${proj.title}", will retry:`, err);
-        if (loadedUserKeyRef.current === targetUserKey) {
+        if (loadedUserKeyRef.current === targetUserKey && !removedDriveKeys.current.has(key)) {
           dirtyProjectIdsRef.current.add(id);
         }
       }
     }
-  }, []);
+  }, [trackDriveWrite]);
 
   useEffect(() => {
     if (view === AppView.DASHBOARD) void flushDirtyProjects();
@@ -287,8 +338,11 @@ const App: React.FC = () => {
         ]).then(([remoteExports, remoteSettings]) => {
           if (loadedUserKeyRef.current !== userKey) return;
           if (Array.isArray(remoteExports)) {
-            setCloudExports(remoteExports);
-            StorageService.saveCloudExports(userKey, remoteExports).catch(() => {});
+            const currentExports = remoteExports.filter((item) =>
+              !removedDriveKeys.current.has(driveRemovalKey({ kind: 'export', id: item.id }))
+            );
+            setCloudExports(currentExports);
+            StorageService.saveCloudExports(userKey, currentExports).catch(() => {});
           }
           if (remoteSettings?.modelPreferences) {
             suppressSettingsSyncRef.current = true;
@@ -632,7 +686,8 @@ const App: React.FC = () => {
   };
 
   const handleImportProject = (imported: BookProject) => {
-    const exists = projects.some(p => p.id === imported.id);
+    const importKey = driveRemovalKey({ kind: 'book', id: imported.id });
+    const exists = projects.some(p => p.id === imported.id) || pendingDriveRemovals.current.has(importKey);
     const isKids = imported.bookType === 'childrens';
     const normalized: BookProject = {
       id: exists || typeof imported.id !== 'string' || !imported.id.trim()
@@ -677,6 +732,9 @@ const App: React.FC = () => {
     };
 
     cancelledPictures.current.delete(normalized.id);
+    const restoredKey = driveRemovalKey({ kind: 'book', id: normalized.id });
+    removedDriveKeys.current.delete(restoredKey);
+    dismissDriveRemoval(restoredKey);
     setProjects(prev => [normalized, ...prev]);
     markProjectDirty(normalized.id);
   };
@@ -1205,23 +1263,67 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     window.history.pushState({ fromLibrary: view === AppView.DASHBOARD, view: AppView.EDITOR, projectId }, '');
   };
 
-  const handleDeleteProject = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (window.confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
-      cancelledPictures.current.add(id);
-      dirtyProjectIdsRef.current.delete(id);
-      setProjects(prev => prev.filter(p => p.id !== id));
-      if (activeProjectId === id) {
-        setActiveProjectId(null);
-        setView(AppView.DASHBOARD);
-        window.history.replaceState({ view: AppView.DASHBOARD }, '');
+  const isCurrentWorkspace = (owner: User) =>
+    userRef.current === owner && loadedUserKeyRef.current === getUserStorageKey(owner);
+
+  const dismissDriveRemoval = (key: string) => {
+    setDriveRemovalNotices((notices) => notices.filter((notice) => driveRemovalKey(notice) !== key));
+  };
+
+  const runDriveRemoval = async (owner: User, removal: DriveRemoval) => {
+    const key = driveRemovalKey(removal);
+    if (!isCurrentWorkspace(owner) || pendingDriveRemovals.current.has(key)) return false;
+    pendingDriveRemovals.current.add(key);
+
+    const showStatus = (status: DriveRemovalNotice['status']) => {
+      const next = { ...removal, status };
+      setDriveRemovalNotices((notices) => notices.some((notice) => driveRemovalKey(notice) === key)
+        ? notices.map((notice) => driveRemovalKey(notice) === key ? next : notice)
+        : [...notices.filter((notice) => notice.status !== 'success'), next]);
+    };
+
+    showStatus('pending');
+    try {
+      const writes = activeDriveWrites.current.get(driveWriteKey(owner, key));
+      if (writes?.size) await Promise.allSettled([...writes]);
+      if (!isCurrentWorkspace(owner)) return false;
+      await removeFromDrive[removal.kind](owner, removal.id);
+      if (!isCurrentWorkspace(owner)) return false;
+      if (removal.kind === 'export') {
+        removedDriveKeys.current.add(key);
+        setCloudExports((items) => items.filter((item) => item.id !== removal.id));
       }
-      if (user) {
-        CloudService.deleteProject(user, id).catch((err) =>
-          console.warn('Cloud delete skipped:', err)
-        );
-      }
+      showStatus('success');
+      return true;
+    } catch (error) {
+      console.warn('Could not remove Drive item:', error);
+      if (isCurrentWorkspace(owner)) showStatus('error');
+      return false;
+    } finally {
+      if (isCurrentWorkspace(owner)) pendingDriveRemovals.current.delete(key);
     }
+  };
+
+  const handleDeleteProject = async (id: string) => {
+    const book = projectsRef.current.find((item) => item.id === id);
+    if (!book || !user || !await confirm({
+      title: 'Delete book?',
+      description: 'Remove "' + book.title + '" from this device and move any synced backup to Google Drive Trash.',
+      action: 'Delete book',
+      swipe: 'Swipe to delete book',
+    }) || !isCurrentWorkspace(user)) return false;
+
+    removedDriveKeys.current.add(driveRemovalKey({ kind: 'book', id }));
+    cancelledPictures.current.add(id);
+    dirtyProjectIdsRef.current.delete(id);
+    setProjects(prev => prev.filter(p => p.id !== id));
+    if (activeProjectId === id) {
+      setActiveProjectId(null);
+      setView(AppView.DASHBOARD);
+      window.history.replaceState({ view: AppView.DASHBOARD }, '');
+    }
+    void runDriveRemoval(user, { id, label: book.title, kind: 'book' });
+    return true;
   };
 
   const handleSelectProject = (project: BookProject) => {
@@ -1386,6 +1488,9 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     // Detach persistence guard FIRST so clearing state never overwrites the signed-out user's IndexedDB
     loadedUserKeyRef.current = null;
     dirtyProjectIdsRef.current.clear();
+    pendingDriveRemovals.current.clear();
+    removedDriveKeys.current.clear();
+    setDriveRemovalNotices([]);
     setUser(undefined);
     setProjects([]);
     setVaultCharacters([]);
@@ -1400,17 +1505,22 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const handleSyncProjects = (cloudProjects: BookProject[]) => {
     setProjects((prev) =>
       backfillBlankAuthorNames(
-        mergeProjectLists(prev, cloudProjects),
+        mergeProjectLists(prev, cloudProjects.filter((item) =>
+          !removedDriveKeys.current.has(driveRemovalKey({ kind: 'book', id: item.id }))
+        )),
         resolveDefaultAuthorName(user)
       )
     );
   };
 
   const handleSyncCharacters = (cloudCharacters: VaultCharacter[]) => {
-    setVaultCharacters((prev) => mergeCharacterLists(prev, cloudCharacters));
+    setVaultCharacters((prev) => mergeCharacterLists(prev, cloudCharacters.filter((item) =>
+      !removedDriveKeys.current.has(driveRemovalKey({ kind: 'character', id: item.id }))
+    )));
   };
 
   const handleExportSaved = (record: CloudExportRecord) => {
+    removedDriveKeys.current.delete(driveRemovalKey({ kind: 'export', id: record.id }));
     setCloudExports((prev) => {
       const filtered = prev.filter(
         (item) =>
@@ -1425,22 +1535,20 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   };
 
   const handleSyncExports = (exportsList: CloudExportRecord[]) => {
-    setCloudExports(exportsList);
+    setCloudExports(exportsList.filter((item) =>
+      !removedDriveKeys.current.has(driveRemovalKey({ kind: 'export', id: item.id }))
+    ));
   };
 
   const handleDeleteExport = async (fileId: string) => {
-    if (!user) return;
-    const target = cloudExports.find((e) => e.id === fileId);
-    const label = target?.fileName ? `"${target.fileName}"` : 'this export file';
-    if (!window.confirm(`Remove ${label} from your Google Drive Exports folder?`)) {
-      return;
-    }
-    setCloudExports((prev) => prev.filter((item) => item.id !== fileId));
-    try {
-      await CloudService.deleteExport(user, fileId);
-    } catch (err) {
-      console.warn('Could not delete Drive export:', err);
-    }
+    const target = cloudExports.find((item) => item.id === fileId);
+    if (!user || !target || pendingDriveRemovals.current.has(driveRemovalKey({ kind: 'export', id: fileId })) || !await confirm({
+      title: 'Remove export?',
+      description: 'Move "' + target.fileName + '" from your Google Drive Exports folder to Trash.',
+      action: 'Remove export',
+    })) return false;
+
+    return runDriveRemoval(user, { id: fileId, label: target.fileName, kind: 'export' });
   };
 
   const handleSaveVaultCharacter = (character: VaultCharacter) => {
@@ -1456,28 +1564,25 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
       return [stamped, ...prev];
     });
     if (user) {
-      CloudService.syncCharacterUp(user, stamped).catch((err) =>
+      const key = driveRemovalKey({ kind: 'character', id: stamped.id });
+      void trackDriveWrite(user, key, CloudService.syncCharacterUp(user, stamped)).catch((err) =>
         console.warn('Character cloud sync skipped:', err)
       );
     }
   };
 
-  const handleDeleteVaultCharacter = (id: string) => {
-    const target = vaultCharacters.find((c) => c.id === id);
-    const label = target?.name ? `"${target.name}"` : 'this character';
-    if (
-      !window.confirm(
-        `Delete ${label} from your Character Vault? Books that already use this character keep their own saved snapshot and will not break.`
-      )
-    ) {
-      return;
-    }
-    setVaultCharacters((prev) => prev.filter((c) => c.id !== id));
-    if (user) {
-      CloudService.deleteCharacter(user, id).catch((err) =>
-        console.warn('Character cloud delete skipped:', err)
-      );
-    }
+  const handleDeleteVaultCharacter = async (id: string) => {
+    const target = vaultCharacters.find((item) => item.id === id);
+    if (!user || !target || !await confirm({
+      title: 'Delete character?',
+      description: 'Remove "' + target.name + '" from your Character Vault. Books that use this character keep their saved copy.',
+      action: 'Delete character',
+    }) || !isCurrentWorkspace(user)) return false;
+
+    removedDriveKeys.current.add(driveRemovalKey({ kind: 'character', id }));
+    setVaultCharacters((items) => items.filter((item) => item.id !== id));
+    void runDriveRemoval(user, { id, label: target.name, kind: 'character' });
+    return true;
   };
 
   const handleDuplicateVaultCharacter = (character: VaultCharacter) => {
@@ -1676,6 +1781,33 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               outline: latest.outline ? { ...latest.outline, title } : null,
             }))}
             onDeleteProject={handleDeleteProject}
+            driveRemovalPending={driveRemovalNotices.some((notice) => notice.status === 'pending')}
+            driveRemovalFeedback={user && driveRemovalNotices.length > 0 ? (restoreFocus) => driveRemovalNotices.map((notice) => {
+              const key = driveRemovalKey(notice);
+              return (
+                <div key={key} className={'library-feedback flex-wrap library-feedback-' + notice.status}>
+                  <p className="min-w-0 flex-1 break-words" role={notice.status === 'error' ? 'alert' : 'status'}>
+                    {driveRemovalMessage(notice)}
+                  </p>
+                  {notice.status !== 'pending' && (
+                    <div className="flex flex-wrap gap-2">
+                      {notice.status === 'error' && (
+                        <button type="button" className="library-secondary" onClick={() => {
+                          void runDriveRemoval(user, notice);
+                          restoreFocus();
+                        }} aria-label={'Retry removal of ' + notice.label}>Retry</button>
+                      )}
+                      <button type="button" className="lore-icon-button" onClick={() => {
+                        dismissDriveRemoval(key);
+                        restoreFocus();
+                      }} aria-label={'Dismiss removal notice for ' + notice.label}>
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }) : undefined}
             onCreateSequel={handleCreateSequel}
             onSyncProjects={handleSyncProjects}
             onSyncCharacters={handleSyncCharacters}

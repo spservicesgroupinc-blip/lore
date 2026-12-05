@@ -1,6 +1,7 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOutline, ChapterOutline } from '../types';
+import { useConfirmation } from './ActionConfirmation';
 import { RefreshCw, Pencil, Check, X, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react';
 
 interface OutlineBuilderProps {
@@ -8,7 +9,7 @@ interface OutlineBuilderProps {
   pendingAction: 'outline' | 'cover' | null;
   isWriting: boolean;
   canRegenerate: boolean;
-  onRegenerate: () => void;
+  onRegenerate: React.MouseEventHandler<HTMLButtonElement>;
   onGenerateCover: () => void;
   onUpdateOutline: (outline: BookOutline, deletedChapter?: number) => void;
   authorName: string;
@@ -26,8 +27,19 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
   authorName,
   onSaveDetails,
 }) => {
+  const confirm = useConfirmation();
+  const chaptersHeading = useRef<HTMLHeadingElement>(null);
+  const focusAfterDelete = useRef(false);
+  const latestOutline = useRef(outline);
+  latestOutline.current = outline;
   const [editingIndex, setEditingIndex] = useState<number | 'HEADER' | null>(null);
   const [editData, setEditData] = useState<{title: string, summary: string, author?: string} | null>(null);
+
+  useEffect(() => {
+    if (!focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
+    chaptersHeading.current?.focus();
+  }, [outline.chapters]);
 
   const startEditing = (index: number | 'HEADER', currentTitle: string, currentSummary: string) => {
     setEditingIndex(index);
@@ -83,17 +95,27 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
     startEditing(newChapters.length - 1, newChapter.title, newChapter.summary);
   };
 
-  const deleteChapter = (index: number) => {
-    if (!window.confirm('Delete this chapter and any manuscript text or art for it?')) return;
-    
-    const newChapters = outline.chapters.filter((_, i) => i !== index);
+  const deleteChapter = async (index: number, trigger: HTMLButtonElement) => {
+    const chapter = outline.chapters[index];
+    if (!chapter) return;
+    trigger.focus({ preventScroll: true });
+    const approved = await confirm({
+      title: 'Delete chapter?',
+      description: `Remove “${chapter.title}” and its manuscript text and artwork from this book.`,
+      action: 'Delete chapter',
+    });
+    const currentOutline = latestOutline.current;
+    if (!approved || currentOutline.chapters !== outline.chapters) return;
+
+    const newChapters = currentOutline.chapters.filter((_, i) => i !== index);
     let currentNum = 1;
     const reindexed = newChapters.map((c) => {
         if (c.chapterNumber === 0) return c; // Keep intro as 0
         return { ...c, chapterNumber: currentNum++ };
     });
     
-    onUpdateOutline({ ...outline, chapters: reindexed }, outline.chapters[index].chapterNumber);
+    focusAfterDelete.current = true;
+    onUpdateOutline({ ...currentOutline, chapters: reindexed }, chapter.chapterNumber);
     cancelEditing();
   };
 
@@ -176,9 +198,10 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
       {/* Chapters */}
       <div className="space-y-5 px-3 sm:px-0">
         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 pb-3">
-          <h2 className="font-sans text-lg font-semibold text-slate-800">Chapters</h2>
+          <h2 ref={chaptersHeading} tabIndex={-1} className="font-sans text-lg font-semibold text-slate-800">Chapters</h2>
           <button 
             onClick={onRegenerate}
+            aria-haspopup="dialog"
             disabled={Boolean(pendingAction) || isWriting || !canRegenerate}
             className="text-sm text-blue-700 hover:text-blue-800 font-semibold flex items-center gap-1 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-md disabled:opacity-50"
           >
@@ -242,7 +265,8 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
                         <Pencil size={17} />
                     </button>
                     <button 
-                        onClick={() => deleteChapter(idx)}
+                        onClick={(event) => { void deleteChapter(idx, event.currentTarget); }}
+                        aria-haspopup="dialog"
                         disabled={isWriting || pendingAction === 'outline'}
                         className="min-w-11 p-2 text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg"
                         aria-label={`Delete ${chapter.title}`}

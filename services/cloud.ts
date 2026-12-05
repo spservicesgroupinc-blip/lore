@@ -101,6 +101,13 @@ async function postToAppsScript(url: string, payload: Record<string, any>): Prom
   return data;
 }
 
+async function removeDriveItem(url: string, payload: Record<string, unknown>): Promise<void> {
+  const result = await postToAppsScript(url, payload);
+  if (result?.status !== 'success') {
+    throw new Error('Google Drive did not confirm the removal.');
+  }
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -319,7 +326,7 @@ export const CloudService = {
 
   async deleteProject(user: User, projectId: string): Promise<void> {
     const url = getEndpointUrl(user);
-    await postToAppsScript(url, {
+    await removeDriveItem(url, {
       action: 'deleteProject',
       ...getAuthPayload(user),
       projectId,
@@ -414,18 +421,11 @@ export const CloudService = {
 
   async deleteCharacter(user: User, characterId: string): Promise<void> {
     const url = getEndpointUrl(user);
-    try {
-      await postToAppsScript(url, {
-        action: 'deleteCharacter',
-        ...getAuthPayload(user),
-        characterId,
-      });
-    } catch (err) {
-      if (isUnsupportedActionError(err)) {
-        return;
-      }
-      throw err;
-    }
+    await removeDriveItem(url, {
+      action: 'deleteCharacter',
+      ...getAuthPayload(user),
+      characterId,
+    });
   },
 
   // --- Exported Deliverables Backup (PDFs, Covers, DOCX, Videos, Google Docs) ---
@@ -499,7 +499,7 @@ export const CloudService = {
 
   async deleteExport(user: User, fileId: string): Promise<void> {
     const url = getEndpointUrl(user);
-    await postToAppsScript(url, {
+    await removeDriveItem(url, {
       action: 'deleteExport',
       ...getAuthPayload(user),
       fileId,
