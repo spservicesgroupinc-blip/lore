@@ -161,6 +161,18 @@ export interface ChapterContent {
   image?: string; // Base64 string for chapter sketch/illustration
 }
 
+export interface ManuscriptQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  recommendedOption: number;
+}
+
+export interface ManuscriptDirection {
+  questions: ManuscriptQuestion[];
+  answers: Record<string, string>;
+}
+
 export interface MarketTrendIdea {
   genre: string;
   whyTrending: string;
@@ -200,6 +212,8 @@ export interface BookProject {
   audioVoice?: string; // Preferred voice for TTS
   customInstruction?: string; // User-defined prompt instructions
   writingStyle?: WritingStyle; // Preferred writing style
+  manuscriptDirection?: ManuscriptDirection;
+  manuscriptSampleChapter?: number;
   authorName?: string; // Author / creator name printed on book covers and title pages
   // Children's Illustrated Book Studio extensions (optional for 100% backward compatibility)
   bookType?: BookType;

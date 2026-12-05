@@ -38,6 +38,20 @@
   .mobile-action-bar > :is(p, [role=status]) { width: 100%; max-width: none; margin: 0; }
   .mobile-action-content { padding-bottom: calc(var(--phone-action-space) + 36px + var(--phone-keyboard-inset)) !important; }
   .mobile-action-bar button:active:not(:disabled) { filter: brightness(.9); }
+  .lore-editor[data-kind="manuscript"] { --manuscript-workflow-height: 61px; }
+  .lore-editor[data-kind="manuscript"] .editor-mobile-chrome-bottom {
+    min-height: calc(var(--manuscript-workflow-height) + env(safe-area-inset-bottom, 0px));
+  }
+  .lore-editor[data-kind="manuscript"] .mobile-action-bar {
+    display: flex;
+    inset-block-end: calc(var(--manuscript-workflow-height) + var(--phone-bottom));
+    margin: 0;
+    padding-block-end: 8px;
+  }
+  .lore-editor[data-kind="manuscript"] .mobile-action-bar > button { width: auto; min-width: 0; }
+  .lore-editor[data-kind="manuscript"] .mobile-action-content {
+    padding-bottom: calc(var(--manuscript-workflow-height) + var(--phone-action-space) + var(--phone-keyboard-inset)) !important;
+  }
   .editor-chrome .editor-stages button { min-height: 44px; }
   .editor-chrome .editor-title-field { justify-content: center; }
   .editor-chrome .editor-title-field > :is(input, span.picture-book-title) { text-align: center; text-overflow: ellipsis; }
@@ -123,6 +137,8 @@
   .phone-reader-dock svg { flex: none; }
   .phone-reader-dock .dock-primary { flex-grow: 2; min-width: 140px; }
   .phone-reader-dock .dock-secondary { flex-grow: 0; min-width: 80px; }
+  .lore-editor[data-kind="manuscript"] .phone-reader-dock { flex-wrap: nowrap; }
+  .lore-editor[data-kind="manuscript"] .phone-reader-dock .dock-secondary { flex: 1 1 0; }
   .phone-reader-dock .dock-label { display: none; }
   @media (min-width: 380px) {
     .phone-reader-dock .dock-label { display: inline; }

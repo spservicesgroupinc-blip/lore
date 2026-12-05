@@ -197,6 +197,73 @@ test('AI routes recover from retired models and incomplete responses', async (t)
     }
   });
 
+  const directionOutline = {
+    title: 'The Harbor', description: 'A memoir about moving to the coast.',
+    chapters: [{ chapterNumber: 1, title: 'Departure', summary: 'Begin the move.' }],
+  };
+  const directions = (payload: object = {}) => post('manuscript-questions', { outline: directionOutline, ...payload });
+  const openingQuestion = {
+    question: 'Where should the opening put the reader?',
+    options: ['In the middle of the move', 'In the narrator’s later reflection'],
+    recommendedOption: 1,
+  };
+
+  await t.test('post-outline questions use writer instructions and source notes within a bounded prompt', async () => {
+    const lateSourceDetail = 'The narrator listened to harbor bells from the attic.';
+    reply = () => Response.json({
+      choices: [{ message: { content: JSON.stringify({ questions: [openingQuestion] }) } }],
+      usage: { prompt_tokens: 28, completion_tokens: 20 },
+    });
+    const response = await directions({
+      customInstruction: 'Write this as adult nonfiction.',
+      sources: [
+        { type: 'TEXT', name: 'First impressions', content: 'Leaving the city felt like a new start.' },
+        { type: 'AUDIO', name: 'Recorded interview', transcription: 'Earlier passages '.repeat(2_000) + lateSourceDetail },
+        { type: 'IMAGE', name: 'Cover image', content: 'ignored-image' },
+      ],
+      outline: { ...directionOutline, coverImage: 'ignored-cover' },
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const result = await response.json();
+    assert.deepEqual(result.questions, [{ id: 'question-1', ...openingQuestion }]);
+    assert.equal(result.usage.model, liveEditor);
+    const [request] = requests.splice(0);
+    const instructions = request.messages[0].content;
+    const context = JSON.parse(request.messages[1].content);
+    assert.match(instructions, /already (settled|answered)/i);
+    assert.match(instructions, /invent/i);
+    assert.equal(context.instructions, 'Write this as adult nonfiction.');
+    assert.deepEqual(context.outline, directionOutline);
+    assert.match(JSON.stringify(context), /Leaving the city felt like a new start/);
+    assert.ok(JSON.stringify(context).includes(lateSourceDetail));
+    assert.doesNotMatch(JSON.stringify(context), /ignored-(image|cover)/);
+    assert.ok(request.messages[1].content.length < 22_000);
+  });
+
+  await t.test('post-outline questions accept an empty list and reject malformed input before calling the model', async () => {
+    reply = () => Response.json({ choices: [{ message: { content: '{"questions":[]}' } }] });
+    const invalid = await directions({ outline: { ...directionOutline, chapters: [null] } });
+    assert.equal(invalid.status, 400);
+    assert.equal(requests.length, 0);
+    const valid = await directions();
+    assert.equal(valid.status, 200, await valid.clone().text());
+    assert.deepEqual((await valid.json()).questions, []);
+    assert.equal(requests.splice(0).length, 1);
+  });
+
+  await t.test('post-outline questions validate recommendations and distinct choices before accepting a provider result', async () => {
+    reply = (body) => Response.json({ choices: [{
+      message: { content: JSON.stringify({ questions: [body.model === liveEditor
+        ? { ...openingQuestion, options: ['Same choice', ' same choice '], recommendedOption: 5 }
+        : openingQuestion] }) },
+    }] });
+    const response = await directions();
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).questions, [{ id: 'question-1', ...openingQuestion }]);
+    assert.deepEqual(requests.splice(0).map(({ model }) => model), [liveEditor, 'google/gemini-3.8-flash']);
+    reply = success;
+  });
+
   await t.test('Claude timeout then failed Gemini use DeepSeek, with a short cooldown for Claude', async () => {
     reply = (body) => body.model === claude
       ? Response.json({ error: { message: 'Provider timed out' } }, { status: 504 })
@@ -276,7 +343,15 @@ test('AI routes recover from retired models and incomplete responses', async (t)
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual((await response.json()).outline.chapters.map((chapter: any) => chapter.chapterNumber), [1]);
     const [request] = requests.splice(0);
-    assert.match(request.messages[0].content, /asks to omit a separate introduction/);
+    const prompt = request.messages[0].content;
+    assert.match(prompt, /asks to omit a separate introduction/);
+    assert.match(prompt, /purpose.*ordered developments.*reader payoff/i);
+    assert.match(prompt, /source-specific details.*where they belong/i);
+    assert.match(prompt, /ending.*reveal.*length/i);
+    assert.match(prompt, /memoir or nonfiction.*unresolved facts/i);
+    const chapterSchema = request.response_format.json_schema.schema.properties.chapters.items;
+    assert.deepEqual(chapterSchema.required, ['chapterNumber', 'title', 'summary']);
+    assert.equal(chapterSchema.additionalProperties, false);
     assert.deepEqual(JSON.parse(request.messages[1].content[0].text), {
       instructions: 'Start at Chapter 1 with no separate introduction.',
       preset: 'Use familiar vocabulary and direct sentences without flattening the voice.',

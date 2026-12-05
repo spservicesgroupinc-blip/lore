@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BookOutline, ChapterContent } from '../types';
-import { buildManuscriptContext, getManuscriptChapters, getManuscriptReadiness } from '../services/manuscript';
+import { buildManuscriptContext, getManuscriptChapters, getManuscriptReadiness, getSampleChapter } from '../services/manuscript';
+import { buildManuscriptPromptContext, isManuscriptProse } from '../server/manuscriptPrompts';
 
 const first: ChapterContent = { chapterNumber: 1, title: 'Crossing', content: 'The ferry crossed.', isGenerating: false };
 const second: ChapterContent = { chapterNumber: 2, title: 'Arrival', content: 'They arrived.', isGenerating: false };
@@ -81,4 +82,72 @@ test('saved chapters from an older outline can still be edited', () => {
   const context = buildManuscriptContext({ outline: { ...outline, chapters: [outline.chapters[0]] }, sources: [], chapters: [first, second] }, 2);
   assert.deepEqual(context.chapter, { chapterNumber: 2, title: second.title, summary: '' });
   assert.equal(context.preceding?.excerpt, first.content);
+});
+
+test('a sample starts with the first numbered chapter and can retry without selecting a different chapter', () => {
+  const introduction = { chapterNumber: 0, title: 'Before the Crossing', summary: '' };
+  const planned = { ...outline, chapters: [outline.chapters[1], introduction, outline.chapters[0]] };
+  assert.equal(getSampleChapter({ outline: planned, chapters: [] })?.chapterNumber, 1);
+  assert.equal(getSampleChapter({ outline: planned, chapters: [{ ...first, content: '', generationError: 'Retry.' }], manuscriptSampleChapter: 1 })?.chapterNumber, 1);
+  assert.equal(getSampleChapter({ outline: planned, chapters: [first], manuscriptSampleChapter: 1 }), undefined);
+  assert.equal(getSampleChapter({ outline: { ...outline, chapters: [introduction] }, chapters: [] })?.chapterNumber, 0);
+});
+
+test('confirmed writing choices and the latest saved sample reach nonadjacent chapters', () => {
+  const third = { chapterNumber: 3, title: 'After the Ferry', summary: 'Explain what changed.' };
+  const project = {
+    outline: { ...outline, chapters: [...outline.chapters, third] },
+    sources: [],
+    chapters: [{ ...first, content: 'I watched the ferry slip away.' }, second],
+    manuscriptSampleChapter: 1,
+    manuscriptDirection: {
+      questions: [
+        { id: 'voice', question: 'Whose perspective?', options: ['First person', 'Third person'], recommendedOption: 0 },
+        { id: 'scope', question: 'How broad?', options: ['One day', 'One year'], recommendedOption: 0 },
+      ],
+      answers: { voice: 'First person' },
+    },
+  };
+  const context = buildManuscriptContext(project, 3, new Map([[1, 'Older, generated sample.']]));
+  assert.deepEqual(context.writingAnswers, [{ question: 'Whose perspective?', answer: 'First person' }]);
+  assert.equal(context.voiceSample?.excerpt, 'I watched the ferry slip away.');
+  assert.equal(context.preceding?.chapterNumber, 2);
+  assert.equal(buildManuscriptContext(project, 1).voiceSample, undefined);
+  const prompt = buildManuscriptPromptContext(context, project.sources);
+  assert.deepEqual(prompt.writingAnswers, context.writingAnswers);
+  assert.equal(prompt.voiceSample?.excerpt, context.voiceSample?.excerpt);
+});
+
+test('drafting uses the current saved audio note and keeps the archived original out of the prompt', () => {
+  const context = buildManuscriptContext({ outline, chapters: [], sources: [] }, 1);
+  const recording = {
+    type: 'AUDIO' as const, noteMode: 'book-note' as const, name: 'Ferry recording', transcription: 'The ferry was delayed.',
+    rawTranscript: 'I always said, “That ferry moves when it pleases.”',
+  };
+  const prompt = buildManuscriptPromptContext(context, [recording]);
+  assert.deepEqual(prompt.sources.map(({ reference, text }) => [reference, text]), [
+    ['Ferry recording (book note)', 'The ferry was delayed.'],
+  ]);
+});
+
+test('a confirmed answer brings matching details from a long source into the chapter prompt', () => {
+  const detail = 'Martha chose the brass compass from Captain Halden.';
+  const notes = Array.from({ length: 40 }, (_, index) =>
+    `${index === 7 ? detail : 'Ferry harbor departure crossing.'} ${'background '.repeat(105)}`).join('\n\n');
+  const sources = [{ type: 'TEXT' as const, name: 'Author notes', content: notes }];
+  const context = {
+    outline: { title: 'The Harbor' },
+    chapter: { chapterNumber: 1, title: 'Ferry departure', summary: 'Begin the harbor crossing.' },
+  };
+  assert.equal(buildManuscriptPromptContext(context, sources).sources.some(({ text }) => text.includes(detail)), false);
+  const prompt = buildManuscriptPromptContext({
+    ...context,
+    writingAnswers: [{ question: 'Which object should anchor the scene?', answer: "Use Martha's brass compass from Captain Halden." }],
+  }, sources);
+  assert.equal(prompt.sources.some(({ text }) => text.includes(detail)), true);
+  assert.equal(prompt.contextExcerpted, true);
+});
+
+test('standalone drafting placeholders are rejected', () => {
+  assert.equal(isManuscriptProse('[Insert scene here]'), false);
 });
