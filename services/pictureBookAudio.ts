@@ -1,3 +1,22 @@
+export async function resumeNarration(context: Pick<AudioContext, 'state' | 'resume'>, timeoutMs = 2500): Promise<void> {
+  const isRunning = () => context.state === 'running';
+  if (isRunning()) return;
+
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const resume = context.resume();
+    await Promise.race([
+      resume,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Audio could not start. Tap Read aloud again.')), timeoutMs);
+      }),
+    ]);
+    if (!isRunning()) throw new Error('Audio is interrupted. Tap Read aloud again.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export function decodeBase64Bytes(base64: string): Uint8Array {
   try {
     const binary = atob(base64);
