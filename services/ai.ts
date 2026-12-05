@@ -49,6 +49,7 @@ export interface GeneratedImageResult {
 
 export type ImageGenerationMode =
   | 'cover'
+  | 'back-cover'
   | 'sketch'
   | 'childrens-illustration'
   | 'character-sheet'

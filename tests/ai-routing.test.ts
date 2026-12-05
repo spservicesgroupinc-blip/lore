@@ -244,6 +244,20 @@ test('AI routes recover from retired models and incomplete responses', async (t)
     assert.deepEqual(requests.splice(0).map(({ model }) => model), [imagePrimary, imageBackup]);
   });
 
+  await t.test('back cover requests keep the front artwork as the visual reference at manuscript aspect ratio', async () => {
+    reply = () => Response.json({ choices: [{ message: { images: [{ b64_json: 'YWJj' }] } }] });
+    const frontCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j294AAAAASUVORK5CYII=';
+    const response = await post('image', {
+      prompt: 'Create a matching back cover.', model: imagePrimary, mode: 'back-cover', aspectRatio: '2:3',
+      referenceImages: [frontCover], referenceLabels: ['Reference 1 = finished front cover'],
+    });
+    assert.equal(response.status, 200);
+    const [request] = requests.splice(0);
+    assert.equal(request.image_config.aspect_ratio, '2:3');
+    assert.equal(request.messages[0].content[0].image_url.url, frontCover);
+    assert.match(request.messages[0].content[1].text, /^Create one flat 2D back cover/);
+  });
+
   await t.test('content-filtered artwork does not fall through to another model', async () => {
     reply = () => Response.json({ choices: [{ finish_reason: 'content_filter' }] });
     const response = await post('image', { prompt: 'Illustrate a garden.', model: imagePrimary });

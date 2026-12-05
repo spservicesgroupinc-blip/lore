@@ -12,7 +12,7 @@ import {
   PicturePageLayout,
 } from '../types';
 
-export type ImageAspectRatio = '1:1' | '3:4' | '4:5' | '4:3' | '16:9' | '9:16';
+export type ImageAspectRatio = '1:1' | '2:3' | '3:4' | '4:5' | '4:3' | '16:9' | '9:16';
 
 export interface TrimSizeSpec {
   id: ChildrensTrimSize;

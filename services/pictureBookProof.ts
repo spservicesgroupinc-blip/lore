@@ -4,7 +4,8 @@ import {
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { BookProject } from '../types';
-import { buildKidsCoverPdfDocument, buildKidsKdpPdfDocument, type KidsPdfPageInfo } from './kidsExport';
+import { buildCoverPdfDocument } from './coverExport';
+import { buildKidsKdpPdfDocument, type KidsPdfPageInfo } from './kidsExport';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -32,9 +33,10 @@ export async function preparePictureBookProof(project: BookProject, signal: Abor
   signal.throwIfAborted();
 
   const pageInfo: KidsPdfPageInfo[] = [];
-  const [interior, cover] = await Promise.all([
+  const [interior, frontCover, backCover] = await Promise.all([
     buildKidsKdpPdfDocument(project, { onPage: (page) => pageInfo.push(page), signal }),
-    project.outline?.coverImage ? buildKidsCoverPdfDocument(project) : undefined,
+    project.outline?.coverImage ? buildCoverPdfDocument(project, 'front') : undefined,
+    project.outline?.backCoverImage ? buildCoverPdfDocument(project, 'back') : undefined,
   ]);
   signal.throwIfAborted();
 
@@ -61,16 +63,18 @@ export async function preparePictureBookProof(project: BookProject, signal: Abor
   };
 
   try {
-    const [interiorDocument, coverDocument] = await Promise.all([
+    const [interiorDocument, frontDocument, backDocument] = await Promise.all([
       load(interior.output('arraybuffer')),
-      cover ? load(cover.output('arraybuffer')) : undefined,
+      frontCover ? load(frontCover.output('arraybuffer')) : undefined,
+      backCover ? load(backCover.output('arraybuffer')) : undefined,
     ]);
     signal.throwIfAborted();
 
     const pages = pageInfo.map((page, index): PictureBookProofPage => ({
       ...page, document: interiorDocument, pageNumber: index + 1,
     }));
-    if (coverDocument) pages.unshift({ label: 'Front cover', document: coverDocument, pageNumber: 1 });
+    if (frontDocument) pages.unshift({ label: 'Front cover', document: frontDocument, pageNumber: 1 });
+    if (backDocument) pages.push({ label: 'Back cover', document: backDocument, pageNumber: 1 });
     return { interior, pages };
   } catch (error) {
     if (!signal.aborted) {

@@ -12,23 +12,15 @@ import {
   User,
   VaultCharacter,
 } from '../types';
-import {
-  generateChildrensStoryboard,
-  generateImageWithMeta,
-} from '../services/ai';
+import { generateChildrensStoryboard } from '../services/ai';
 import { getUserDefaultAuthorName } from '../services/cloud';
+import { updateBookCoverArtwork } from '../services/covers';
 import {
   ModelPreferences,
   ModelPreferencesService,
   findPreset,
 } from '../services/models';
-import {
-  composeChildrensCoverPrompt,
-  compressImageBase64,
-  createDefaultChildrensConfig,
-  getTrimSpec,
-} from '../services/kidsPresets';
-import { collectOrderedReferencesForCover } from '../services/characterVault';
+import { createDefaultChildrensConfig } from '../services/kidsPresets';
 import { KidsProjectSetup } from './KidsProjectSetup';
 import { KidsStoryboardBuilder } from './KidsStoryboardBuilder';
 import { KidsBookStudio } from './KidsBookStudio';
@@ -55,7 +47,7 @@ interface KidsProjectEditorProps {
   editPageRequest?: { pageId: string };
   onEditRequestHandled: () => void;
   phonePagePositions?: Map<string, string>;
-  onPhoneExport?: () => void;
+  onOpenExport: () => void;
 }
 
 const KIDS_STEPS = [
@@ -84,11 +76,10 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
   editPageRequest,
   onEditRequestHandled,
   phonePagePositions,
-  onPhoneExport,
+  onOpenExport,
 }) => {
   const [localTitle, setLocalTitle] = useState(project.title);
   const [showBookSettings, setShowBookSettings] = useState(false);
-  const [showExport, setShowExport] = useState(false);
   const phone = usePhoneLayout();
   const confirm = useConfirmation();
   const [selectedPageId, setSelectedPageId] = useState(() => editPageRequest?.pageId ?? (phone ? phonePagePositions?.get(project.id) : '') ?? '');
@@ -267,37 +258,15 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
     }
   };
 
-  const handleGenerateCover = async () => {
+  const handleGenerateCover = async (regenerateBoth = false) => {
     if (!project.outline || coverPending.current) return;
     coverPending.current = true;
     setIsGeneratingCover(true);
     setError(null);
     try {
-      const trim = getTrimSpec(config.trimSize);
-      const { referenceImages, referenceLabels, charRefIndexMap } =
-        collectOrderedReferencesForCover(characterBible);
-      const prompt = composeChildrensCoverPrompt(
-        project.outline.title,
-        project.outline.description,
-        effectiveAuthorName,
-        config,
-        characterBible,
-        referenceLabels,
-        charRefIndexMap
-      );
-
-      const res = await generateImageWithMeta(prompt, trim.aspectRatio, {
-        mode: 'cover',
-        referenceImages,
-        referenceLabels,
-      });
-      const compressed = await compressImageBase64(res.image, 1800, 0.92);
-
-      patchProject((latest) => ({
-        outline: latest.outline ? { ...latest.outline, coverImage: compressed } : null,
-      }));
-    } catch (e: any) {
-      setError(e?.message || 'Failed to generate cover art.');
+      await updateBookCoverArtwork(project, effectiveAuthorName, update => onPatchProject(project.id, update), regenerateBoth);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not generate the covers. Try again.');
     } finally {
       coverPending.current = false;
       setIsGeneratingCover(false);
@@ -379,7 +348,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
         onBack={onBack}
         onOpenModels={onOpenModels}
         onOpenBookSettings={() => setShowBookSettings(true)}
-        onOpenExport={project.currentStep === 2 ? onPhoneExport ?? (() => setShowExport(true)) : undefined}
+        onOpenExport={project.currentStep > 0 ? onOpenExport : undefined}
         modelName={project.currentStep === 2 ? activeImagePreset.name : activeWritingPreset.name}
         stages={KIDS_STEPS}
         currentStage={project.currentStep}
@@ -475,8 +444,6 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             user={user}
             editPageRequest={editPageRequest}
             onEditRequestHandled={onEditRequestHandled}
-            showExportModal={showExport}
-            onCloseExport={() => setShowExport(false)}
             onOpenBookSettings={() => setShowBookSettings(true)}
             onOpenModels={onOpenModels}
             onPreviewBook={onPreviewBook}

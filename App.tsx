@@ -127,7 +127,7 @@ const App: React.FC = () => {
   // Conversational book agent
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const [previewPictureId, setPreviewPictureId] = useState<string | null>(null);
-  const [phoneExport, setPhoneExport] = useState<{ id: string; downloadProof?: DownloadProof } | null>(null);
+  const [bookExport, setBookExport] = useState<{ id: string; downloadProof?: DownloadProof } | null>(null);
   const [videoProjectId, setVideoProjectId] = useState<string | null>(null);
   const [readyPictureId, setReadyPictureId] = useState<string | null>(null);
   const [pictureDraftId, setPictureDraftId] = useState<string | null>(null);
@@ -527,13 +527,13 @@ const App: React.FC = () => {
       isModelModalOpen ||
       isAgentOpen ||
       previewPictureId !== null ||
-      phoneExport !== null ||
+      bookExport !== null ||
       videoProjectId !== null ||
       readyPictureId !== null ||
       pictureDraftId !== null ||
       pictureEditTarget !== null;
     setIsFocusedTask(focused);
-  }, [view, isModelModalOpen, isAgentOpen, previewPictureId, phoneExport, videoProjectId, readyPictureId, pictureDraftId, pictureEditTarget]);
+  }, [view, isModelModalOpen, isAgentOpen, previewPictureId, bookExport, videoProjectId, readyPictureId, pictureDraftId, pictureEditTarget]);
 
   // --- Background Generator Logic ---
 
@@ -1353,7 +1353,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setReadyPictureId(null);
     setPictureDraftId(null);
     setPictureEditTarget(null);
-    setPhoneExport(null);
+    setBookExport(null);
     setVideoProjectId(null);
     mobileLibraryPosition.current = null;
     phoneChapterPositions.current.clear();
@@ -1475,7 +1475,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
     setReadyPictureId(null);
     setPictureDraftId(null);
     setPictureEditTarget(null);
-    setPhoneExport(null);
+    setBookExport(null);
     setVideoProjectId(null);
     mobileLibraryPosition.current = null;
     phoneChapterPositions.current.clear();
@@ -1676,7 +1676,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
   const activeProject = projects.find(p => p.id === activeProjectId);
   const readyPicture = projects.find((project) => project.id === readyPictureId);
   const previewPicture = projects.find((project) => project.id === previewPictureId);
-  const exportingBook = projects.find(({ id }) => id === phoneExport?.id);
+  const exportingBook = projects.find(({ id }) => id === bookExport?.id);
   const videoBook = projects.find(({ id }) => id === videoProjectId);
 
   if (!isLoaded || isLoggingIn) {
@@ -1738,7 +1738,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               onEditRequestHandled={() => setPictureEditTarget(null)}
               phonePagePositions={phonePagePositions.current}
               onPreviewBook={canPreviewPictureBook(activeProject) ? () => openPicturePreview(activeProject) : undefined}
-              onPhoneExport={phone ? () => setPhoneExport({ id: activeProject.id }) : undefined}
+              onOpenExport={() => setBookExport({ id: activeProject.id })}
               onSaveVaultCharacter={handleSaveVaultCharacter}
               onExportSaved={handleExportSaved}
             />
@@ -1755,10 +1755,9 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               navigationGuard={manuscriptNavigationRef}
               onOpenSalesReel={() => setVideoProjectId(activeProject.id)}
               phoneChapterPositions={phoneChapterPositions.current}
-              onPhoneExport={phone ? () => setPhoneExport({ id: activeProject.id }) : undefined}
+              onOpenExport={() => setBookExport({ id: activeProject.id })}
               user={user}
               onOpenModels={() => setIsModelModalOpen(true)}
-              onExportSaved={handleExportSaved}
             />
           )
         ) : (
@@ -1774,7 +1773,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
             onPreviewPictureBook={openPicturePreview}
-            onPhoneExport={phone ? (project) => setPhoneExport({ id: project.id }) : undefined}
+            onOpenExport={(project) => setBookExport({ id: project.id })}
             onRenameProject={(id, title) => handlePatchProject(id, (latest) => ({
               ...latest,
               title,
@@ -1840,13 +1839,13 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
           user={user}
           onClose={() => setPreviewPictureId(null)}
           onEdit={(pageId) => openPictureEditor(previewPicture, pageId)}
-          onPhoneExport={phone ? (downloadProof) => setPhoneExport({ id: previewPicture.id, downloadProof }) : undefined}
-          onExportSaved={handleExportSaved}
+          onOpenExport={(downloadProof) => setBookExport({ id: previewPicture.id, downloadProof })}
         />
       )}
-      {user && phoneExport && exportingBook && (
-        <BookExportSheet project={exportingBook} user={user} downloadProof={phoneExport.downloadProof}
-          onClose={() => setPhoneExport(null)} onVideo={() => setVideoProjectId(exportingBook.id)} onExportSaved={handleExportSaved} />
+      {user && bookExport && exportingBook && (
+        <BookExportSheet project={exportingBook} user={user} downloadProof={bookExport.downloadProof}
+          onClose={() => setBookExport(null)}
+          onVideo={() => { setBookExport(null); setVideoProjectId(exportingBook.id); }} onExportSaved={handleExportSaved} />
       )}
       {user && videoBook && (videoBook.bookType === 'childrens' ? (
         <CartoonMovieStudio key={videoBook.id} project={videoBook}

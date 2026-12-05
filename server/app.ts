@@ -24,9 +24,10 @@ import {
   runWithModels,
 } from "./openrouter.js";
 
-const ALLOWED_ASPECT_RATIOS = new Set(["1:1", "3:4", "4:5", "4:3", "16:9", "9:16"]);
+const ALLOWED_ASPECT_RATIOS = new Set(["1:1", "2:3", "3:4", "4:5", "4:3", "16:9", "9:16"]);
 const ALLOWED_IMAGE_MODES = new Set([
   "cover",
+  "back-cover",
   "sketch",
   "childrens-illustration",
   "character-sheet",
@@ -1784,6 +1785,7 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
         model?: string;
         mode?:
           | "cover"
+          | "back-cover"
           | "sketch"
           | "childrens-illustration"
           | "character-sheet"
@@ -1826,6 +1828,8 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
         finalPrompt = `STRICT MULTI-REFERENCE CHARACTER CONSISTENCY: Use the attached ordered turnaround reference image(s) to preserve exact character faces, left/right markings, proportions, colors, and active outfits in ONE unified storybook scene. NEVER draw a split-screen grid, turnaround lineup, or baked-in text.\n\n${refHeaderPrefix}${finalPrompt}`;
       } else if (safeMode === "cover" && safeRefs.length > 0) {
         finalPrompt = `STRICT MULTI-REFERENCE CHARACTER CONSISTENCY: Use the attached ordered turnaround reference image(s) to preserve exact character faces, left/right markings, proportions, colors, and outfits on this single flat 2D front cover scene. NEVER draw a split-screen grid or turnaround pose lineup.\n\n${refHeaderPrefix}${finalPrompt}`;
+      } else if (safeMode === "back-cover" && safeRefs.length > 0) {
+        finalPrompt = `Create one flat 2D back cover. Use Reference 1 for the book’s visual identity. If any character turnaround sheets are available, preserve the characters’ designs and outfits.\n\n${refHeaderPrefix}${finalPrompt}`;
       }
 
       const imageDeadline = Date.now() + AI_REQUEST_BUDGET_MS;
