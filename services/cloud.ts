@@ -9,13 +9,16 @@ import {
 } from '../types';
 
 export const BACKEND_URL: string =
-  'https://script.google.com/macros/s/AKfycby9lq2mn4HXgZRkaMShFs1oDRV5dEZQ3oW1eWMkIVyjAg_F37N4QgdOy-9Aiemmz4U/exec';
+  'https://script.google.com/macros/s/AKfycbzDlZQ_kZyAm2ecygjL9_UMA-VH7BJEyLiNlAHmib79LHSj7dj6pOaFZbdZFA0XfVgt/exec';
 
 // Payloads larger than ~2.4 MB automatically use multi-chunk upload so heavy illustrated
 // books, KDP interior PDFs, and animated videos never hit Apps Script POST limits.
 const DIRECT_PAYLOAD_CHAR_LIMIT = 2_400_000;
 const CHUNK_CHAR_SIZE = 1_800_000;
-const MAX_UPLOAD_BASE64_CHARS = 60_000_000; // ~45 MB decoded binary
+const MAX_CHUNK_COUNT = 60; // Keep in sync with MAX_CHUNK_COUNT in code.gs
+// Keep in sync with MAX_EXPORT_BYTES (28 MB decoded) in code.gs. Base64 expands by 4/3.
+const MAX_EXPORT_DECODED_BYTES = 28 * 1024 * 1024;
+const MAX_UPLOAD_BASE64_CHARS = Math.floor((MAX_EXPORT_DECODED_BYTES * 4) / 3);
 
 /**
  * Returns the author display name stored on the user's account
@@ -77,21 +80,40 @@ const isUnsupportedActionError = (err: unknown): boolean => {
 };
 
 async function postToAppsScript(url: string, payload: Record<string, any>): Promise<any> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify(payload),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error(
+      'Could not reach the Google Apps Script backend. Check your connection and try again.'
+    );
+  }
+
+  const raw = await response.text();
 
   if (!response.ok) {
-    throw new Error(`Cloud backend returned HTTP ${response.status}`);
+    throw new Error(`Cloud backend returned HTTP ${response.status}.`);
   }
 
   let data: any;
   try {
-    data = await response.json();
+    data = raw ? JSON.parse(raw) : null;
   } catch {
+    if (/^\s*</.test(raw)) {
+      throw new Error(
+        'Google returned a web page instead of the Drive API. Redeploy the Apps Script Web App with access set to "Anyone" and use the /exec URL.'
+      );
+    }
     throw new Error('Could not parse response from Google Apps Script backend.');
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Google Apps Script backend returned an empty response.');
   }
 
   if (data.status === 'error') {
@@ -146,6 +168,12 @@ async function uploadChunked(
   const url = getEndpointUrl(user);
   const auth = getAuthPayload(user);
   const totalChunks = Math.ceil(payloadString.length / CHUNK_CHAR_SIZE);
+
+  if (totalChunks > MAX_CHUNK_COUNT) {
+    throw new Error(
+      `This backup is too large to sync (${totalChunks} chunks; the Drive backend accepts up to ${MAX_CHUNK_COUNT}).`
+    );
+  }
 
   const initRes = await postToAppsScript(url, {
     action: 'uploadInit',

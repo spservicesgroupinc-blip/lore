@@ -1,47 +1,21 @@
 /**
  * ============================================================================
- * LORE CLOUD — COMPLETE GOOGLE APPS SCRIPT BACKEND (code.gs)
+ * LORE CLOUD — COMPLETE GOOGLE APPS SCRIPT BACKEND (Code.gs)
  * ============================================================================
- * Version 3.0 — Complete Per-User Full-Account Backup & Sync
+ * Version 3.1 — Hardened Auth, Caching, Atomic Writes & Reliability Fixes
  *
- * Handles:
- *  1. Automatic Database Setup (creates/upgrades "Lore_App_Database" Google Sheet
- *     with the "LoreUsers" tab, profile columns, and per-user session tokens).
- *  2. Strictly Isolated Author Accounts & Authentication (Full Name, Pen Name,
- *     Email, Username, salted SHA-256 password hashing, per-user session tokens,
- *     unique per-user Drive root folders with automatic collision repair).
- *  3. Organized Per-User Google Drive Library Folders:
- *       Lore_Cloud_Accounts/Lore_Library_<username>_<uuid>/
- *         ├── Books/       (Complete book JSONs — manuscripts, children's books,
- *         │                 sources, covers, chapters, picture pages, typography)
- *         ├── Characters/  (Complete Character Vault JSONs + viewable turnaround PNGs)
- *         ├── Exports/     (All exported PDFs, KDP interiors, Covers PNG/PDF,
- *         │                 DOCX files, Google Docs, and Cartoon Videos, organized
- *         │                 per book with an index manifest)
- *         └── Settings/    (AI model presets & author preferences)
- *  4. Large-File Chunked Uploads (handles heavy illustrated books, KDP PDFs,
- *     and cartoon videos without hitting Apps Script single-request size limits).
- *  5. Per-Book & Per-Character Scalable Sync (list + individual fetch so large
- *     illustrated libraries never hit Apps Script response size limits).
- *  6. 100% Backward Compatibility (automatically detects and migrates legacy
- *     root-level lore_backup_*.json and lore_character_*.json files cleanly).
- *
- * FIRST-TIME SETUP / UPDATE INSTRUCTIONS:
- *  1. Open https://script.google.com and open your Lore project (or click
- *     "New project" and name it "Lore Cloud Backend").
- *  2. Replace everything in Code.gs with this entire file and press Save.
- *  3. Select the `setup` function in the top toolbar and click Run once to
- *     grant Google Sheets, Drive, and Docs permissions and initialize/upgrade
- *     the "LoreUsers" sheet automatically.
- *  4. Click Deploy -> Manage deployments -> Edit (pencil icon) -> Version:
- *     "New version" -> Deploy (keeps your exact same /exec Web App URL!).
- *     (If creating a brand-new deployment: Deploy -> New deployment -> Web app ->
- *      Execute as: Me -> Who has access: Anyone, then copy the /exec URL into
- *      `BACKEND_URL` in `services/cloud.ts`.)
+ * CLIENT NOTE (services/cloud.ts):
+ *  - Send POST requests with header: { "Content-Type": "text/plain;charset=utf-8" }
+ *    and { redirect: "follow" } to avoid Apps Script CORS preflight failures.
+ *  - Include `username`, `folderId`, and `sessionToken` on all authenticated calls.
+ *  - After saving this file, run `setup()` once, then Deploy -> Manage deployments
+ *    -> Edit -> Version: "New version" -> Deploy.
  * ============================================================================
  */
 
 const SCRIPT_PROP = PropertiesService.getScriptProperties();
+const SCRIPT_CACHE = CacheService.getScriptCache();
+
 const SHEET_NAME = "LoreUsers";
 const PROP_SS_ID = "DB_SS_ID";
 const PROP_ACCOUNTS_ROOT_ID = "ACCOUNTS_ROOT_FOLDER_ID";
@@ -56,9 +30,22 @@ const EXPORTS_MANIFEST_FILE = "lore_exports_manifest.json";
 const USER_SETTINGS_FILE = "lore_user_settings.json";
 const CHUNK_TEMP_PREFIX = "_lore_tmp_";
 
-const MAX_EXPORT_BYTES = 45 * 1024 * 1024; // 45 MB assembled file safety cap
-const MAX_CHUNK_COUNT = 45;
-const MAX_SYNC_DOWN_BYTES = 18 * 1024 * 1024; // Safe single-response JSON cap
+// Safety caps tuned for Apps Script V8 heap & response limits
+const MAX_EXPORT_BYTES = 28 * 1024 * 1024;       // Safe decoded binary cap (~37 MB base64)
+const MAX_CHUNK_COUNT = 60;
+const MAX_SYNC_DOWN_BYTES = 12 * 1024 * 1024;    // Safe multi-project batch JSON cap
+const MAX_SINGLE_SYNC_BYTES = 20 * 1024 * 1024;  // Max single project included in syncDown
+const MAX_ACTIVE_SESSIONS = 5;                   // Concurrent devices/tabs per author
+const AUTH_CACHE_TTL_SEC = 600;                  // 10 min auth cache
+const SUBFOLDER_CACHE_TTL_SEC = 1800;            // 30 min subfolder ID cache
+const PBKDF_ITERATIONS = 1000;                   // Iterated SHA-256 rounds
+
+// Security & Sharing switches
+// Set false ONLY temporarily if an older client build does not yet send sessionToken
+const REQUIRE_SESSION_TOKEN = true;
+// Set true if authors open export Google Drive URLs directly in their browser;
+// keep false and use `downloadExport` action for strictly private files.
+const MAKE_EXPORTS_LINK_SHARED = true;
 
 const ALLOWED_EXPORT_MIME_TYPES = {
   "application/pdf": true,
@@ -82,8 +69,29 @@ const USER_HEADERS = [
   "SessionToken"
 ];
 
+// Apps Script's script lock is not safely re-entrant. Track the lock for the
+// current execution so helpers can skip a nested waitLock() when doPost()
+// already holds it (for example, signup -> subfolder creation).
+let heldScriptLock = null;
+
+function acquireScriptLock(timeoutMs) {
+  if (heldScriptLock) return null;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(timeoutMs || 30000);
+  heldScriptLock = lock;
+  return lock;
+}
+
+function releaseScriptLock(lock) {
+  if (!lock) return;
+  heldScriptLock = null;
+  try {
+    lock.releaseLock();
+  } catch (err) {}
+}
+
 // ============================================================================
-// 1. DATABASE INITIALIZATION & SCHEMA MIGRATION
+// 1. DATABASE INITIALIZATION & WORKSPACE FOLDERS
 // ============================================================================
 
 function getDbSpreadsheet() {
@@ -92,7 +100,7 @@ function getDbSpreadsheet() {
     try {
       return SpreadsheetApp.openById(cachedId);
     } catch (err) {
-      console.warn("Cached spreadsheet ID was invalid or inaccessible; re-resolving.");
+      console.warn("Cached spreadsheet ID invalid; re-resolving.");
     }
   }
 
@@ -104,7 +112,15 @@ function getDbSpreadsheet() {
     }
   } catch (err) {}
 
+  const lock = acquireScriptLock(30000);
   try {
+    const recheckId = SCRIPT_PROP.getProperty(PROP_SS_ID);
+    if (recheckId) {
+      try {
+        return SpreadsheetApp.openById(recheckId);
+      } catch (err) {}
+    }
+
     const existingFiles = DriveApp.getFilesByName(DATABASE_NAME);
     while (existingFiles.hasNext()) {
       const candidate = existingFiles.next();
@@ -113,16 +129,14 @@ function getDbSpreadsheet() {
         return SpreadsheetApp.openById(candidate.getId());
       }
     }
-  } catch (err) {
-    console.warn("Could not search Drive for existing database spreadsheet: " + err);
-  }
 
-  try {
     const newSS = SpreadsheetApp.create(DATABASE_NAME);
     SCRIPT_PROP.setProperty(PROP_SS_ID, newSS.getId());
     return newSS;
   } catch (err) {
-    throw new Error("Fatal: Could not create database spreadsheet. Check Google Drive permissions.");
+    throw new Error("Fatal: Could not open or create database spreadsheet: " + err.message);
+  } finally {
+    releaseScriptLock(lock);
   }
 }
 
@@ -131,15 +145,22 @@ function getAccountsRootFolder() {
   if (cachedId) {
     try {
       const folder = DriveApp.getFolderById(cachedId);
-      if (!folder.isTrashed()) {
-        return folder;
-      }
+      if (!folder.isTrashed()) return folder;
     } catch (err) {
-      console.warn("Cached accounts root folder ID was invalid; re-resolving.");
+      console.warn("Cached accounts root folder ID invalid; re-resolving.");
     }
   }
 
+  const lock = acquireScriptLock(30000);
   try {
+    const recheckId = SCRIPT_PROP.getProperty(PROP_ACCOUNTS_ROOT_ID);
+    if (recheckId) {
+      try {
+        const f = DriveApp.getFolderById(recheckId);
+        if (!f.isTrashed()) return f;
+      } catch (err) {}
+    }
+
     const existing = DriveApp.getFoldersByName(ACCOUNTS_ROOT_FOLDER_NAME);
     while (existing.hasNext()) {
       const candidate = existing.next();
@@ -148,13 +169,13 @@ function getAccountsRootFolder() {
         return candidate;
       }
     }
-  } catch (err) {
-    console.warn("Could not search Drive for accounts root folder: " + err);
-  }
 
-  const created = DriveApp.createFolder(ACCOUNTS_ROOT_FOLDER_NAME);
-  SCRIPT_PROP.setProperty(PROP_ACCOUNTS_ROOT_ID, created.getId());
-  return created;
+    const created = DriveApp.createFolder(ACCOUNTS_ROOT_FOLDER_NAME);
+    SCRIPT_PROP.setProperty(PROP_ACCOUNTS_ROOT_ID, created.getId());
+    return created;
+  } finally {
+    releaseScriptLock(lock);
+  }
 }
 
 function getOrCreateSubfolder(parentFolder, subfolderName) {
@@ -162,20 +183,60 @@ function getOrCreateSubfolder(parentFolder, subfolderName) {
   const iter = parentFolder.getFoldersByName(cleanName);
   while (iter.hasNext()) {
     const candidate = iter.next();
-    if (!candidate.isTrashed()) {
-      return candidate;
-    }
+    if (!candidate.isTrashed()) return candidate;
   }
-  return parentFolder.createFolder(cleanName);
+
+  // Lock only on creation miss to prevent parallel duplicate subfolders
+  const lock = acquireScriptLock(15000);
+  try {
+    const retry = parentFolder.getFoldersByName(cleanName);
+    while (retry.hasNext()) {
+      const candidate = retry.next();
+      if (!candidate.isTrashed()) return candidate;
+    }
+    return parentFolder.createFolder(cleanName);
+  } finally {
+    releaseScriptLock(lock);
+  }
 }
 
 function ensureUserWorkspaceSubfolders(userFolder) {
-  return {
+  const userFolderId = userFolder.getId();
+  const cacheKey = "sub_" + userFolderId;
+  const cached = SCRIPT_CACHE.get(cacheKey);
+
+  if (cached) {
+    try {
+      const ids = JSON.parse(cached);
+      const books = DriveApp.getFolderById(ids.books);
+      const characters = DriveApp.getFolderById(ids.characters);
+      const exportsFolder = DriveApp.getFolderById(ids.exports);
+      const settings = DriveApp.getFolderById(ids.settings);
+      if (!books.isTrashed() && !characters.isTrashed() && !exportsFolder.isTrashed() && !settings.isTrashed()) {
+        return { books: books, characters: characters, exports: exportsFolder, settings: settings };
+      }
+    } catch (err) {
+      SCRIPT_CACHE.remove(cacheKey);
+    }
+  }
+
+  const sub = {
     books: getOrCreateSubfolder(userFolder, SUBFOLDER_BOOKS),
     characters: getOrCreateSubfolder(userFolder, SUBFOLDER_CHARACTERS),
     exports: getOrCreateSubfolder(userFolder, SUBFOLDER_EXPORTS),
     settings: getOrCreateSubfolder(userFolder, SUBFOLDER_SETTINGS)
   };
+
+  try {
+    SCRIPT_CACHE.put(cacheKey, JSON.stringify({
+      books: sub.books.getId(),
+      characters: sub.characters.getId(),
+      exports: sub.exports.getId(),
+      settings: sub.settings.getId()
+    }), SUBFOLDER_CACHE_TTL_SEC);
+  } catch (err) {}
+
+  return sub;
 }
 
 function createDedicatedUserFolder(username) {
@@ -236,12 +297,11 @@ function setup() {
   const accountsRoot = getAccountsRootFolder();
 
   const tempDoc = DocumentApp.create("Lore_Setup_Permission_Check");
-  const tempFile = DriveApp.getFileById(tempDoc.getId());
-  tempFile.setTrashed(true);
+  DriveApp.getFileById(tempDoc.getId()).setTrashed(true);
 
   const summary = {
     status: "ready",
-    version: "3.0",
+    version: "3.1",
     spreadsheetName: doc.getName(),
     spreadsheetId: doc.getId(),
     spreadsheetUrl: doc.getUrl(),
@@ -256,7 +316,7 @@ function setup() {
 }
 
 // ============================================================================
-// 2. SECURITY, SANITIZATION & FOLDER OWNERSHIP HELPERS
+// 2. SECURITY, SANITIZATION & SESSION HELPERS
 // ============================================================================
 
 function jsonResponse(obj) {
@@ -273,11 +333,15 @@ function sanitizeText(value, maxLen) {
   return maxLen && clean.length > maxLen ? clean.substring(0, maxLen) : clean;
 }
 
-function sanitizeId(rawId, fallbackPrefix) {
-  const clean = String(rawId || "")
+function sanitizeIdStrict(rawId) {
+  return String(rawId || "")
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, "")
     .substring(0, 80);
+}
+
+function sanitizeId(rawId, fallbackPrefix) {
+  const clean = sanitizeIdStrict(rawId);
   if (clean) return clean;
   return (fallbackPrefix || "item") + "_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
 }
@@ -314,16 +378,33 @@ function computeSha256Hex(input) {
   }).join("");
 }
 
+function computeIteratedSha256(salt, password, rounds) {
+  let acc = salt + ":" + String(password);
+  for (let i = 0; i < rounds; i++) {
+    acc = computeSha256Hex(acc);
+  }
+  return acc;
+}
+
 function hashPasswordSalted(password) {
   const salt = Utilities.getUuid().replace(/-/g, "");
-  const digest = computeSha256Hex(salt + ":" + String(password));
-  return "sha256$" + salt + "$" + digest;
+  const digest = computeIteratedSha256(salt, password, PBKDF_ITERATIONS);
+  return "sha256i$" + PBKDF_ITERATIONS + "$" + salt + "$" + digest;
 }
 
 function verifyPassword(password, storedValue) {
   const candidate = String(password || "");
   const stored = String(storedValue || "");
   if (!stored) return false;
+
+  if (stored.indexOf("sha256i$") === 0) {
+    const parts = stored.split("$");
+    if (parts.length !== 4) return false;
+    const rounds = Number(parts[1]);
+    if (!rounds || rounds < 1 || rounds > 50000) return false;
+    const expected = computeIteratedSha256(parts[2], candidate, rounds);
+    return constantTimeEqual(expected, parts[3]);
+  }
 
   if (stored.indexOf("sha256$") === 0) {
     const parts = stored.split("$");
@@ -348,6 +429,46 @@ function constantTimeEqual(a, b) {
 
 function generateSessionToken() {
   return Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+}
+
+function parseSessionTokens(cellValue) {
+  const raw = String(cellValue || "").trim();
+  if (!raw) return [];
+  if (raw.charAt(0) === "[") {
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        return arr.map(function (t) { return String(t || "").trim(); }).filter(Boolean);
+      }
+    } catch (err) {}
+  }
+  return [raw];
+}
+
+function hasMatchingSessionToken(cellValue, requestedToken) {
+  if (!requestedToken) return false;
+  const tokens = parseSessionTokens(cellValue);
+  for (let i = 0; i < tokens.length; i++) {
+    if (constantTimeEqual(tokens[i], requestedToken)) return true;
+  }
+  return false;
+}
+
+function addSessionToken(cellValue, newToken) {
+  const tokens = parseSessionTokens(cellValue).filter(function (t) { return t !== newToken; });
+  tokens.unshift(newToken);
+  return JSON.stringify(tokens.slice(0, MAX_ACTIVE_SESSIONS));
+}
+
+function removeSessionToken(cellValue, tokenToRemove) {
+  const tokens = parseSessionTokens(cellValue).filter(function (t) {
+    return !constantTimeEqual(t, tokenToRemove);
+  });
+  return tokens.length > 0 ? JSON.stringify(tokens) : "";
+}
+
+function getAuthCacheKey(username, token) {
+  return "auth_" + computeSha256Hex(username + "|" + token).substring(0, 40);
 }
 
 function getColumnMap(sheet) {
@@ -375,9 +496,7 @@ function isFolderOwnedByAnotherRow(rows, cols, folderId, excludeRowIndex) {
   for (let i = 1; i < rows.length; i++) {
     if (i === excludeRowIndex) continue;
     const otherFolderId = String(rows[i][cols.folderId] || "").trim();
-    if (otherFolderId && otherFolderId === folderId) {
-      return true;
-    }
+    if (otherFolderId && otherFolderId === folderId) return true;
   }
   return false;
 }
@@ -385,17 +504,12 @@ function isFolderOwnedByAnotherRow(rows, cols, folderId, excludeRowIndex) {
 function isValidAccessibleFolder(folderId) {
   if (!folderId) return false;
   try {
-    const folder = DriveApp.getFolderById(folderId);
-    return !folder.isTrashed();
+    return !DriveApp.getFolderById(folderId).isTrashed();
   } catch (err) {
     return false;
   }
 }
 
-/**
- * Strict ownership check: walks Drive parent chain upward to confirm `file`
- * resides inside `ancestorFolderId` (prevents cross-user deletion/access).
- */
 function isFileInsideFolder(file, ancestorFolderId) {
   if (!file || !ancestorFolderId) return false;
   const visited = {};
@@ -429,15 +543,29 @@ function isFileInsideFolder(file, ancestorFolderId) {
   return false;
 }
 
-/**
- * Verifies that a Drive sync/export request belongs strictly to the authenticated user's
- * own folder in LoreUsers. Prevents any cross-account reads or writes.
- */
-function resolveAuthorizedUserFolder(data, doc) {
+function resolveAuthorizedUserFolder(data) {
   const requestedFolderId = sanitizeText(data.folderId, 120);
   const requestedUsername = normalizeUsername(data.username);
   const requestedToken = sanitizeText(data.sessionToken, 128);
 
+  // Fast path: check ScriptCache to avoid opening Google Sheets on every request/chunk
+  if (requestedUsername && requestedToken) {
+    const cacheKey = getAuthCacheKey(requestedUsername, requestedToken);
+    const cachedFolderId = SCRIPT_CACHE.get(cacheKey);
+    if (cachedFolderId) {
+      if (requestedFolderId && requestedFolderId !== cachedFolderId) {
+        throw new Error("Account folder mismatch. Please sign in again.");
+      }
+      try {
+        const folder = DriveApp.getFolderById(cachedFolderId);
+        if (!folder.isTrashed()) return folder;
+      } catch (err) {
+        SCRIPT_CACHE.remove(cacheKey);
+      }
+    }
+  }
+
+  const doc = getDbSpreadsheet();
   const sheet = ensureUsersSheet(doc);
   const cols = getColumnMap(sheet);
   const rows = sheet.getDataRange().getValues();
@@ -446,9 +574,14 @@ function resolveAuthorizedUserFolder(data, doc) {
     for (let i = 1; i < rows.length; i++) {
       if (normalizeUsername(rows[i][cols.username]) === requestedUsername) {
         const storedFolderId = String(rows[i][cols.folderId] || "").trim();
-        const storedToken = String(rows[i][cols.sessionToken] || "").trim();
+        const storedTokens = rows[i][cols.sessionToken];
+        const hasStoredTokens = parseSessionTokens(storedTokens).length > 0;
 
-        if (storedToken && requestedToken && !constantTimeEqual(storedToken, requestedToken)) {
+        if (REQUIRE_SESSION_TOKEN) {
+          if (!requestedToken || !hasMatchingSessionToken(storedTokens, requestedToken)) {
+            throw new Error("Session expired. Please sign in again.");
+          }
+        } else if (hasStoredTokens && requestedToken && !hasMatchingSessionToken(storedTokens, requestedToken)) {
           throw new Error("Session expired. Please sign in again.");
         }
 
@@ -460,13 +593,27 @@ function resolveAuthorizedUserFolder(data, doc) {
           throw new Error("Account folder mismatch. Please sign in again.");
         }
 
+        if (requestedToken) {
+          try {
+            SCRIPT_CACHE.put(
+              getAuthCacheKey(requestedUsername, requestedToken),
+              storedFolderId,
+              AUTH_CACHE_TTL_SEC
+            );
+          } catch (err) {}
+        }
+
         return DriveApp.getFolderById(storedFolderId);
       }
     }
     throw new Error("Account not found. Please sign in again.");
   }
 
-  // Backward-compatible fallback for older clients that only send folderId
+  if (REQUIRE_SESSION_TOKEN) {
+    throw new Error("Missing authentication credentials. Please sign in again.");
+  }
+
+  // Legacy fallback only when REQUIRE_SESSION_TOKEN === false
   if (!requestedFolderId) {
     throw new Error("Missing authentication credentials. Please sign in again.");
   }
@@ -488,22 +635,28 @@ function resolveAuthorizedUserFolder(data, doc) {
 // 3. HTTP ENTRYPOINTS (doGet & doPost)
 // ============================================================================
 
-function doGet(e) {
+function doGet() {
   try {
     const doc = getDbSpreadsheet();
     ensureUsersSheet(doc);
     return jsonResponse({
       status: "ok",
       service: "Lore Cloud Backend",
-      version: "3.0",
+      version: "3.1",
       capabilities: {
         books: true,
         perBookFetch: true,
         characters: true,
         exports: true,
+        downloadExport: true,
         chunkedUploads: true,
         userSettings: true,
-        googleDocsExport: true
+        googleDocsExport: true,
+        multiDeviceSessions: true
+      },
+      security: {
+        requireSessionToken: REQUIRE_SESSION_TOKEN,
+        activeSessionsPerAuthor: MAX_ACTIVE_SESSIONS
       },
       databaseReady: true
     });
@@ -515,113 +668,71 @@ function doGet(e) {
   }
 }
 
+function parsePostPayload(e) {
+  if (e && e.postData && e.postData.contents) {
+    return JSON.parse(e.postData.contents);
+  }
+  if (e && e.parameter && e.parameter.payload) {
+    return JSON.parse(e.parameter.payload);
+  }
+  throw new Error("Empty request body.");
+}
+
 function doPost(e) {
   let lock = null;
   try {
-    if (!e || !e.postData || !e.postData.contents) {
-      return jsonResponse({ status: "error", message: "Empty request body." });
+    const data = parsePostPayload(e);
+    const action = data && data.action;
+    if (!action) {
+      return jsonResponse({ status: "error", message: "Missing action." });
     }
 
-    const data = JSON.parse(e.postData.contents);
-    const action = data.action;
-    const doc = getDbSpreadsheet();
-
-    // Acquire lock only for account mutation actions (login/signup) so concurrent
-    // read/chunk/export actions stay fast and responsive.
-    if (action === "signup" || action === "login") {
-      lock = LockService.getScriptLock();
-      lock.waitLock(30000);
+    if (action === "signup" || action === "login" || action === "logout") {
+      lock = acquireScriptLock(30000);
+      const doc = getDbSpreadsheet();
+      if (action === "signup") return handleSignup(data, doc);
+      if (action === "login") return handleLogin(data, doc);
+      if (action === "logout") return handleLogout(data, doc);
     }
 
-    if (action === "signup") {
-      return handleSignup(data, doc);
-    }
-    if (action === "login") {
-      return handleLogin(data, doc);
-    }
-
-    // All remaining actions strictly require an authorized user folder
-    const userFolder = resolveAuthorizedUserFolder(data, doc);
+    const userFolder = resolveAuthorizedUserFolder(data);
 
     // --- Books ---
-    if (action === "syncUp") {
-      return saveProject(userFolder, data.project);
-    }
-    if (action === "syncDown") {
-      return loadProjects(userFolder);
-    }
-    if (action === "listProjects") {
-      return listProjects(userFolder);
-    }
-    if (action === "loadProject") {
-      return loadSingleProject(userFolder, data.projectId);
-    }
-    if (action === "deleteProject") {
-      return deleteProject(userFolder, data.projectId);
-    }
+    if (action === "syncUp") return saveProject(userFolder, data.project);
+    if (action === "syncDown") return loadProjects(userFolder);
+    if (action === "listProjects") return listProjects(userFolder);
+    if (action === "loadProject") return loadSingleProject(userFolder, data.projectId);
+    if (action === "deleteProject") return deleteProject(userFolder, data.projectId);
 
     // --- Character Vault ---
-    if (action === "saveCharacter") {
-      return saveCharacter(userFolder, data.character);
-    }
-    if (action === "loadCharacters") {
-      return loadCharacters(userFolder);
-    }
-    if (action === "listCharacters") {
-      return listCharacters(userFolder);
-    }
-    if (action === "loadCharacter") {
-      return loadSingleCharacter(userFolder, data.characterId);
-    }
-    if (action === "deleteCharacter") {
-      return deleteCharacter(userFolder, data.characterId);
-    }
+    if (action === "saveCharacter") return saveCharacter(userFolder, data.character);
+    if (action === "loadCharacters") return loadCharacters(userFolder);
+    if (action === "listCharacters") return listCharacters(userFolder);
+    if (action === "loadCharacter") return loadSingleCharacter(userFolder, data.characterId);
+    if (action === "deleteCharacter") return deleteCharacter(userFolder, data.characterId);
 
-    // --- Exported Deliverables (PDFs, Covers, DOCX, Videos, Google Docs) ---
-    if (action === "saveExportFile") {
-      return saveExportFile(userFolder, data);
-    }
-    if (action === "listExports") {
-      return listExports(userFolder);
-    }
-    if (action === "deleteExport") {
-      return deleteExport(userFolder, data.fileId);
-    }
-    if (action === "exportDoc") {
-      return exportToDoc(userFolder, data);
-    }
+    // --- Exported Deliverables ---
+    if (action === "saveExportFile") return saveExportFile(userFolder, data);
+    if (action === "listExports") return listExports(userFolder);
+    if (action === "downloadExport") return downloadExport(userFolder, data.fileId);
+    if (action === "deleteExport") return deleteExport(userFolder, data.fileId);
+    if (action === "exportDoc") return exportToDoc(userFolder, data);
 
-    // --- Chunked Large-File Uploads (Large Books, KDP PDFs, Videos) ---
-    if (action === "uploadInit") {
-      return handleUploadInit(userFolder, data);
-    }
-    if (action === "uploadChunk") {
-      return handleUploadChunk(userFolder, data);
-    }
-    if (action === "uploadComplete") {
-      return handleUploadComplete(userFolder, data);
-    }
-    if (action === "uploadAbort") {
-      return handleUploadAbort(userFolder, data);
-    }
+    // --- Chunked Large-File Uploads ---
+    if (action === "uploadInit") return handleUploadInit(userFolder, data);
+    if (action === "uploadChunk") return handleUploadChunk(userFolder, data);
+    if (action === "uploadComplete") return handleUploadComplete(userFolder, data);
+    if (action === "uploadAbort") return handleUploadAbort(userFolder, data);
 
-    // --- User Settings & AI Model Preferences ---
-    if (action === "saveUserSettings") {
-      return saveUserSettings(userFolder, data.settings);
-    }
-    if (action === "loadUserSettings") {
-      return loadUserSettings(userFolder);
-    }
+    // --- User Settings ---
+    if (action === "saveUserSettings") return saveUserSettings(userFolder, data.settings);
+    if (action === "loadUserSettings") return loadUserSettings(userFolder);
 
-    return jsonResponse({ status: "error", message: "Invalid action" });
+    return jsonResponse({ status: "error", message: "Invalid action: " + action });
   } catch (err) {
     return jsonResponse({ status: "error", message: err.message || err.toString() });
   } finally {
-    if (lock) {
-      try {
-        lock.releaseLock();
-      } catch (releaseErr) {}
-    }
+    releaseScriptLock(lock);
   }
 }
 
@@ -642,22 +753,13 @@ function handleSignup(data, doc) {
   const email = sanitizeText(data.email, 160);
 
   if (!cleanUsername || cleanUsername.length < 3) {
-    return jsonResponse({
-      status: "error",
-      message: "Username must be at least 3 characters."
-    });
+    return jsonResponse({ status: "error", message: "Username must be at least 3 characters." });
   }
-  if (!password || password.length < 4) {
-    return jsonResponse({
-      status: "error",
-      message: "Password must be at least 4 characters."
-    });
+  if (!password || password.length < 6) {
+    return jsonResponse({ status: "error", message: "Password must be at least 6 characters." });
   }
   if (!fullName) {
-    return jsonResponse({
-      status: "error",
-      message: "Please enter your full name to create an author account."
-    });
+    return jsonResponse({ status: "error", message: "Please enter your full name to create an author account." });
   }
 
   for (let i = 1; i < rows.length; i++) {
@@ -670,8 +772,10 @@ function handleSignup(data, doc) {
   const folderId = userFolder.getId();
   const passwordHash = hashPasswordSalted(password);
   const sessionToken = generateSessionToken();
+  const storedTokens = JSON.stringify([sessionToken]);
 
-  const newRow = new Array(USER_HEADERS.length).fill("");
+  const totalCols = Math.max(sheet.getLastColumn(), USER_HEADERS.length);
+  const newRow = new Array(totalCols).fill("");
   newRow[cols.created] = new Date();
   newRow[cols.username] = rawUsername;
   newRow[cols.password] = passwordHash;
@@ -679,9 +783,19 @@ function handleSignup(data, doc) {
   newRow[cols.fullName] = fullName;
   newRow[cols.penName] = penName;
   newRow[cols.email] = email;
-  newRow[cols.sessionToken] = sessionToken;
+  newRow[cols.sessionToken] = storedTokens;
 
-  sheet.appendRow(newRow);
+  // Write with explicit plain-text format on text columns to avoid formula/number coercion
+  const nextRow = sheet.getLastRow() + 1;
+  const range = sheet.getRange(nextRow, 1, 1, totalCols);
+  if (totalCols > 1) {
+    sheet.getRange(nextRow, 2, 1, totalCols - 1).setNumberFormat("@");
+  }
+  range.setValues([newRow]);
+
+  try {
+    SCRIPT_CACHE.put(getAuthCacheKey(cleanUsername, sessionToken), folderId, AUTH_CACHE_TTL_SEC);
+  } catch (err) {}
 
   return jsonResponse({
     status: "success",
@@ -715,8 +829,11 @@ function handleLogin(data, doc) {
 
       const rowNumber = i + 1;
 
-      if (String(storedPassword || "").indexOf("sha256$") !== 0) {
-        sheet.getRange(rowNumber, cols.password + 1).setValue(hashPasswordSalted(password));
+      // Upgrade legacy plaintext or single-round SHA-256 hashes seamlessly
+      if (String(storedPassword || "").indexOf("sha256i$") !== 0) {
+        const pwdCell = sheet.getRange(rowNumber, cols.password + 1);
+        pwdCell.setNumberFormat("@");
+        pwdCell.setValue(hashPasswordSalted(password));
       }
 
       let folderId = String(rows[i][cols.folderId] || "").trim();
@@ -726,7 +843,9 @@ function handleLogin(data, doc) {
       if (!folderValid || folderShared) {
         const freshFolder = createDedicatedUserFolder(cleanUsername);
         folderId = freshFolder.getId();
-        sheet.getRange(rowNumber, cols.folderId + 1).setValue(folderId);
+        const folderCell = sheet.getRange(rowNumber, cols.folderId + 1);
+        folderCell.setNumberFormat("@");
+        folderCell.setValue(folderId);
       } else {
         try {
           ensureUserWorkspaceSubfolders(DriveApp.getFolderById(folderId));
@@ -734,7 +853,14 @@ function handleLogin(data, doc) {
       }
 
       const sessionToken = generateSessionToken();
-      sheet.getRange(rowNumber, cols.sessionToken + 1).setValue(sessionToken);
+      const updatedTokens = addSessionToken(rows[i][cols.sessionToken], sessionToken);
+      const tokenCell = sheet.getRange(rowNumber, cols.sessionToken + 1);
+      tokenCell.setNumberFormat("@");
+      tokenCell.setValue(updatedTokens);
+
+      try {
+        SCRIPT_CACHE.put(getAuthCacheKey(cleanUsername, sessionToken), folderId, AUTH_CACHE_TTL_SEC);
+      } catch (err) {}
 
       return jsonResponse({
         status: "success",
@@ -751,8 +877,33 @@ function handleLogin(data, doc) {
   return jsonResponse({ status: "error", message: "Invalid username or password" });
 }
 
+function handleLogout(data, doc) {
+  const cleanUsername = normalizeUsername(data.username);
+  const requestedToken = sanitizeText(data.sessionToken, 128);
+  if (!cleanUsername || !requestedToken) {
+    return jsonResponse({ status: "success" });
+  }
+
+  SCRIPT_CACHE.remove(getAuthCacheKey(cleanUsername, requestedToken));
+
+  const sheet = ensureUsersSheet(doc);
+  const cols = getColumnMap(sheet);
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (normalizeUsername(rows[i][cols.username]) === cleanUsername) {
+      const updated = removeSessionToken(rows[i][cols.sessionToken], requestedToken);
+      const tokenCell = sheet.getRange(i + 1, cols.sessionToken + 1);
+      tokenCell.setNumberFormat("@");
+      tokenCell.setValue(updated);
+      break;
+    }
+  }
+
+  return jsonResponse({ status: "success" });
+}
+
 // ============================================================================
-// 5. BOOK PROJECTS SYNC (Books/ + Legacy Root Compatibility)
+// 5. ATOMIC FILE HELPERS & BOOK PROJECTS SYNC
 // ============================================================================
 
 function findNonTrashedFilesByName(folder, fileName) {
@@ -760,14 +911,29 @@ function findNonTrashedFilesByName(folder, fileName) {
   const iter = folder.getFilesByName(fileName);
   while (iter.hasNext()) {
     const f = iter.next();
-    if (!f.isTrashed()) {
-      results.push(f);
-    }
+    if (!f.isTrashed()) results.push(f);
   }
   return results;
 }
 
-function saveProjectData(userFolder, projectObj) {
+/**
+ * Atomic JSON write: creates the new file blob first, then trashes previous copies
+ * only after the new file succeeds (prevents corruption & setContent size failures).
+ */
+function writeJsonFileAtomic(folder, fileName, jsonString) {
+  const previousFiles = findNonTrashedFilesByName(folder, fileName);
+  const blob = Utilities.newBlob(jsonString, "application/json", fileName);
+  const created = folder.createFile(blob);
+
+  for (let i = 0; i < previousFiles.length; i++) {
+    if (previousFiles[i].getId() !== created.getId()) {
+      try { previousFiles[i].setTrashed(true); } catch (err) {}
+    }
+  }
+  return created;
+}
+
+function saveProjectData(userFolder, projectObj, rawJsonString) {
   if (!projectObj || !projectObj.id) {
     throw new Error("Invalid project payload.");
   }
@@ -775,22 +941,13 @@ function saveProjectData(userFolder, projectObj) {
   const sub = ensureUserWorkspaceSubfolders(userFolder);
   const safeId = sanitizeId(projectObj.id, "proj");
   const fileName = "lore_backup_" + safeId + ".json";
-  const content = JSON.stringify(projectObj);
+  const content = typeof rawJsonString === "string" ? rawJsonString : JSON.stringify(projectObj);
 
-  // Clean up any legacy root copy so only Books/ has the authoritative file
+  writeJsonFileAtomic(sub.books, fileName, content);
+
   const legacyRootFiles = findNonTrashedFilesByName(userFolder, fileName);
   for (let i = 0; i < legacyRootFiles.length; i++) {
-    legacyRootFiles[i].setTrashed(true);
-  }
-
-  const existing = findNonTrashedFilesByName(sub.books, fileName);
-  if (existing.length > 0) {
-    existing[0].setContent(content);
-    for (let j = 1; j < existing.length; j++) {
-      existing[j].setTrashed(true);
-    }
-  } else {
-    sub.books.createFile(fileName, content, MimeType.PLAIN_TEXT);
+    try { legacyRootFiles[i].setTrashed(true); } catch (err) {}
   }
 
   return {
@@ -808,7 +965,6 @@ function collectAllProjectFiles(userFolder) {
   const sub = ensureUserWorkspaceSubfolders(userFolder);
   const byName = {};
 
-  // 1. Read canonical Books/ subfolder first
   const bookFiles = sub.books.getFiles();
   while (bookFiles.hasNext()) {
     const file = bookFiles.next();
@@ -821,7 +977,6 @@ function collectAllProjectFiles(userFolder) {
     }
   }
 
-  // 2. Scan legacy root folder and migrate cleanly into Books/ (zero data loss)
   const rootFiles = userFolder.getFiles();
   while (rootFiles.hasNext()) {
     const file = rootFiles.next();
@@ -829,9 +984,7 @@ function collectAllProjectFiles(userFolder) {
     const name = file.getName();
     if (name.indexOf("lore_backup_") === 0 && name.slice(-5) === ".json") {
       if (!byName[name]) {
-        try {
-          file.moveTo(sub.books);
-        } catch (moveErr) {}
+        try { file.moveTo(sub.books); } catch (moveErr) {}
         byName[name] = file;
       } else if (file.getLastUpdated().getTime() > byName[name].getLastUpdated().getTime()) {
         try {
@@ -840,9 +993,7 @@ function collectAllProjectFiles(userFolder) {
           byName[name] = file;
         } catch (moveErr) {}
       } else {
-        try {
-          file.setTrashed(true);
-        } catch (trashErr) {}
+        try { file.setTrashed(true); } catch (trashErr) {}
       }
     }
   }
@@ -874,11 +1025,11 @@ function listProjects(userFolder) {
 }
 
 function loadSingleProject(userFolder, projectId) {
-  if (!projectId) {
-    return jsonResponse({ status: "error", message: "Missing projectId." });
+  const safeId = sanitizeIdStrict(projectId);
+  if (!safeId) {
+    return jsonResponse({ status: "error", message: "Missing or invalid projectId." });
   }
   const sub = ensureUserWorkspaceSubfolders(userFolder);
-  const safeId = sanitizeId(projectId, "proj");
   const fileName = "lore_backup_" + safeId + ".json";
 
   let matches = findNonTrashedFilesByName(sub.books, fileName);
@@ -889,9 +1040,13 @@ function loadSingleProject(userFolder, projectId) {
     return jsonResponse({ status: "error", message: "Project not found in Drive." });
   }
 
+  // Pick newest if duplicate exists
+  matches.sort(function (a, b) {
+    return b.getLastUpdated().getTime() - a.getLastUpdated().getTime();
+  });
+
   const content = matches[0].getBlob().getDataAsString();
-  const parsed = JSON.parse(content);
-  return jsonResponse({ status: "success", project: parsed });
+  return jsonResponse({ status: "success", project: JSON.parse(content) });
 }
 
 function loadProjects(userFolder) {
@@ -916,6 +1071,11 @@ function loadProjects(userFolder) {
       updatedAt: file.getLastUpdated().getTime()
     });
 
+    // Never include a single project larger than MAX_SINGLE_SYNC_BYTES in bulk syncDown
+    if (size > MAX_SINGLE_SYNC_BYTES) {
+      truncated = true;
+      continue;
+    }
     if (totalBytes + size > MAX_SYNC_DOWN_BYTES && projects.length > 0) {
       truncated = true;
       continue;
@@ -924,7 +1084,7 @@ function loadProjects(userFolder) {
     try {
       const content = file.getBlob().getDataAsString();
       projects.push(JSON.parse(content));
-      totalBytes += content.length;
+      totalBytes += size;
     } catch (e) {
       console.warn("Skipped unreadable backup file: " + name);
     }
@@ -939,11 +1099,11 @@ function loadProjects(userFolder) {
 }
 
 function deleteProject(userFolder, projectId) {
-  if (!projectId) {
-    return jsonResponse({ status: "error", message: "Missing projectId." });
+  const safeId = sanitizeIdStrict(projectId);
+  if (!safeId) {
+    return jsonResponse({ status: "error", message: "Missing or invalid projectId." });
   }
   const sub = ensureUserWorkspaceSubfolders(userFolder);
-  const safeId = sanitizeId(projectId, "proj");
   const fileName = "lore_backup_" + safeId + ".json";
 
   const targets = findNonTrashedFilesByName(sub.books, fileName)
@@ -955,8 +1115,13 @@ function deleteProject(userFolder, projectId) {
 }
 
 // ============================================================================
-// 6. ACCOUNT-WIDE CHARACTER VAULT SYNC (Characters/ + Turnaround Sheet Mirror)
+// 6. CHARACTER VAULT SYNC (Collision-Safe Turnaround Mirrors)
 // ============================================================================
+
+function getCharacterTurnaroundTag(safeId) {
+  // Hash full ID so timestamp-prefixed IDs (e.g. char_1733...) never collide
+  return "_Turnaround_" + computeSha256Hex(safeId).substring(0, 12) + ".";
+}
 
 function saveCharacterTurnaroundMirror(charactersFolder, characterObj, safeId) {
   const dataUri = characterObj && typeof characterObj.turnaroundSheetUrl === "string"
@@ -969,35 +1134,41 @@ function saveCharacterTurnaroundMirror(charactersFolder, characterObj, safeId) {
 
   const mimeType = match[1].toLowerCase();
   const ext = mimeType === "image/png" ? "png" : "jpg";
-  const shortId = safeId.substring(0, 8);
+  const tag = getCharacterTurnaroundTag(safeId);
   const cleanCharName = sanitizeFilename(characterObj.name || "Character", "Character")
     .replace(/\s+/g, "_")
     .substring(0, 48);
-  const imageFileName = cleanCharName + "_Turnaround_" + shortId + "." + ext;
+  const imageFileName = cleanCharName + tag + ext;
 
   try {
-    // Clean up any prior mirrored turnaround image for this character ID
+    const cleanB64 = /\s/.test(match[2]) ? match[2].replace(/\s+/g, "") : match[2];
+    const bytes = Utilities.base64Decode(cleanB64);
+    if (!bytes || bytes.length === 0 || bytes.length > MAX_EXPORT_BYTES) return;
+
+    // Create new mirror BEFORE trashing previous copies
+    const existingToTrash = [];
     const allFiles = charactersFolder.getFiles();
     while (allFiles.hasNext()) {
       const f = allFiles.next();
-      if (f.isTrashed()) continue;
-      const fname = f.getName();
-      if (fname.indexOf("_Turnaround_" + shortId + ".") !== -1) {
-        f.setTrashed(true);
+      if (!f.isTrashed() && f.getName().indexOf(tag) !== -1) {
+        existingToTrash.push(f);
       }
     }
 
-    const bytes = Utilities.base64Decode(match[2].replace(/\s+/g, ""));
-    if (bytes.length > 0 && bytes.length <= MAX_EXPORT_BYTES) {
-      const blob = Utilities.newBlob(bytes, mimeType, imageFileName);
-      charactersFolder.createFile(blob);
+    const blob = Utilities.newBlob(bytes, mimeType, imageFileName);
+    const created = charactersFolder.createFile(blob);
+
+    for (let i = 0; i < existingToTrash.length; i++) {
+      if (existingToTrash[i].getId() !== created.getId()) {
+        try { existingToTrash[i].setTrashed(true); } catch (e) {}
+      }
     }
   } catch (err) {
     console.warn("Could not mirror character turnaround image: " + err);
   }
 }
 
-function saveCharacterData(userFolder, characterObj) {
+function saveCharacterData(userFolder, characterObj, rawJsonString) {
   if (!characterObj || !characterObj.id) {
     throw new Error("Invalid character payload.");
   }
@@ -1005,25 +1176,15 @@ function saveCharacterData(userFolder, characterObj) {
   const sub = ensureUserWorkspaceSubfolders(userFolder);
   const safeId = sanitizeId(characterObj.id, "char");
   const fileName = "lore_character_" + safeId + ".json";
-  const content = JSON.stringify(characterObj);
+  const content = typeof rawJsonString === "string" ? rawJsonString : JSON.stringify(characterObj);
 
-  // Remove any legacy root copy
+  writeJsonFileAtomic(sub.characters, fileName, content);
+
   const legacyRoot = findNonTrashedFilesByName(userFolder, fileName);
   for (let i = 0; i < legacyRoot.length; i++) {
-    legacyRoot[i].setTrashed(true);
+    try { legacyRoot[i].setTrashed(true); } catch (err) {}
   }
 
-  const existing = findNonTrashedFilesByName(sub.characters, fileName);
-  if (existing.length > 0) {
-    existing[0].setContent(content);
-    for (let j = 1; j < existing.length; j++) {
-      existing[j].setTrashed(true);
-    }
-  } else {
-    sub.characters.createFile(fileName, content, MimeType.PLAIN_TEXT);
-  }
-
-  // Also keep a clean human-viewable copy of the character's 3-view turnaround sheet in Drive
   saveCharacterTurnaroundMirror(sub.characters, characterObj, safeId);
 
   return {
@@ -1060,9 +1221,7 @@ function collectAllCharacterFiles(userFolder) {
     const name = file.getName();
     if (name.indexOf("lore_character_") === 0 && name.slice(-5) === ".json") {
       if (!byName[name]) {
-        try {
-          file.moveTo(sub.characters);
-        } catch (moveErr) {}
+        try { file.moveTo(sub.characters); } catch (moveErr) {}
         byName[name] = file;
       } else if (file.getLastUpdated().getTime() > byName[name].getLastUpdated().getTime()) {
         try {
@@ -1071,9 +1230,7 @@ function collectAllCharacterFiles(userFolder) {
           byName[name] = file;
         } catch (moveErr) {}
       } else {
-        try {
-          file.setTrashed(true);
-        } catch (trashErr) {}
+        try { file.setTrashed(true); } catch (trashErr) {}
       }
     }
   }
@@ -1102,11 +1259,11 @@ function listCharacters(userFolder) {
 }
 
 function loadSingleCharacter(userFolder, characterId) {
-  if (!characterId) {
-    return jsonResponse({ status: "error", message: "Missing characterId." });
+  const safeId = sanitizeIdStrict(characterId);
+  if (!safeId) {
+    return jsonResponse({ status: "error", message: "Missing or invalid characterId." });
   }
   const sub = ensureUserWorkspaceSubfolders(userFolder);
-  const safeId = sanitizeId(characterId, "char");
   const fileName = "lore_character_" + safeId + ".json";
 
   let matches = findNonTrashedFilesByName(sub.characters, fileName);
@@ -1116,6 +1273,10 @@ function loadSingleCharacter(userFolder, characterId) {
   if (matches.length === 0) {
     return jsonResponse({ status: "error", message: "Character not found in Drive." });
   }
+
+  matches.sort(function (a, b) {
+    return b.getLastUpdated().getTime() - a.getLastUpdated().getTime();
+  });
 
   const content = matches[0].getBlob().getDataAsString();
   return jsonResponse({ status: "success", character: JSON.parse(content) });
@@ -1134,6 +1295,10 @@ function loadCharacters(userFolder) {
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     const size = file.getSize();
+    if (size > MAX_SINGLE_SYNC_BYTES) {
+      truncated = true;
+      continue;
+    }
     if (totalBytes + size > MAX_SYNC_DOWN_BYTES && characters.length > 0) {
       truncated = true;
       continue;
@@ -1141,7 +1306,7 @@ function loadCharacters(userFolder) {
     try {
       const content = file.getBlob().getDataAsString();
       characters.push(JSON.parse(content));
-      totalBytes += content.length;
+      totalBytes += size;
     } catch (e) {
       console.warn("Skipped unreadable character file: " + file.getName());
     }
@@ -1155,13 +1320,13 @@ function loadCharacters(userFolder) {
 }
 
 function deleteCharacter(userFolder, characterId) {
-  if (!characterId) {
-    return jsonResponse({ status: "error", message: "Missing characterId." });
+  const safeId = sanitizeIdStrict(characterId);
+  if (!safeId) {
+    return jsonResponse({ status: "error", message: "Missing or invalid characterId." });
   }
   const sub = ensureUserWorkspaceSubfolders(userFolder);
-  const safeId = sanitizeId(characterId, "char");
   const fileName = "lore_character_" + safeId + ".json";
-  const shortId = safeId.substring(0, 8);
+  const tag = getCharacterTurnaroundTag(safeId);
 
   const targets = findNonTrashedFilesByName(sub.characters, fileName)
     .concat(findNonTrashedFilesByName(userFolder, fileName));
@@ -1169,11 +1334,10 @@ function deleteCharacter(userFolder, characterId) {
     targets[i].setTrashed(true);
   }
 
-  // Also trash mirrored turnaround image if present
   const allCharFiles = sub.characters.getFiles();
   while (allCharFiles.hasNext()) {
     const f = allCharFiles.next();
-    if (!f.isTrashed() && f.getName().indexOf("_Turnaround_" + shortId + ".") !== -1) {
+    if (!f.isTrashed() && f.getName().indexOf(tag) !== -1) {
       f.setTrashed(true);
     }
   }
@@ -1188,6 +1352,9 @@ function deleteCharacter(userFolder, characterId) {
 function readExportsManifest(exportsFolder) {
   const matches = findNonTrashedFilesByName(exportsFolder, EXPORTS_MANIFEST_FILE);
   if (matches.length === 0) return [];
+  matches.sort(function (a, b) {
+    return b.getLastUpdated().getTime() - a.getLastUpdated().getTime();
+  });
   try {
     const parsed = JSON.parse(matches[0].getBlob().getDataAsString());
     return Array.isArray(parsed) ? parsed : [];
@@ -1197,16 +1364,7 @@ function readExportsManifest(exportsFolder) {
 }
 
 function writeExportsManifest(exportsFolder, records) {
-  const payload = JSON.stringify(records || []);
-  const matches = findNonTrashedFilesByName(exportsFolder, EXPORTS_MANIFEST_FILE);
-  if (matches.length > 0) {
-    matches[0].setContent(payload);
-    for (let i = 1; i < matches.length; i++) {
-      matches[i].setTrashed(true);
-    }
-  } else {
-    exportsFolder.createFile(EXPORTS_MANIFEST_FILE, payload, MimeType.PLAIN_TEXT);
-  }
+  writeJsonFileAtomic(exportsFolder, EXPORTS_MANIFEST_FILE, JSON.stringify(records || []));
 }
 
 function upsertExportManifestRecord(exportsFolder, record) {
@@ -1229,25 +1387,25 @@ function upsertExportManifestRecord(exportsFolder, record) {
 function inferExportCategory(mimeType, fileName) {
   const lowerMime = String(mimeType || "").toLowerCase();
   const lowerName = String(fileName || "").toLowerCase();
-  if (lowerMime === MimeType.GOOGLE_DOCS || lowerMime === "application/vnd.google-apps.document") {
-    return "doc";
-  }
-  if (lowerMime.indexOf("video/") === 0 || lowerName.slice(-5) === ".webm" || lowerName.slice(-4) === ".mp4") {
-    return "video";
-  }
-  if (lowerName.indexOf("cover") !== -1 && (lowerMime.indexOf("image/") === 0 || lowerMime === "application/pdf")) {
-    return "cover";
-  }
-  if (lowerMime === "application/pdf" || lowerName.slice(-4) === ".pdf") {
-    return "pdf";
-  }
-  if (lowerMime.indexOf("wordprocessingml") !== -1 || lowerName.slice(-5) === ".docx") {
-    return "docx";
-  }
-  if (lowerMime.indexOf("image/") === 0) {
-    return "cover";
-  }
+  if (lowerMime === MimeType.GOOGLE_DOCS || lowerMime === "application/vnd.google-apps.document") return "doc";
+  if (lowerMime.indexOf("video/") === 0 || lowerName.slice(-5) === ".webm" || lowerName.slice(-4) === ".mp4") return "video";
+  if (lowerName.indexOf("cover") !== -1 && (lowerMime.indexOf("image/") === 0 || lowerMime === "application/pdf")) return "cover";
+  if (lowerMime === "application/pdf" || lowerName.slice(-4) === ".pdf") return "pdf";
+  if (lowerMime.indexOf("wordprocessingml") !== -1 || lowerName.slice(-5) === ".docx") return "docx";
+  if (lowerMime.indexOf("image/") === 0) return "cover";
   return "other";
+}
+
+function applyExportSharingIfEnabled(file, isGoogleDoc) {
+  if (!MAKE_EXPORTS_LINK_SHARED) return;
+  try {
+    file.setSharing(
+      DriveApp.Access.ANYONE_WITH_LINK,
+      isGoogleDoc ? DriveApp.Permission.EDIT : DriveApp.Permission.VIEW
+    );
+  } catch (err) {
+    console.warn("Could not update export sharing permissions: " + err);
+  }
 }
 
 function buildExportRecordFromDriveFile(file, meta) {
@@ -1279,21 +1437,34 @@ function saveExportBinaryToDrive(userFolder, opts) {
     throw new Error("Unsupported export file type: " + mimeType);
   }
 
-  const rawBase64 = String(opts.base64Data || "");
-  if (!rawBase64) {
+  let base64 = String(opts.base64Data || "");
+  if (!base64) {
     throw new Error("Missing export file data.");
   }
 
-  const strippedBase64 = rawBase64
-    .replace(/^data:[^;]+;base64,/i, "")
-    .replace(/\s+/g, "");
-  const bytes = Utilities.base64Decode(strippedBase64);
+  // Avoid duplicating multi-MB strings when already clean base64
+  if (base64.indexOf("data:") === 0) {
+    const commaIdx = base64.indexOf(",");
+    if (commaIdx !== -1) base64 = base64.substring(commaIdx + 1);
+  }
+  if (/\s/.test(base64)) {
+    base64 = base64.replace(/\s+/g, "");
+  }
+
+  // Reject oversized payloads before decoding to prevent OOM
+  const estimatedBytes = Math.floor(base64.length * 0.75);
+  if (estimatedBytes > MAX_EXPORT_BYTES) {
+    throw new Error("Export file exceeds the " + Math.round(MAX_EXPORT_BYTES / (1024 * 1024)) + " MB Drive sync limit.");
+  }
+
+  const bytes = Utilities.base64Decode(base64);
+  base64 = null; // Free string reference before Drive write
 
   if (!bytes || bytes.length === 0) {
     throw new Error("Export file was empty.");
   }
   if (bytes.length > MAX_EXPORT_BYTES) {
-    throw new Error("Export file exceeds the 45 MB Drive sync limit.");
+    throw new Error("Export file exceeds the Drive sync size limit.");
   }
 
   const safeFileName = sanitizeFilename(opts.fileName, "lore_export");
@@ -1306,14 +1477,17 @@ function saveExportBinaryToDrive(userFolder, opts) {
     ? getOrCreateSubfolder(sub.exports, projectTitle)
     : sub.exports;
 
-  // For binary files, trash any prior copy of the exact same filename to avoid corruption
+  // Create new file FIRST, then trash old versions only after success
   const existing = findNonTrashedFilesByName(bookFolder, safeFileName);
-  for (let i = 0; i < existing.length; i++) {
-    existing[i].setTrashed(true);
-  }
-
   const blob = Utilities.newBlob(bytes, mimeType, safeFileName);
   const createdFile = bookFolder.createFile(blob);
+  applyExportSharingIfEnabled(createdFile, false);
+
+  for (let i = 0; i < existing.length; i++) {
+    if (existing[i].getId() !== createdFile.getId()) {
+      try { existing[i].setTrashed(true); } catch (err) {}
+    }
+  }
 
   const record = buildExportRecordFromDriveFile(createdFile, {
     category: category,
@@ -1359,23 +1533,18 @@ function listExports(userFolder) {
       if (name.indexOf("lore_backup_") === 0 || name.indexOf("lore_character_") === 0) continue;
 
       const fid = file.getId();
-      const meta = manifestById[fid] || {
-        projectTitle: inferredProjectTitle || ""
-      };
+      const meta = manifestById[fid] || { projectTitle: inferredProjectTitle || "" };
       foundById[fid] = buildExportRecordFromDriveFile(file, meta);
     }
   }
 
-  // Scan Exports/ root and every per-book subfolder inside Exports/
   scanFolder(sub.exports, "");
   const exportSubfolders = sub.exports.getFolders();
   while (exportSubfolders.hasNext()) {
     const bookSub = exportSubfolders.next();
-    if (bookSub.isTrashed()) continue;
-    scanFolder(bookSub, bookSub.getName());
+    if (!bookSub.isTrashed()) scanFolder(bookSub, bookSub.getName());
   }
 
-  // Also include any legacy Google Docs exported to the user's root folder before v3.0
   const rootFiles = userFolder.getFiles();
   while (rootFiles.hasNext()) {
     const f = rootFiles.next();
@@ -1384,26 +1553,70 @@ function listExports(userFolder) {
     if (mime === MimeType.GOOGLE_DOCS || mime === "application/vnd.google-apps.document") {
       const fid = f.getId();
       if (!foundById[fid]) {
-        const meta = manifestById[fid] || {
-          category: "doc",
-          projectTitle: f.getName()
-        };
+        const meta = manifestById[fid] || { category: "doc", projectTitle: f.getName() };
         foundById[fid] = buildExportRecordFromDriveFile(f, meta);
       }
     }
   }
 
-  const exportsList = Object.keys(foundById).map(function (id) {
-    return foundById[id];
-  });
+  const exportsList = Object.keys(foundById).map(function (id) { return foundById[id]; });
   exportsList.sort(function (a, b) {
     return (b.updatedAt || 0) - (a.updatedAt || 0);
   });
 
-  // Keep manifest clean and synced with reality
-  writeExportsManifest(sub.exports, exportsList);
+  // Only rewrite manifest when contents actually changed
+  if (JSON.stringify(exportsList) !== JSON.stringify(manifestList)) {
+    writeExportsManifest(sub.exports, exportsList);
+  }
 
   return jsonResponse({ status: "success", exports: exportsList });
+}
+
+/**
+ * Authenticated download endpoint for private exports (alternative to public link sharing).
+ */
+function downloadExport(userFolder, fileId) {
+  const cleanId = sanitizeText(fileId, 120);
+  if (!cleanId) {
+    return jsonResponse({ status: "error", message: "Missing export fileId." });
+  }
+
+  let file;
+  try {
+    file = DriveApp.getFileById(cleanId);
+  } catch (err) {
+    return jsonResponse({ status: "error", message: "Export file not found." });
+  }
+
+  if (file.isTrashed() || !isFileInsideFolder(file, userFolder.getId())) {
+    return jsonResponse({ status: "error", message: "Unauthorized export file access." });
+  }
+
+  const mimeType = file.getMimeType();
+  if (mimeType === MimeType.GOOGLE_DOCS || mimeType === "application/vnd.google-apps.document") {
+    return jsonResponse({
+      status: "success",
+      fileName: file.getName(),
+      mimeType: mimeType,
+      url: file.getUrl()
+    });
+  }
+
+  if (file.getSize() > MAX_SINGLE_SYNC_BYTES) {
+    return jsonResponse({
+      status: "error",
+      message: "File too large for inline download; open via Drive URL instead.",
+      url: file.getUrl()
+    });
+  }
+
+  const blob = file.getBlob();
+  return jsonResponse({
+    status: "success",
+    fileName: file.getName(),
+    mimeType: blob.getContentType(),
+    base64Data: Utilities.base64Encode(blob.getBytes())
+  });
 }
 
 function deleteExport(userFolder, fileId) {
@@ -1435,7 +1648,7 @@ function deleteExport(userFolder, fileId) {
 }
 
 // ============================================================================
-// 8. CHUNKED LARGE-FILE UPLOADS (Books, Characters, PDFs, Videos)
+// 8. CHUNKED LARGE-FILE UPLOADS
 // ============================================================================
 
 function cleanupStaleChunkFolders(userFolder) {
@@ -1456,7 +1669,8 @@ function cleanupStaleChunkFolders(userFolder) {
 }
 
 function findChunkTempFolder(userFolder, uploadId) {
-  const safeUploadId = sanitizeId(uploadId, "up");
+  const safeUploadId = sanitizeIdStrict(uploadId);
+  if (!safeUploadId) return null;
   const folderName = CHUNK_TEMP_PREFIX + safeUploadId;
   const iter = userFolder.getFoldersByName(folderName);
   while (iter.hasNext()) {
@@ -1474,8 +1688,8 @@ function handleUploadInit(userFolder, data) {
     return jsonResponse({ status: "error", message: "Invalid upload target." });
   }
 
-  const totalChunks = Number(data.totalChunks || 0);
-  if (!totalChunks || totalChunks < 1 || totalChunks > MAX_CHUNK_COUNT) {
+  const totalChunks = Number(data.totalChunks);
+  if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > MAX_CHUNK_COUNT) {
     return jsonResponse({ status: "error", message: "Invalid chunk count." });
   }
 
@@ -1505,11 +1719,14 @@ function handleUploadInit(userFolder, data) {
 }
 
 function handleUploadChunk(userFolder, data) {
-  const uploadId = sanitizeId(data.uploadId, "");
-  const chunkIndex = Number(data.chunkIndex);
-  const chunkData = String(data.chunkData || "");
+  const uploadId = sanitizeIdStrict(data.uploadId);
+  const rawIdx = data.chunkIndex;
+  const chunkIndex = (rawIdx === null || rawIdx === undefined || rawIdx === "")
+    ? NaN
+    : Number(rawIdx);
+  const chunkData = typeof data.chunkData === "string" ? data.chunkData : "";
 
-  if (!uploadId || isNaN(chunkIndex) || chunkIndex < 0 || chunkIndex >= MAX_CHUNK_COUNT) {
+  if (!uploadId || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= MAX_CHUNK_COUNT) {
     return jsonResponse({ status: "error", message: "Invalid chunk parameters." });
   }
 
@@ -1521,17 +1738,20 @@ function handleUploadChunk(userFolder, data) {
   const paddedIndex = ("0000" + chunkIndex).slice(-4);
   const partName = "part_" + paddedIndex + ".txt";
   const existing = findNonTrashedFilesByName(tmpFolder, partName);
-  if (existing.length > 0) {
-    existing[0].setContent(chunkData);
-  } else {
-    tmpFolder.createFile(partName, chunkData, MimeType.PLAIN_TEXT);
+  const blob = Utilities.newBlob(chunkData, MimeType.PLAIN_TEXT, partName);
+  const created = tmpFolder.createFile(blob);
+
+  for (let i = 0; i < existing.length; i++) {
+    if (existing[i].getId() !== created.getId()) {
+      try { existing[i].setTrashed(true); } catch (err) {}
+    }
   }
 
   return jsonResponse({ status: "success", chunkIndex: chunkIndex });
 }
 
 function handleUploadComplete(userFolder, data) {
-  const uploadId = sanitizeId(data.uploadId, "");
+  const uploadId = sanitizeIdStrict(data.uploadId);
   const tmpFolder = findChunkTempFolder(userFolder, uploadId);
   if (!tmpFolder) {
     return jsonResponse({ status: "error", message: "Upload session not found." });
@@ -1543,29 +1763,38 @@ function handleUploadComplete(userFolder, data) {
       throw new Error("Upload metadata missing.");
     }
     const meta = JSON.parse(metaFiles[0].getBlob().getDataAsString());
-    const parts = [];
 
+    // Single pass over folder instead of N separate getFilesByName queries
+    const partMap = {};
+    const tmpFiles = tmpFolder.getFiles();
+    while (tmpFiles.hasNext()) {
+      const f = tmpFiles.next();
+      if (!f.isTrashed()) {
+        partMap[f.getName()] = f;
+      }
+    }
+
+    const parts = [];
     for (let i = 0; i < meta.totalChunks; i++) {
-      const paddedIndex = ("0000" + i).slice(-4);
-      const partName = "part_" + paddedIndex + ".txt";
-      const matches = findNonTrashedFilesByName(tmpFolder, partName);
-      if (matches.length === 0) {
+      const partName = "part_" + ("0000" + i).slice(-4) + ".txt";
+      if (!partMap[partName]) {
         throw new Error("Missing upload chunk " + i + " of " + meta.totalChunks);
       }
-      parts.push(matches[0].getBlob().getDataAsString());
+      parts.push(partMap[partName].getBlob().getDataAsString());
     }
 
     const assembled = parts.join("");
+    parts.length = 0; // Release chunk array immediately to reduce peak heap
 
     if (meta.target === "project") {
       const projectObj = JSON.parse(assembled);
-      const result = saveProjectData(userFolder, projectObj);
+      const result = saveProjectData(userFolder, projectObj, assembled);
       return jsonResponse(result);
     }
 
     if (meta.target === "character") {
       const characterObj = JSON.parse(assembled);
-      const result = saveCharacterData(userFolder, characterObj);
+      const result = saveCharacterData(userFolder, characterObj, assembled);
       return jsonResponse(result);
     }
 
@@ -1583,14 +1812,12 @@ function handleUploadComplete(userFolder, data) {
 
     return jsonResponse({ status: "error", message: "Unknown upload target." });
   } finally {
-    try {
-      tmpFolder.setTrashed(true);
-    } catch (cleanupErr) {}
+    try { tmpFolder.setTrashed(true); } catch (cleanupErr) {}
   }
 }
 
 function handleUploadAbort(userFolder, data) {
-  const uploadId = sanitizeId(data.uploadId, "");
+  const uploadId = sanitizeIdStrict(data.uploadId);
   const tmpFolder = findChunkTempFolder(userFolder, uploadId);
   if (tmpFolder) {
     tmpFolder.setTrashed(true);
@@ -1599,7 +1826,7 @@ function handleUploadAbort(userFolder, data) {
 }
 
 // ============================================================================
-// 9. USER SETTINGS & AI MODEL PREFERENCES SYNC (Settings/)
+// 9. USER SETTINGS & AI MODEL PREFERENCES SYNC
 // ============================================================================
 
 function saveUserSettings(userFolder, settingsObj) {
@@ -1613,16 +1840,7 @@ function saveUserSettings(userFolder, settingsObj) {
     updatedAt: Number(settingsObj.updatedAt) || Date.now()
   });
 
-  const existing = findNonTrashedFilesByName(sub.settings, USER_SETTINGS_FILE);
-  if (existing.length > 0) {
-    existing[0].setContent(content);
-    for (let i = 1; i < existing.length; i++) {
-      existing[i].setTrashed(true);
-    }
-  } else {
-    sub.settings.createFile(USER_SETTINGS_FILE, content, MimeType.PLAIN_TEXT);
-  }
-
+  writeJsonFileAtomic(sub.settings, USER_SETTINGS_FILE, content);
   return jsonResponse({ status: "success" });
 }
 
@@ -1632,6 +1850,9 @@ function loadUserSettings(userFolder) {
   if (existing.length === 0) {
     return jsonResponse({ status: "success", settings: null });
   }
+  existing.sort(function (a, b) {
+    return b.getLastUpdated().getTime() - a.getLastUpdated().getTime();
+  });
   try {
     const parsed = JSON.parse(existing[0].getBlob().getDataAsString());
     return jsonResponse({ status: "success", settings: parsed });
@@ -1641,7 +1862,7 @@ function loadUserSettings(userFolder) {
 }
 
 // ============================================================================
-// 10. GOOGLE DOCS MANUSCRIPT & CHILDREN'S BOOK EXPORT (Saved into Exports/)
+// 10. GOOGLE DOCS MANUSCRIPT & CHILDREN'S BOOK EXPORT
 // ============================================================================
 
 function exportToDoc(userFolder, data) {
@@ -1651,10 +1872,20 @@ function exportToDoc(userFolder, data) {
   const chapters = Array.isArray(data.chapters) ? data.chapters : [];
   const projectId = sanitizeText(data.projectId, 100);
 
-  const newDoc = DocumentApp.create(title);
-  const body = newDoc.getBody();
+  const sub = ensureUserWorkspaceSubfolders(userFolder);
+  const bookExportsFolder = getOrCreateSubfolder(sub.exports, title);
 
-  body.appendParagraph(title).setHeading(DocumentApp.ParagraphHeading.TITLE);
+  const newDoc = DocumentApp.create(title);
+  const file = DriveApp.getFileById(newDoc.getId());
+  // Move out of root Drive immediately so errors never leave orphaned Docs behind
+  file.moveTo(bookExportsFolder);
+
+  const body = newDoc.getBody();
+  // Reuse the initial empty paragraph instead of leaving a blank top line
+  const firstPara = body.getNumChildren() > 0 && body.getChild(0).getType() === DocumentApp.ElementType.PARAGRAPH
+    ? body.getChild(0).asParagraph()
+    : body.appendParagraph("");
+  firstPara.setText(title).setHeading(DocumentApp.ParagraphHeading.TITLE);
 
   if (authorName) {
     body.appendParagraph("By " + authorName)
@@ -1666,37 +1897,57 @@ function exportToDoc(userFolder, data) {
       .setHeading(DocumentApp.ParagraphHeading.NORMAL);
   }
 
-  body.appendPageBreak();
+  if (chapters.length > 0) {
+    body.appendPageBreak();
+  }
 
-  chapters.forEach(function (chap) {
+  chapters.forEach(function (chap, idx) {
     const chapNum = chap && chap.chapterNumber ? chap.chapterNumber : "";
     const chapTitle = chap && chap.title ? String(chap.title) : "";
     const headingText = chapNum ? ("Chapter " + chapNum + ": " + chapTitle) : chapTitle;
 
-    body.appendParagraph(headingText)
-      .setHeading(DocumentApp.ParagraphHeading.HEADING1);
+    if (headingText) {
+      body.appendParagraph(headingText)
+        .setHeading(DocumentApp.ParagraphHeading.HEADING1);
+    }
 
-    const paragraphs = String((chap && chap.content) || "").split("\n");
-    paragraphs.forEach(function (p) {
-      if (p.trim()) {
-        const cleanText = p
-          .replace(/^#+\s*/, "")
-          .replace(/\*\*(.*?)\*\*/g, "$1")
-          .replace(/\*(.*?)\*/g, "$1");
-        body.appendParagraph(cleanText)
-          .setHeading(DocumentApp.ParagraphHeading.NORMAL);
+    // Optional support for illustrated picture-book pages
+    if (chap && typeof chap.imageDataUrl === "string") {
+      const imgMatch = chap.imageDataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (imgMatch) {
+        try {
+          const imgBytes = Utilities.base64Decode(imgMatch[2].replace(/\s+/g, ""));
+          const imgBlob = Utilities.newBlob(imgBytes, imgMatch[1], "page_" + (idx + 1));
+          const inlineImg = body.appendImage(imgBlob);
+          if (inlineImg.getWidth() > 450) {
+            const ratio = 450 / inlineImg.getWidth();
+            inlineImg.setWidth(450).setHeight(Math.round(inlineImg.getHeight() * ratio));
+          }
+        } catch (imgErr) {
+          console.warn("Skipped unreadable chapter image: " + imgErr);
+        }
       }
+    }
+
+    const paragraphs = String((chap && chap.content) || "").split(/\r?\n/);
+    paragraphs.forEach(function (p) {
+      const trimmed = p.trim();
+      if (!trimmed) return;
+      const cleanText = trimmed
+        .replace(/^#+\s*/, "")
+        .replace(/\*\*([^\s*][^*]*?)\*\*/g, "$1")
+        .replace(/\*([^\s*][^*]*?)\*/g, "$1");
+      body.appendParagraph(cleanText)
+        .setHeading(DocumentApp.ParagraphHeading.NORMAL);
     });
 
-    body.appendPageBreak();
+    if (idx < chapters.length - 1) {
+      body.appendPageBreak();
+    }
   });
 
   newDoc.saveAndClose();
-
-  const file = DriveApp.getFileById(newDoc.getId());
-  const sub = ensureUserWorkspaceSubfolders(userFolder);
-  const bookExportsFolder = getOrCreateSubfolder(sub.exports, title);
-  file.moveTo(bookExportsFolder);
+  applyExportSharingIfEnabled(file, true);
 
   const record = buildExportRecordFromDriveFile(file, {
     category: "doc",
