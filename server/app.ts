@@ -6,6 +6,7 @@ import type { ModelTask } from "../services/models.js";
 import { buildReelChatPayload, isReelCallToAction, readReelContext, readReelPlan } from "./manuscriptReel.js";
 import { REEL_STYLE_NOTE_LIMIT } from "../services/manuscriptReel.js";
 import { chapterReviewResponseFormat, chapterReviewSystemPrompt, readChapterReview } from "./chapterReview.js";
+import { buildManuscriptQuestionsPayload, readManuscriptQuestions } from "./manuscriptQuestions.js";
 import {
   buildManuscriptPromptContext, chapterDraftSystemPrompt, chapterPolishSystemPrompt,
   cleanChapterBody, describeWritingPreset, isManuscriptContext, isManuscriptProse, manuscriptDirection, manuscriptGrounding,
@@ -133,6 +134,7 @@ interface SourcePayload {
   mimeType?: string;
   name: string;
   transcription?: string;
+  noteMode?: "book-note" | "verbatim";
 }
 
 interface ChapterOutlinePayload {
@@ -1697,13 +1699,15 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
 ${manuscriptDirection}
 ${manuscriptGrounding}
 Honor the writer's chapter count and structure. By default, start with an Introduction numbered 0 that sets the context and hooks the reader before Chapter 1. When the writer asks to omit a separate introduction, begin at Chapter 1. Keep subsequent chapter numbers consecutive.
-Give each chapter a clear purpose, specific beats or takeaways, relevant continuity details, and an ending that sets up the next chapter. Assign reveals to the chapter where readers should first learn them. Use images as visual references where relevant.
+Write each summary as a compact drafting brief. State the chapter's purpose, its ordered developments or argument, and the reader payoff. For narrative work, show what changes over the chapter. For explanatory work, build from the reader's starting question to a concrete takeaway.
+Name the source-specific details that carry the chapter and where they belong, including distinctive examples, scenes, names, or exact phrases when significant. Identify a source by name when it helps locate the material. Assign details to the chapter where they do the most work. Use images as visual references where relevant.
+Describe the ending or handoff, state any reveal that must wait, and include the writer's requested length when supplied. In memoir or nonfiction, name any consequential unresolved facts or missing evidence in the planning brief without inventing details to fill the gaps.
 Return ONLY valid JSON matching this exact structure (no Markdown fences, no commentary):
 {
   "title": "A creative and engaging title for the book",
   "description": "A compelling synopsis of the book",
   "chapters": [
-    { "chapterNumber": 1, "title": "Chapter 1 title", "summary": "Detailed plot points to cover" }
+    { "chapterNumber": 1, "title": "Chapter 1 title", "summary": "Compact drafting brief covering purpose, progression, source material, and ending" }
   ]
 }`;
       const contentParts = buildMultimodalUserParts(JSON.stringify({
@@ -1739,7 +1743,7 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
                       summary: {
                         type: "string",
                         description:
-                          "Detailed plot points to cover in this chapter.",
+                          "Compact drafting brief with purpose, ordered beats or argument, source-specific details, reader payoff, ending, and any relevant length or source limitations.",
                       },
                     },
                     required: ["chapterNumber", "title", "summary"],
@@ -2026,6 +2030,27 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
     }
   });
 
+  router.post("/manuscript-questions", async (req: Request, res: Response) => {
+    const { outline, sources, customInstruction, style, model } = req.body || {};
+    try {
+      validateBookOutline(outline);
+    } catch {
+      res.status(400).json({ error: "Add an outline before asking for writing direction." });
+      return;
+    }
+
+    try {
+      const payload = buildManuscriptQuestionsPayload(outline, Array.isArray(sources) ? sources : [], customInstruction, style);
+      const { data, usedModel } = await openRouterChat(resolveAllowedModel("editing", model), payload, {
+        validateStructuredResult: readManuscriptQuestions,
+      });
+      const questions = readManuscriptQuestions(parseJsonResponse(extractTextFromMessageContent(data.choices[0].message.content)));
+      res.json({ questions, usage: extractUsage(data, usedModel) });
+    } catch (error: unknown) {
+      sendAiError(res, error, "Failed to generate writing direction questions.");
+    }
+  });
+
   // 5. Chapter Writing
   router.post("/chapter", async (req: Request, res: Response) => {
     try {
@@ -2142,6 +2167,10 @@ Rules:
       const evidence = new Map<string, { reference: string; text: string }>();
       for (const { id, reference, text } of prompt.sources) evidence.set(id, { reference, text });
       if (prompt.instructions) evidence.set("instructions", { reference: "Special instructions", text: prompt.instructions });
+      prompt.writingAnswers.forEach(({ question, answer }, index) => {
+        evidence.set(`writing-answer-${index + 1}`, { reference: question, text: answer });
+      });
+      if (prompt.voiceSample) evidence.set("voice-sample", { reference: prompt.voiceSample.title, text: prompt.voiceSample.excerpt });
       for (const beat of [prompt.chapter, ...prompt.outline.chapters]) {
         if (beat.summary.trim()) evidence.set(beat.id, { reference: `Outline: ${beat.title}`, text: beat.summary });
       }

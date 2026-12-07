@@ -34,7 +34,7 @@ import { StorageService, getUserStorageKey } from './services/storage';
 import { BACKEND_URL, CloudService, getUserDefaultAuthorName } from './services/cloud';
 import { ModelPreferencesService } from './services/models';
 import { createDefaultChildrensConfig } from './services/kidsPresets';
-import { getManuscriptChapters, getManuscriptReadiness, hasUsableChapterText } from './services/manuscript';
+import { getManuscriptChapters, getManuscriptReadiness, hasUsableChapterText, readSavedManuscriptDirection } from './services/manuscript';
 import { Loader2, Play, X } from 'lucide-react';
 import { usePictureBookBuilds } from './hooks/usePictureBookBuilds';
 import { canPreviewPictureBook, isPictureBookBuilding, preparePictureBookRetry } from './services/pictureBookBuild';
@@ -120,6 +120,9 @@ const App: React.FC = () => {
 
   // Model Selector Modal State
   const [isModelModalOpen, setIsModelModalOpen] = useState(false);
+
+  // Focused task state (hides bottom nav during editors, dialogs, etc.)
+  const [isFocusedTask, setIsFocusedTask] = useState(false);
 
   // Conversational book agent
   const [isAgentOpen, setIsAgentOpen] = useState(false);
@@ -518,6 +521,20 @@ const App: React.FC = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [user, activeProjectId]);
 
+  // Track focused task state (hide bottom nav during editors, dialogs, etc.)
+  useEffect(() => {
+    const focused = view === AppView.EDITOR ||
+      isModelModalOpen ||
+      isAgentOpen ||
+      previewPictureId !== null ||
+      phoneExport !== null ||
+      videoProjectId !== null ||
+      readyPictureId !== null ||
+      pictureDraftId !== null ||
+      pictureEditTarget !== null;
+    setIsFocusedTask(focused);
+  }, [view, isModelModalOpen, isAgentOpen, previewPictureId, phoneExport, videoProjectId, readyPictureId, pictureDraftId, pictureEditTarget]);
+
   // --- Background Generator Logic ---
 
   const requestWakeLock = async () => {
@@ -543,7 +560,7 @@ const App: React.FC = () => {
     }
   };
 
-  const startBookGeneration = async (projectId: string, style: WritingStyle, chapterNumber?: number) => {
+  const startBookGeneration = async (projectId: string, style: WritingStyle, chapterNumber?: number, asSample = false) => {
     const project = projectsRef.current.find(item => item.id === projectId);
     const outline = project?.outline;
     const userKey = loadedUserKeyRef.current;
@@ -563,6 +580,7 @@ const App: React.FC = () => {
     handlePatchProject(projectId, latest => ({
       ...latest,
       currentStep: 2,
+      manuscriptSampleChapter: asSample ? chapterNumber : latest.manuscriptSampleChapter,
       chapters: getManuscriptChapters(latest).map(chapter => chapter.isGenerating
         ? { ...chapter, isGenerating: false }
         : chapter),
@@ -688,6 +706,10 @@ const App: React.FC = () => {
         : 0,
       customInstruction: typeof imported.customInstruction === 'string' ? imported.customInstruction : undefined,
       writingStyle: imported.writingStyle,
+      manuscriptDirection: isKids ? undefined : readSavedManuscriptDirection(imported.manuscriptDirection),
+      manuscriptSampleChapter: !isKids && typeof imported.manuscriptSampleChapter === 'number'
+        && Number.isSafeInteger(imported.manuscriptSampleChapter) && imported.manuscriptSampleChapter >= 0
+        ? imported.manuscriptSampleChapter : undefined,
       seriesId: typeof imported.seriesId === 'string' ? imported.seriesId : undefined,
       seriesIndex: typeof imported.seriesIndex === 'number' ? imported.seriesIndex : undefined,
       audioVoice: typeof imported.audioVoice === 'string' ? imported.audioVoice : undefined,
@@ -1732,7 +1754,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               project={activeProject} 
               onPatchProject={handlePatchProject}
               onBack={handleBackToDashboard}
-              onStartGeneration={(style, chapterNumber) => startBookGeneration(activeProject.id, style, chapterNumber)}
+              onStartGeneration={(style, chapterNumber, asSample) => startBookGeneration(activeProject.id, style, chapterNumber, asSample)}
               isGeneratingGlobal={generatingProjectId === activeProject.id}
               isGenerationBusy={generatingProjectId !== null}
               navigationGuard={manuscriptNavigationRef}
@@ -1752,7 +1774,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             user={user}
             onCreateProject={handleCreateProject}
             onCreateChildrensProject={handleCreateChildrensProject}
-            onOpenAgent={() => setIsAgentOpen(true)}
+            onOpenAgent={() => { setIsAgentOpen(true); setIsFocusedTask(true); }}
             onCreateFromTrend={handleCreateProjectFromTrend}
             onImportProject={handleImportProject}
             onSelectProject={handleSelectProject}
@@ -1802,9 +1824,10 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
             onDuplicateVaultCharacter={handleDuplicateVaultCharacter}
             onToggleLockVaultCharacter={handleToggleLockVaultCharacter}
             onLogout={handleLogout}
-            onOpenModels={() => setIsModelModalOpen(true)}
+            onOpenModels={() => { setIsModelModalOpen(true); setIsFocusedTask(true); }}
             generatingProjectId={generatingProjectId}
             mobileLibraryPosition={mobileLibraryPosition}
+            isFocusedTask={isFocusedTask}
           />
         )
       )}

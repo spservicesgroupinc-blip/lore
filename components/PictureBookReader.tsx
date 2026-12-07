@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Film, Maximize2, Minimize2, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
 import type { BookProject, CloudExportRecord, User } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { useNarrationAudio } from '../hooks/useNarrationAudio';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import type { DownloadProof } from './BookExportSheet';
 import { downloadKidsKdpPdfDocument } from '../services/kidsExport';
@@ -35,12 +36,13 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
   const [movieOpen, setMovieOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [readAloud, setReadAloud] = useState(false);
+  const [preparingAudio, setPreparingAudio] = useState(false);
   const [message, setMessage] = useState('');
   const fullScreenButton = useRef<HTMLButtonElement>(null);
   const restoreFullScreenFocus = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const swipeTime = useRef(0);
-  const audioContext = useRef<AudioContext | null>(null);
+  const { contextRef: audioContext, prepareNarration, finishNarration } = useNarrationAudio();
   const voiceCache = useRef(new Map<string, AudioBuffer>());
   const pages = proof?.pages ?? [];
   const last = pages.length;
@@ -84,7 +86,9 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
     return () => controller.abort();
   }, [project, retryProof, phone]);
 
-  useEffect(() => () => { void audioContext.current?.close().catch(() => undefined); }, []);
+  useEffect(() => {
+    if (!readAloud && !preparingAudio) finishNarration();
+  }, [readAloud, preparingAudio, finishNarration]);
 
   useEffect(() => {
     if (!readAloud || !storyText) return;
@@ -105,6 +109,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
           voiceCache.current.set(key, buffer);
         }
         if (cancelled) return;
+        if (ctx.state !== 'running') throw new Error('Audio is interrupted. Tap Read aloud again.');
         audio = ctx.createBufferSource();
         audio.buffer = buffer;
         audio.connect(ctx.destination);
@@ -139,15 +144,17 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
       setReadAloud(false);
       return;
     }
-    if (firstReadAloudPage === -1) return;
+    if (firstReadAloudPage === -1 || preparingAudio) return;
+    setPreparingAudio(true);
+    setMessage('');
     try {
-      audioContext.current ??= new AudioContext();
-      await audioContext.current.resume();
+      await prepareNarration();
       if (!storyText) navigate(nextReadAloudPage === -1 ? firstReadAloudPage : nextReadAloudPage);
-      setMessage('');
       setReadAloud(true);
-    } catch {
-      setMessage('Narration is unavailable in this browser.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Narration could not start. Try again.');
+    } finally {
+      setPreparingAudio(false);
     }
   };
 
@@ -263,7 +270,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
             ))}
             {proof && <button type="button" aria-current={index === last ? 'page' : undefined} onClick={() => navigate(last)}>Finish</button>}
           </div>
-          {firstReadAloudPage !== -1 && <button type="button" aria-pressed={readAloud} onClick={() => void toggleReadAloud()}><Volume2 size={17} aria-hidden="true" /> {readAloud ? 'Stop' : 'Read aloud'}</button>}
+          {firstReadAloudPage !== -1 && <button type="button" aria-pressed={readAloud} disabled={preparingAudio} onClick={() => void toggleReadAloud()}><Volume2 size={17} aria-hidden="true" /> {preparingAudio ? 'Preparing audio…' : readAloud ? 'Stop' : 'Read aloud'}</button>}
         </footer>}
         {phone && !immersive && <footer className="reader-hud reader-hud-bottom" data-visible="true">
           <div className="phone-reader-turn-controls" aria-label="Page navigation">
@@ -276,8 +283,8 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
             </button>
           </div>
           <div className="phone-reader-view-controls">
-            {firstReadAloudPage !== -1 && <button type="button" aria-pressed={readAloud} onClick={() => void toggleReadAloud()}>
-              <Volume2 size={17} aria-hidden="true" /> {readAloud ? 'Stop reading' : 'Read aloud'}
+            {firstReadAloudPage !== -1 && <button type="button" aria-pressed={readAloud} disabled={preparingAudio} onClick={() => void toggleReadAloud()}>
+              <Volume2 size={17} aria-hidden="true" /> {preparingAudio ? 'Preparing audio…' : readAloud ? 'Stop reading' : 'Read aloud'}
             </button>}
             <button type="button" ref={fullScreenButton} disabled={!proof} onClick={() => setImmersive(true)}>
               <Maximize2 size={17} aria-hidden="true" /> Full screen

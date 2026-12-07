@@ -17,6 +17,8 @@ import type { ManuscriptWritingProject } from '../services/manuscript';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { isPhoneLayout, usePhoneLayout } from '../hooks/usePhoneLayout';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { useNarrationAudio } from '../hooks/useNarrationAudio';
+import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/pictureBookAudio';
 import { ManuscriptChapters } from './ManuscriptChapters';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { ChapterReviewResults, type ChapterReviewStatus } from './ChapterReviewResults';
@@ -26,6 +28,7 @@ interface BookReaderProps {
   outline: BookOutline;
   chapters: ChapterContent[];
   manuscriptProject: ManuscriptWritingProject;
+  sampleChapterNumber?: number;
   onChapterUpdate: (chapterNumber: number, updates: Partial<ChapterContent>, expectedTitle?: string) => void;
   selectedVoice?: string;
   onVoiceChange?: (voice: string) => void;
@@ -52,79 +55,12 @@ interface ChapterDraft {
 // Audio Cache
 const audioCache = new Map<string, AudioBuffer>();
 
-function decode(base64: string) {
-  try {
-    const binaryString = atob(base64);
-    const len = binaryString.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binaryString.charCodeAt(i);
-    }
-    return bytes;
-  } catch (e) {
-    console.error("Audio decoding failed", e);
-    return new Uint8Array(0);
-  }
-}
-
-async function decodeAudioData(
-  data: Uint8Array,
-  ctx: AudioContext,
-  sampleRate: number = 24000,
-  numChannels: number = 1
-): Promise<AudioBuffer> {
-  // OpenRouter /audio/speech returns encoded audio (MP3/WAV) which Web Audio decodes natively
-  try {
-    const arrayBuffer = new Uint8Array(data).buffer;
-    return await ctx.decodeAudioData(arrayBuffer);
-  } catch {
-    // Fallback for headerless raw L16 PCM
-  }
-
-  let bufferToUse = data.buffer;
-  let byteOffset = data.byteOffset;
-  let byteLength = data.byteLength;
-
-  if (byteLength % 2 !== 0) {
-      const newBuffer = new Uint8Array(byteLength - 1);
-      newBuffer.set(data.subarray(0, byteLength - 1));
-      bufferToUse = newBuffer.buffer;
-      byteOffset = 0;
-      byteLength = newBuffer.byteLength;
-  }
-
-  const dataInt16 = new Int16Array(bufferToUse, byteOffset, byteLength / 2);
-  const frameCount = dataInt16.length / numChannels;
-  const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
-
-  for (let channel = 0; channel < numChannels; channel++) {
-    const channelData = buffer.getChannelData(channel);
-    for (let i = 0; i < frameCount; i++) {
-      channelData[i] = dataInt16[i * numChannels + channel] / 32768.0;
-    }
-  }
-  return buffer;
-}
-
-const LEGACY_VOICE_TO_OPENROUTER: Record<string, string> = {
-  nova: 'Kore',
-  echo: 'Puck',
-  onyx: 'Fenrir',
-  fable: 'Charon',
-  shimmer: 'Zephyr',
-  alloy: 'Aoede',
-};
-
-const resolveVoice = (voice?: string) => {
-  if (!voice) return 'Kore';
-  return LEGACY_VOICE_TO_OPENROUTER[voice] || voice;
-};
-
 export const BookReader: React.FC<BookReaderProps> = ({ 
   projectId,
   outline, 
   chapters, 
   manuscriptProject,
+  sampleChapterNumber,
   onChapterUpdate, 
   selectedVoice, 
   onVoiceChange,
@@ -144,7 +80,11 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const isMobileViewport = usePhoneLayout();
   const [currentChapterIndex, setCurrentChapterIndex] = useState(() => {
     const remembered = isPhoneLayout() && projectId ? phoneChapterPositions?.get(projectId) : undefined;
-    return Math.max(0, chapters.findIndex(({ chapterNumber }) => chapterNumber === remembered));
+    const sampleIndex = chapters.findIndex(({ chapterNumber }) => chapterNumber === sampleChapterNumber);
+    if (sampleIndex >= 0 && !hasUsableChapterText(chapters[sampleIndex])) return sampleIndex;
+
+    const rememberedIndex = chapters.findIndex(({ chapterNumber }) => chapterNumber === remembered);
+    return Math.max(0, rememberedIndex >= 0 ? rememberedIndex : sampleIndex);
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isPhoneLayout());
   const [moreOpen, setMoreOpen] = useState(false);
@@ -173,8 +113,9 @@ export const BookReader: React.FC<BookReaderProps> = ({
   // Manuscript document exports
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
+  const [showExportSheet, setShowExportSheet] = useState(false);
 
-  const audioContextRef = useRef<AudioContext | null>(null);
+  const { contextRef: audioContextRef, prepareNarration, finishNarration } = useNarrationAudio();
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const speechRequestRef = useRef(0);
 
@@ -192,6 +133,8 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const hasUnsavedDraft = Boolean(draft && draft.original !== draft.content);
   const readiness = getManuscriptReadiness({ outline, chapters });
   const exportOutline = getManuscriptExportOutline(outline, readiness.ready);
+  const canContinueSample = readiness.missingCount > 0
+    && readiness.chapters.some(({ chapterNumber }) => chapterNumber === sampleChapterNumber);
 
   useEffect(() => () => {
     reviewRequestRef.current?.abort();
@@ -210,9 +153,12 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
   useEffect(() => () => {
     speechRequestRef.current += 1;
-    audioSourceRef.current?.stop();
-    const context = audioContextRef.current;
-    if (context && context.state !== 'closed') void context.close().catch(() => undefined);
+    const source = audioSourceRef.current;
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch { /* Playback already stopped. */ }
+    }
+    audioSourceRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -285,6 +231,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
       try { audioSourceRef.current.stop(); } catch(e) {}
       audioSourceRef.current = null;
     }
+    finishNarration();
     setIsPlaying(false);
     setAudioLoading(false);
   };
@@ -295,10 +242,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
     const request = ++speechRequestRef.current;
     setAudioLoading(true);
     try {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContextClass) throw new Error('Audio playback is unavailable in this browser.');
-      const ctx = audioContextRef.current || (audioContextRef.current = new AudioContextClass());
-      if (ctx.state === 'suspended') await ctx.resume();
+      const ctx = await prepareNarration();
       if (request !== speechRequestRef.current) return;
       const activeVoice = resolveVoice(selectedVoice);
       const textToSpeak = currentChapter.content.slice(0, 4000);
@@ -310,13 +254,16 @@ export const BookReader: React.FC<BookReaderProps> = ({
       }
       const audioBase64 = await generateSpeech(textToSpeak, activeVoice);
       if (!audioBase64) throw new Error("Audio generation failed");
-      const audioBytes = decode(audioBase64);
-      const audioBuffer = await decodeAudioData(audioBytes, ctx, 24000);
+      if (request !== speechRequestRef.current) return;
+      const audioBuffer = await decodeAudioBuffer(decodeBase64Bytes(audioBase64), ctx);
       if (audioCache.size >= 12) audioCache.delete(audioCache.keys().next().value);
       audioCache.set(cacheKey, audioBuffer);
       if (request === speechRequestRef.current) playBuffer(audioBuffer);
     } catch (err: any) {
-      if (request === speechRequestRef.current) showNotification(err.message || 'Audio playback failed.', 'error');
+      if (request === speechRequestRef.current) {
+        stopAudio();
+        showNotification(err.message || 'Audio playback failed.', 'error');
+      }
     } finally {
       if (request === speechRequestRef.current) setAudioLoading(false);
     }
@@ -324,7 +271,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
   const playBuffer = (buffer: AudioBuffer) => {
     const ctx = audioContextRef.current;
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') throw new Error('Audio is interrupted. Tap Read aloud again.');
     if (audioSourceRef.current) try { audioSourceRef.current.stop(); } catch(e) {}
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -333,6 +280,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
       if (audioSourceRef.current === source) {
         setIsPlaying(false);
         audioSourceRef.current = null;
+        finishNarration();
       }
     };
     audioSourceRef.current = source;
@@ -533,7 +481,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
                 <textarea id="phone-refinement" className="editor-input" rows={3} value={polishInstruction}
                   onChange={(event) => setPolishInstruction(event.target.value)} />
                 <div className="editor-chapter-tools">
-                  <button type="button" className="library-secondary" onClick={handlePolish}
+                  <button type="button" className="library-secondary dock-secondary" onClick={handlePolish}
                     disabled={isPolishing || isReviewing || !draft.content.trim() || !polishInstruction.trim()}>
                     {isPolishing ? 'Refining…' : 'Refine'}
                   </button>
@@ -544,7 +492,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
               {notification && <p role={notification.type === 'error' ? 'alert' : 'status'}>{notification.message}</p>}
             </main>
             <footer className="phone-writing-footer">
-              <button type="button" className="library-primary" disabled={isPolishing} onClick={saveEditing}>Save chapter</button>
+              <button type="button" className="library-primary dock-primary" disabled={isPolishing} onClick={saveEditing}>Save chapter</button>
             </footer>
           </div>
         </dialog>
@@ -558,7 +506,10 @@ export const BookReader: React.FC<BookReaderProps> = ({
                 {currentChapter.image ? 'Replace chapter illustration' : 'Generate illustration'}
               </LibraryAction>}
               {currentChapter && <LibraryAction icon={isPlaying ? <Square size={18} /> : <Play size={18} />}
-                disabled={audioLoading || !hasUsableChapterText(currentChapter)} onClick={() => dismiss(() => void playChapterAudio())}>
+                disabled={audioLoading || !hasUsableChapterText(currentChapter)} onClick={() => {
+                  void playChapterAudio();
+                  dismiss();
+                }}>
                 {audioLoading ? 'Preparing narration…' : isPlaying ? 'Stop narration' : 'Read chapter aloud'}
               </LibraryAction>}
               {selectedVoice && onVoiceChange && <label className="phone-voice-choice">Narration voice
@@ -567,6 +518,33 @@ export const BookReader: React.FC<BookReaderProps> = ({
                 </select>
               </label>}
               {onOpenModels && <LibraryAction icon={<Settings size={18} />} onClick={() => dismiss(onOpenModels)}>AI models</LibraryAction>}
+            </div>
+          )}
+        </LibraryDialog>
+      )}
+      {isMobileViewport && showExportSheet && (
+        <LibraryDialog title="Export Manuscript" onClose={() => setShowExportSheet(false)}>
+          {(dismiss) => (
+            <div className="library-action-list">
+              <LibraryAction icon={<Download size={18} />} disabled={isExportingPdf || isExportingDocx || !readiness.chapters.length}
+                onClick={() => dismiss(() => handleDownloadPdf())}>
+                {readiness.ready ? 'Download PDF' : 'Download draft PDF'}
+              </LibraryAction>
+              <LibraryAction icon={<FileDown size={18} />} disabled={isExportingDocx || isExportingPdf || !readiness.chapters.length}
+                onClick={() => dismiss(() => handleDownloadDocx())}>
+                {readiness.ready ? 'Download DOCX' : 'Download draft DOCX'}
+              </LibraryAction>
+              <LibraryAction icon={<FileText size={18} />} disabled={isExportingDocs || !readiness.chapters.length}
+                onClick={() => dismiss(() => handleExportDocs())}>
+                {isExportingDocs ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} aria-hidden="true" />}
+                {readiness.ready ? 'Export to Google Docs' : 'Export draft to Google Docs'}
+              </LibraryAction>
+              {readiness.chapters.length > 0 && (
+                <LibraryAction icon={<Film size={18} />}
+                  onClick={() => { dismiss(); stopAudio(); onOpenSalesReel(); }}>
+                  Create sales reel
+                </LibraryAction>
+              )}
             </div>
           )}
         </LibraryDialog>
@@ -673,12 +651,14 @@ export const BookReader: React.FC<BookReaderProps> = ({
              </div>}
              {isMobileViewport && chapters.length > 0 && (
                <nav className="mobile-action-bar phone-reader-dock" aria-label="Manuscript controls">
-                 <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setIsSidebarOpen(true)}><Menu size={17} aria-hidden="true" /> Chapters</button>
-                 <button type="button" className="library-primary" disabled={!canEdit} onClick={startEditing}><PenLine size={17} aria-hidden="true" /> Edit chapter</button>
-                 <button type="button" className="library-secondary" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><Ellipsis size={17} aria-hidden="true" /> More</button>
+                 <button type="button" className="library-secondary dock-secondary" aria-label="Chapters" aria-haspopup="dialog" onClick={() => setIsSidebarOpen(true)}><Menu size={17} aria-hidden="true" /><span className="dock-label">Chapters</span></button>
+                 <button type="button" className="library-primary dock-primary" aria-label="Edit chapter" disabled={!canEdit} onClick={startEditing}><PenLine size={17} aria-hidden="true" /><span className="dock-label">Edit chapter</span></button>
+                 <button type="button" className="library-secondary dock-secondary" aria-label="More" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><Ellipsis size={17} aria-hidden="true" /><span className="dock-label">More</span></button>
+                  <button type="button" className="library-secondary dock-secondary" aria-label="Export" onClick={() => setShowExportSheet(true)}><Download size={17} aria-hidden="true" /><span className="dock-label">Export</span></button>
                </nav>
              )}
-             <div ref={readerContentRef} className="mobile-action-content flex-1 min-h-0 md:overflow-y-auto scroll-touch px-4 py-6 sm:p-8 md:p-12 pb-14 pb-safe">
+             <a href="#reader-content" className="lore-skip-link">Skip to chapter content</a>
+<div id="reader-content" ref={readerContentRef} className="mobile-action-content flex-1 min-h-0 md:overflow-y-auto scroll-touch px-4 py-6 sm:p-8 md:p-12 pb-14 pb-safe">
                 {!currentChapter ? (
                   <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
                      <h1 className="editor-outline-title">Your manuscript</h1>
@@ -694,6 +674,16 @@ export const BookReader: React.FC<BookReaderProps> = ({
                         </h1>
                         {isWriting && <p role="status" className="text-sm text-slate-600">{readiness.chapters.length} of {readiness.chapters.length + readiness.missingCount} chapters ready</p>}
                      </div>
+
+                     {canContinueSample && !isEditing && (
+                       <div className="editor-compose-card mb-6 flex flex-col items-start gap-3 print:hidden">
+                         <p className="editor-field-help !mt-0">Review the sample for voice and pacing. Saved edits will guide the remaining chapters.</p>
+                         <button type="button" className="editor-primary w-full sm:w-auto"
+                           disabled={isWriting || isGenerationBusy} onClick={() => requestChapterNavigation(() => onRetry())}>
+                           Write remaining chapters
+                         </button>
+                       </div>
+                     )}
 
                      {isChapterWriting ? (
                         <div className="space-y-6 motion-safe:animate-pulse" aria-busy="true">

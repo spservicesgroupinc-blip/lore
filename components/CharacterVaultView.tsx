@@ -12,6 +12,8 @@ import {
   Unlock,
   Users,
 } from 'lucide-react';
+import { SwipeToConfirm } from './SwipeToConfirm';
+import './swipe-to-confirm.css';
 
 interface CharacterVaultViewProps {
   characters: VaultCharacter[];
@@ -261,18 +263,22 @@ export const CharacterVaultView: React.FC<CharacterVaultViewProps> = ({
                         <Copy size={14} aria-hidden="true" />
                         Duplicate
                       </button>
-                      <button
-                        type="button"
+                      <SwipeToConfirm
+                        onConfirm={() => onDelete(char.id)}
+                        text={`Delete "${char.name || 'character'}"`}
+                        swipeText="Swipe to confirm deletion"
+                        confirmText="Deleted"
+                        destructive
                         disabled={deleteDisabled}
-                        onClick={(event) => {
-                          event.currentTarget.focus({ preventScroll: true });
-                          onDelete(char.id);
-                        }}
-                        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-red-50 text-xs font-semibold text-slate-700 hover:text-red-600 transition-colors disabled:opacity-50"
                       >
-                        <Trash2 size={14} aria-hidden="true" />
-                        Delete
-                      </button>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg bg-slate-100 hover:bg-red-50 text-xs font-semibold text-slate-700 hover:text-red-600 transition-colors disabled:opacity-50"
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          Delete
+                        </button>
+                      </SwipeToConfirm>
                     </div>
                     {!isLocked && !char.turnaroundSheetUrl && (
                       <p className="pb-2 pt-1 text-[11px] leading-snug text-slate-500">

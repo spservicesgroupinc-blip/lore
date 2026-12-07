@@ -59,6 +59,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { CharacterVaultView } from './CharacterVaultView';
 import { CharacterBuilderModal } from './CharacterBuilderModal';
 import { LibraryAction, LibraryDialog, LibraryHeader, LibraryNavigation } from './LibraryChrome';
+import { SwipeToConfirm } from './SwipeToConfirm';
+import './swipe-to-confirm.css';
 
 interface DashboardProps {
   projects: BookProject[];
@@ -91,6 +93,7 @@ interface DashboardProps {
   onOpenModels?: () => void;
   generatingProjectId?: string | null;
   mobileLibraryPosition?: RefObject<LibraryPosition | null>;
+  isFocusedTask?: boolean;
 }
 
 type LibraryFilter = 'all' | 'standard' | 'childrens' | 'characters' | 'exports';
@@ -168,6 +171,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenModels,
   generatingProjectId,
   mobileLibraryPosition,
+  isFocusedTask = false,
 }) => {
   const phone = usePhoneLayout();
   const restoredPosition = useRef(phone ? mobileLibraryPosition?.current : null);
@@ -199,6 +203,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [exportSearchQuery, setExportSearchQuery] = useState('');
   const importInputRef = useRef<HTMLInputElement>(null);
   const projectButtons = useRef(new Map<string, HTMLButtonElement>());
 
@@ -257,9 +262,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
-  const filteredExports = cloudExports.filter((item) =>
-    exportCategoryFilter === 'all' ? true : item.category === exportCategoryFilter
-  );
+  const filteredExports = cloudExports.filter((item) => {
+    const matchesCategory = exportCategoryFilter === 'all' ? true : item.category === exportCategoryFilter;
+    const matchesSearch = exportSearchQuery.trim() === '' || item.fileName.toLowerCase().includes(exportSearchQuery.trim().toLowerCase()) || (item.projectTitle || '').toLowerCase().includes(exportSearchQuery.trim().toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
 
   const isSafeHttpUrl = (url: string) => {
     try {
@@ -496,7 +503,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const isLibraryTab =
     libraryFilter === 'all' ||
     libraryFilter === 'standard' ||
-    libraryFilter === 'childrens';
+    libraryFilter === 'childrens' ||
+    libraryFilter === 'characters';
 
   const restoreLibraryFocus = () => {
     requestAnimationFrame(() => {
@@ -538,7 +546,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <main className="library-main" id="content">
         <div className="library-page-title">
           <div>
-            <h1 ref={headingRef} tabIndex={-1}>{isLibraryTab ? 'Library' : libraryFilter === 'characters' ? 'Character vault' : 'Exports'}</h1>
+            <h1 ref={headingRef} tabIndex={-1}>{libraryFilter === 'characters' ? 'Character vault' : libraryFilter === 'exports' ? 'Exports' : 'Library'}</h1>
             {libraryFilter === 'characters' ? (
               <p>Reuse characters across your picture books.</p>
             ) : libraryFilter === 'exports' ? (
@@ -558,6 +566,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </div>
 
+        {libraryFilter === 'exports' && filteredExports.length > 0 && (
+          <div className="library-search" style={{ marginTop: 12 }}>
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Search exports..."
+              aria-label="Search exports"
+              value={exportSearchQuery}
+              onChange={(e) => setExportSearchQuery(e.target.value)}
+              className="w-full min-h-[44px] bg-transparent border-0 text-base"
+            />
+          </div>
+        )}
+
         {isLibraryTab && projects.length >= 4 && (
           <div className="library-find">
             <label className="library-search">
@@ -569,6 +591,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 { id: 'all', name: 'All', count: projects.length },
                 { id: 'standard', name: 'Manuscripts', count: standardCount },
                 { id: 'childrens', name: 'Picture books', count: kidsCount },
+                { id: 'characters', name: 'Characters', count: vaultCharacters.length },
               ] as const).map(({ id, name, count }) => (
                 <button type="button" key={id} aria-pressed={libraryFilter === id} onClick={() => setLibraryFilter(id)}>
                   {name}<span>{count}</span>
@@ -731,19 +754,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setExportToManage(item); }}><MoreHorizontal size={19} aria-hidden="true" /></button>
                         )}
                         {onDeleteExport && !phone && (
-                          <button
-                            type="button"
+                          <SwipeToConfirm
+                            onConfirm={() => void focusAfterRemoval(onDeleteExport(item.id))}
+                            text={`Remove "${item.fileName}"`}
+                            swipeText="Swipe to confirm"
+                            confirmText="Removed"
+                            destructive
                             disabled={driveSyncBusy || driveRemovalPending}
-                            onClick={(event) => {
-                              event.currentTarget.focus({ preventScroll: true });
-                              void focusAfterRemoval(onDeleteExport(item.id));
-                            }}
-                            className="lore-icon-button hover:text-red-600 hover:bg-red-50"
-                            title="Remove from Google Drive"
-                            aria-label={`Remove ${item.fileName} from Google Drive`}
                           >
-                            <Trash2 size={15} />
-                          </button>
+                            <button
+                              type="button"
+                              className="lore-icon-button hover:text-red-600 hover:bg-red-50"
+                              title="Remove from Google Drive"
+                              aria-label={`Remove ${item.fileName} from Google Drive`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </SwipeToConfirm>
                         )}
                       </div>
                     </div>
@@ -828,16 +855,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
         )}
       </main>
       <LibraryNavigation
-        section={isLibraryTab ? 'library' : libraryFilter}
-        onSelect={(section) => navigateLibrary(section === 'library' ? 'all' : section)}
+        section={libraryFilter === 'exports' ? 'exports' : 'library'}
+        onSelect={(section) => {
+          if (section === 'exports') navigateLibrary('exports');
+          // 'library' keeps current filter
+        }}
         onCreate={() => setShowCreateSheet(true)}
         onSettings={() => setShowMenuSheet(true)}
+        isFocusedTask={isFocusedTask}
       />
 
       {exportToManage && onDeleteExport && (
         <LibraryDialog title={exportToManage.fileName} onClose={() => setExportToManage(null)}>
-          {(dismiss) => <LibraryAction icon={<Trash2 size={18} />} danger disabled={driveSyncBusy || driveRemovalPending}
-            onClick={() => dismiss(() => void focusAfterRemoval(onDeleteExport(exportToManage.id)))}>Remove from Drive</LibraryAction>}
+          {(dismiss) => (
+            <SwipeToConfirm
+              onConfirm={() => dismiss(() => void focusAfterRemoval(onDeleteExport(exportToManage.id)))}
+              text={`Remove "${exportToManage.fileName}" from Drive`}
+              swipeText="Swipe to confirm removal"
+              confirmText="Removed"
+              destructive
+              disabled={driveSyncBusy || driveRemovalPending}
+            >
+              <LibraryAction icon={<Trash2 size={18} />} danger>Remove from Drive</LibraryAction>
+            </SwipeToConfirm>
+          )}
         </LibraryDialog>
       )}
 
@@ -985,7 +1026,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
               )}
               <LibraryAction icon={<Download size={20} />} onClick={(event) => { handleBackup(event, projectActions); setProjectDialog(null); }}>Download JSON backup</LibraryAction>
               {projectDialog?.view === 'actions' && (
-                <LibraryAction danger icon={<Trash2 size={20} />} disabled={driveSyncBusy} onClick={() => dismiss(() => void focusAfterRemoval(onDeleteProject(projectActions.id)))}>Delete project</LibraryAction>
+                <SwipeToConfirm
+                  onConfirm={() => dismiss(() => void focusAfterRemoval(onDeleteProject(projectActions.id)))}
+                  text={`Delete "${projectActions.title}"`}
+                  swipeText="Swipe to confirm deletion"
+                  confirmText="Deleted"
+                  destructive
+                  disabled={driveSyncBusy}
+                >
+                  <LibraryAction danger icon={<Trash2 size={20} />}>Delete project</LibraryAction>
+                </SwipeToConfirm>
               )}
             </div>
           )}

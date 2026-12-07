@@ -3,7 +3,7 @@ import { Archive, BookOpen, Feather, Plus, Settings, Sparkles, Users, X } from '
 import { useModalDialog } from '../hooks/useModalDialog';
 import './library.css';
 
-type LibrarySection = 'library' | 'characters' | 'exports';
+type LibrarySection = 'library' | 'exports';
 
 export function LibraryHeader({ onPlan }: { onPlan?: () => void }) {
   return (
@@ -19,22 +19,32 @@ export function LibraryHeader({ onPlan }: { onPlan?: () => void }) {
   );
 }
 
-export function LibraryNavigation({ section, onSelect, onCreate, onSettings }: {
+export function LibraryNavigation({ section, onSelect, onCreate, onSettings, isFocusedTask = false }: {
   section: LibrarySection;
   onSelect: (section: LibrarySection) => void;
   onCreate: () => void;
   onSettings: () => void;
+  isFocusedTask?: boolean;
 }) {
+  if (isFocusedTask) return null;
+
   return (
     <nav className="library-nav" aria-label="Workspace">
-      <button type="button" aria-current={section === 'library' ? 'page' : undefined} onClick={() => onSelect('library')}><BookOpen size={19} aria-hidden="true" /> Library</button>
-      <button type="button" aria-current={section === 'characters' ? 'page' : undefined} onClick={() => onSelect('characters')}><Users size={19} aria-hidden="true" /> Characters</button>
-      <button type="button" className="library-new" aria-haspopup="dialog" onClick={onCreate}><Plus size={19} aria-hidden="true" /> New</button>
-      <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}><Archive size={19} aria-hidden="true" /> Exports</button>
+      <button type="button" aria-current={section === 'library' ? 'page' : undefined} onClick={() => onSelect('library')}>
+        <BookOpen size={19} aria-hidden="true" /> Library
+      </button>
+      <button type="button" className="library-new" aria-haspopup="dialog" onClick={onCreate}>
+        <Plus size={19} aria-hidden="true" /> New
+      </button>
+      <button type="button" aria-current={section === 'exports' ? 'page' : undefined} onClick={() => onSelect('exports')}>
+        <Archive size={19} aria-hidden="true" /> Exports
+      </button>
       <button type="button" aria-haspopup="dialog" onClick={(event) => {
         event.currentTarget.focus({ preventScroll: true });
         onSettings();
-      }}><Settings size={19} aria-hidden="true" /> Settings</button>
+      }}>
+        <Settings size={19} aria-hidden="true" /> Settings
+      </button>
     </nav>
   );
 }
@@ -124,7 +134,7 @@ export function LibraryAction({ icon, children, description, onClick, disabled, 
   icon: ReactNode;
   children: ReactNode;
   description?: string;
-  onClick: React.MouseEventHandler<HTMLButtonElement>;
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   danger?: boolean;
 }) {

@@ -14,6 +14,7 @@ interface OutlineBuilderProps {
   onUpdateOutline: (outline: BookOutline, deletedChapter?: number) => void;
   authorName: string;
   onSaveDetails: (title: string, description: string, authorName: string) => void;
+  writingDirection?: React.ReactNode;
 }
 
 export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({ 
@@ -26,6 +27,7 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
   onUpdateOutline,
   authorName,
   onSaveDetails,
+  writingDirection,
 }) => {
   const confirm = useConfirmation();
   const chaptersHeading = useRef<HTMLHeadingElement>(null);
@@ -194,6 +196,8 @@ export const OutlineBuilder: React.FC<OutlineBuilderProps> = ({
           </div>
         )}
       </div>
+
+      {writingDirection}
 
       {/* Chapters */}
       <div className="space-y-5 px-3 sm:px-0">
