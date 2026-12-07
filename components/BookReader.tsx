@@ -122,6 +122,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
   const canEdit = currentChapter && !isChapterWriting && (!isWriting || hasUsableChapterText(currentChapter));
   const hasUnsavedDraft = Boolean(draft && draft.original !== draft.content);
   const readiness = getManuscriptReadiness({ outline, chapters });
+  const exportOutline = getManuscriptExportOutline(outline, readiness.ready);
   const canContinueSample = readiness.missingCount > 0
     && readiness.chapters.some(({ chapterNumber }) => chapterNumber === sampleChapterNumber);
 
@@ -466,7 +467,7 @@ export const BookReader: React.FC<BookReaderProps> = ({
                  <button type="button" className="library-secondary dock-secondary" aria-label="Chapters" aria-haspopup="dialog" onClick={() => setIsSidebarOpen(true)}><Menu size={17} aria-hidden="true" /><span className="dock-label">Chapters</span></button>
                  <button type="button" className="library-primary dock-primary" aria-label="Edit chapter" disabled={!canEdit} onClick={startEditing}><PenLine size={17} aria-hidden="true" /><span className="dock-label">Edit chapter</span></button>
                  <button type="button" className="library-secondary dock-secondary" aria-label="More" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><Ellipsis size={17} aria-hidden="true" /><span className="dock-label">More</span></button>
-                  <button type="button" className="library-secondary dock-secondary" aria-label="Export" onClick={onOpenExport}><Download size={17} aria-hidden="true" /><span className="dock-label">Export</span></button>
+                  <button type="button" className="library-secondary dock-secondary" aria-label="Export" onClick={() => setShowExportSheet(true)}><Download size={17} aria-hidden="true" /><span className="dock-label">Export</span></button>
                </nav>
              )}
              <a href="#reader-content" className="lore-skip-link">Skip to chapter content</a>

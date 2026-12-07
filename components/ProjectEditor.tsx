@@ -1,10 +1,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
-import { BookProject, BookOutline, ChapterContent, ManuscriptDirection, WritingStyle, User } from '../types';
-import { generateOutline } from '../services/ai';
+import { BookProject, BookOutline, ChapterContent, CloudExportRecord, ManuscriptDirection, WritingStyle, User } from '../types';
+import { generateOutline, generateImage } from '../services/ai';
 import { getUserDefaultAuthorName } from '../services/cloud';
-import { updateBookCoverArtwork } from '../services/covers';
 import { getManuscriptChapters, getManuscriptReadiness, getSampleChapter } from '../services/manuscript';
 import {
   ModelPreferences,
