@@ -67,6 +67,7 @@
 .library-primary:hover:not(:disabled) { background: var(--lore-brand-hover); }
 .library-secondary { background: var(--lore-chip-bg); color: var(--lore-chip-ink); border-color: var(--lore-chip-border); }
 .library-secondary:hover { background: var(--lore-brand-soft); color: var(--lore-text-primary); }
+.library-vault-count { font-variant-numeric: tabular-nums; font-weight: 500; opacity: .62; }
 
 .library-find { display: grid; gap: 12px; margin-bottom: 20px; }
 .library-text-button {

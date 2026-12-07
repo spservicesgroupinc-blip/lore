@@ -500,11 +500,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
   };
 
-  const isLibraryTab =
+  const isBookListTab =
     libraryFilter === 'all' ||
     libraryFilter === 'standard' ||
-    libraryFilter === 'childrens' ||
-    libraryFilter === 'characters';
+    libraryFilter === 'childrens';
 
   const restoreLibraryFocus = () => {
     requestAnimationFrame(() => {
@@ -558,6 +557,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Plus size={18} aria-hidden="true" /> New character
             </button>
           )}
+          {isBookListTab && (
+            <button className="library-secondary" type="button" onClick={() => navigateLibrary('characters')}>
+              <Users size={18} aria-hidden="true" /> Characters
+              {vaultCharacters.length > 0 && <span className="library-vault-count">{vaultCharacters.length}</span>}
+            </button>
+          )}
           {user && libraryFilter === 'exports' && (
             <button className="library-secondary" type="button" onClick={handleRefreshExports} disabled={driveSyncBusy || driveRemovalPending}>
               {isRefreshingExports ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <Cloud size={18} aria-hidden="true" />}
@@ -580,7 +585,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         )}
 
-        {isLibraryTab && projects.length >= 4 && (
+        {isBookListTab && projects.length >= 4 && (
           <div className="library-find">
             <label className="library-search">
               <Search size={17} aria-hidden="true" />
@@ -591,7 +596,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 { id: 'all', name: 'All', count: projects.length },
                 { id: 'standard', name: 'Manuscripts', count: standardCount },
                 { id: 'childrens', name: 'Picture books', count: kidsCount },
-                { id: 'characters', name: 'Characters', count: vaultCharacters.length },
               ] as const).map(({ id, name, count }) => (
                 <button type="button" key={id} aria-pressed={libraryFilter === id} onClick={() => setLibraryFilter(id)}>
                   {name}<span>{count}</span>
