@@ -15,7 +15,8 @@ export function canPreviewPictureBook(project: BookProject): boolean {
 }
 
 export function getStoryPageTarget(project: BookProject): number {
-  return createDefaultChildrensConfig(project.childrensConfig).targetPageCount - 4;
+  const slots = createDefaultChildrensConfig(project.childrensConfig).targetPageCount - 4;
+  return project.pictureBookLayoutMode === 'facing' ? Math.max(2, Math.floor(slots / 2)) : slots;
 }
 
 export function getPictureBookBuildProgress(project: BookProject) {
@@ -102,6 +103,7 @@ export async function runPictureBookBuild(
     }
     const pages: PicturePage[] = result.pages.map((page, index) => ({
       ...page, id: crypto.randomUUID(), pageNumber: index + 1, imageStatus: 'idle',
+      layoutOverride: preferredLayoutMode === 'facing' || undefined,
     }));
     const title = result.title || initial.title;
     await save({
@@ -113,6 +115,7 @@ export async function runPictureBookBuild(
       },
       childrensConfig: { ...config, dedication: config.dedication || result.dedication },
       picturePages: pages,
+      characterBible: [...characters, ...(result.newCharacters ?? [])],
       pictureBookBuild: { phase: 'cover' },
     });
   }
@@ -162,8 +165,9 @@ export async function runPictureBookBuild(
       picturePages: updatePage(page.id, { imageStatus: 'generating' }),
       pictureBookBuild: { phase: 'illustrating', pageNumber: page.pageNumber, coverError },
     });
-    const references = collectOrderedReferencesForPage(page, characters, sources);
-    const prompt = composePageIllustrationPrompt(page, config, characters, undefined, references.referenceLabels, references.charRefIndexMap);
+    const cast = current.characterBible ?? [];
+    const references = collectOrderedReferencesForPage(page, cast, sources, current);
+    const prompt = composePageIllustrationPrompt(page, config, cast, undefined, references.referenceLabels, references.charRefIndexMap);
     let artwork: string;
     try {
       artwork = await generateArt(prompt, references);

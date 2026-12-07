@@ -30,6 +30,7 @@ export interface TrendResult {
 }
 
 export interface GeneratedStoryboardResult {
+  newCharacters?: CharacterBibleEntry[];
   title: string;
   description: string;
   dedication: string;
@@ -223,6 +224,7 @@ export function shouldPauseAiBatch(error: unknown): boolean {
   return [401, 402, 403, 429, 503, 504].includes(failure?.status ?? 0)
     || failure?.code === 'configuration'
     || failure?.code === 'provider_unavailable'
+    || failure?.code === 'reference_request_rejected'
     || failure?.code === 'upstream_timeout'
     || (typeof failure?.message === 'string' && failure.message.includes('OPENROUTER_API_KEY'));
 }

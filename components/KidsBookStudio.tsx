@@ -22,7 +22,6 @@ import {
 import {
   collectOrderedReferencesForPage,
   composeFixCharacterPrompt,
-  getCharacterSheetImage,
 } from '../services/characterVault';
 import {
   generateImageWithMeta,
@@ -246,7 +245,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     updatePageById(page.id, { imageStatus: 'generating', errorMessage: undefined });
 
     const { referenceImages, referenceLabels, charRefIndexMap } =
-      collectOrderedReferencesForPage(page, characterBible, project.sources);
+      collectOrderedReferencesForPage(page, characterBible, project.sources, { ...project, picturePages: pagesRef.current });
 
     const prompt = composePageIllustrationPrompt(
       page,
@@ -264,6 +263,8 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         referenceLabels,
       });
       const compressed = await compressImageBase64(res.image, 1800, 0.92);
+      // The next batch request can begin before React commits this page's artwork.
+      pagesRef.current = pagesRef.current.map((item) => item.id === page.id ? { ...item, imageBase64: compressed } : item);
       onPatchPage(page.id, (latest) => ({
         previousImageBase64: latest.imageBase64 || latest.previousImageBase64,
         imageBase64: compressed,
@@ -349,11 +350,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     }
   };
 
-  const getLinkedFixCharacters = (page: PicturePage): CharacterBibleEntry[] => {
-    const assigned = characterBible.filter((c) => page.characterIds.includes(c.id));
-    if (assigned.length > 0) return assigned;
-    return characterBible.filter((c) => Boolean(getCharacterSheetImage(c))).slice(0, 4);
-  };
+  const fixReferences = (page: PicturePage) => collectOrderedReferencesForPage(
+    page, characterBible, project.sources, { ...project, picturePages: pagesRef.current }, true,
+  );
 
   const handleFixCharacter = async () => {
     if (
@@ -374,28 +373,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     });
 
     try {
-      const linkedChars = getLinkedFixCharacters(activePage);
-      const referenceImages: string[] = [toDataUri(activePage.imageBase64)];
-      const referenceLabels: string[] = [
-        'Reference 1 = Current book page illustration to edit in place',
-      ];
-
-      for (const char of linkedChars) {
-        const sheet = getCharacterSheetImage(char);
-        if (sheet && referenceImages.length < 6) {
-          referenceImages.push(toDataUri(sheet));
-          referenceLabels.push(
-            `Reference ${referenceImages.length} = ${char.name || 'Character'} turnaround sheet`
-          );
-        }
-      }
-
-      const prompt = composeFixCharacterPrompt(
-        activePage,
-        config,
-        linkedChars,
-        fixInstruction.trim()
-      );
+      const references = fixReferences(activePage);
+      const { referenceImages, referenceLabels } = references;
+      const prompt = composeFixCharacterPrompt(activePage, config, references, fixInstruction.trim());
 
       const res = await generateImageWithMeta(prompt, trim.aspectRatio, {
         mode: 'fix-character',
@@ -1055,7 +1035,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                           Targeted Character Fix (Image-to-Image)
                         </div>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Sends this exact page artwork alongside linked turnaround sheet(s) to fix only the character while keeping the scene intact.
+                          Uses this page and the available character references to correct the character while keeping the scene intact.
                         </p>
                       </div>
                       <button
@@ -1068,36 +1048,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       </button>
                     </div>
 
-                    {(() => {
-                      const linked = getLinkedFixCharacters(activePage);
-                      const withSheets = linked.filter((c) =>
-                        Boolean(getCharacterSheetImage(c))
-                      );
-                      return (
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                          <span className="font-semibold text-slate-700">
-                            References sent:
-                          </span>
-                          <span>Current Page {activePage.pageNumber}</span>
-                          {withSheets.map((c) => (
-                            <React.Fragment key={c.id}>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-medium text-blue-700">
-                                {c.name || 'Character'} turnaround sheet
-                              </span>
-                            </React.Fragment>
-                          ))}
-                          {withSheets.length === 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-amber-700">
-                                No turnaround sheet attached (uses Visual DNA text only)
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    <ul className="text-[11px] text-slate-600" aria-label="Illustration references">
+                      {fixReferences(activePage).referenceLabels.map((label) => <li key={label}>{label}</li>)}
+                    </ul>
 
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input

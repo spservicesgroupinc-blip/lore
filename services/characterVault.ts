@@ -1,4 +1,5 @@
 import {
+  BookProject,
   CharacterBibleEntry,
   CharacterOutfit,
   CharacterVisualDNA,
@@ -272,54 +273,70 @@ export interface OrderedReferenceBundle {
   charRefIndexMap: Map<string, number>;
 }
 
-/**
- * Collects ordered turnaround reference sheets for every character appearing on a page
- * (plus up to 1 optional uploaded style reference image if slots remain).
- */
+/** Use the same identity references for automatic builds, manual generation and edits. */
 export function collectOrderedReferencesForPage(
   page: PicturePage,
   characterBible: CharacterBibleEntry[],
-  sources: Source[] = []
+  sources: Source[] = [],
+  book: Partial<Pick<BookProject, 'picturePages' | 'outline'>> = {},
+  editCurrentPage = false,
 ): OrderedReferenceBundle {
   const referenceImages: string[] = [];
   const referenceLabels: string[] = [];
-  const orderedCharacters: CharacterBibleEntry[] = [];
   const charRefIndexMap = new Map<string, number>();
+  const orderedCharacters = characterBible.filter((char) => page.characterIds?.includes(char.id));
 
-  const pageChars = characterBible.filter((c) => page.characterIds.includes(c.id));
-  for (const char of pageChars) {
+  function add(image: string | undefined, label: string) {
+    if (!image) return undefined;
+    const uri = toDataUri(image);
+    const existing = referenceImages.indexOf(uri);
+    if (existing >= 0) return existing + 1;
+    if (referenceImages.length >= 6) return undefined;
+    const index = referenceImages.push(uri);
+    referenceLabels.push(`Reference ${index} = ${label}`);
+    return index;
+  }
+
+  if (editCurrentPage) add(page.imageBase64, 'Current page illustration to edit in place');
+  for (const char of orderedCharacters) {
     const sheet = getCharacterSheetImage(char);
-    if (sheet && referenceImages.length < 5) {
-      referenceImages.push(toDataUri(sheet));
-      const idx = referenceImages.length;
-      charRefIndexMap.set(char.id, idx);
-      orderedCharacters.push(char);
-      referenceLabels.push(
-        `Reference ${idx} = ${char.name || 'Character'} turnaround sheet`
-      );
-    }
+    const index = add(sheet || char.sourcePhotoBase64,
+      `${char.name} ${sheet ? 'turnaround sheet' : 'source photo for illustrated likeness'}`);
+    if (index) charRefIndexMap.set(char.id, index);
   }
 
-  // Optional 1 uploaded style image if room remains
-  if (referenceImages.length < 6) {
-    const styleImg = sources.find((s) => s.type === SourceType.IMAGE && s.content);
-    if (styleImg) {
-      const uri = styleImg.content.startsWith('data:')
-        ? styleImg.content
-        : `data:${styleImg.mimeType || 'image/jpeg'};base64,${styleImg.content}`;
-      referenceImages.push(uri);
-      referenceLabels.push(
-        `Reference ${referenceImages.length} = Global art style & color mood reference ONLY`
-      );
-    }
+  // First appearances give returning characters a stable anchor across scene changes.
+  // Later finished pages can supply that anchor when illustrating out of order.
+  const finished = (book.picturePages ?? []).filter((other) => other.id !== page.id && other.imageBase64);
+  const earlier = finished.filter((other) => other.pageNumber < page.pageNumber);
+  const shared = (other: PicturePage) => orderedCharacters.filter((char) => other.characterIds?.includes(char.id));
+  function addScene(other: PicturePage | undefined) {
+    if (!other) return;
+    const names = shared(other).map((char) => char.name).join(', ');
+    return add(other.imageBase64, `Story page ${other.pageNumber}: match ${names || 'recurring characters visible in this scene'} in appearance only; draw the new action and setting.`);
+  }
+  for (const char of orderedCharacters) {
+    if (charRefIndexMap.has(char.id)) continue;
+    const firstAppearance = finished.find((other) => other.characterIds?.includes(char.id));
+    const index = addScene(firstAppearance);
+    if (index) charRefIndexMap.set(char.id, index);
   }
 
-  return {
-    referenceImages,
-    referenceLabels,
-    orderedCharacters,
-    charRefIndexMap,
-  };
+  const relevant = (other: PicturePage) => !orderedCharacters.length || shared(other).length > 0;
+  const first = finished.find(relevant);
+  if (!orderedCharacters.length) addScene(first);
+  const previous = earlier.filter(relevant).at(-1);
+  addScene(previous);
+  if (!first && !previous) {
+    if (!editCurrentPage) add(page.imageBase64, 'Current illustration for character appearance only');
+    add(book.outline?.coverImage, 'Front cover: match returning characters only. Ignore cover composition and lettering.');
+  }
+
+  const style = sources.find((source) => source.type === SourceType.IMAGE && source.content);
+  if (style) add(style.content.startsWith('data:') ? style.content : `data:${style.mimeType || 'image/jpeg'};base64,${style.content}`,
+    'Global art style and color mood only');
+
+  return { referenceImages, referenceLabels, orderedCharacters, charRefIndexMap };
 }
 
 /**
@@ -453,39 +470,21 @@ export function composeTweakTurnaroundPrompt(
 /**
  * Builds a targeted 1-click "Fix Character" image-to-image prompt using:
  *   Reference 1 = Current page illustration to edit
- *   References 2..N = Linked character turnaround sheets
+ *   References 2..N = Character identity and style references in labeled order
  */
 export function composeFixCharacterPrompt(
   page: PicturePage,
   config: ChildrensConfig,
-  linkedChars: CharacterBibleEntry[],
+  references: OrderedReferenceBundle,
   fixInstruction: string
 ): string {
-  const refHeaderLines = [
-    'Reference 1 = CURRENT BOOK PAGE ILLUSTRATION TO EDIT (preserve its exact background, camera framing, lighting, scenery, and open text negative space).',
-  ];
-
-  const charBlocks: string[] = [];
-  let refCounter = 2;
-
-  for (const char of linkedChars) {
-    const hasSheet = Boolean(getCharacterSheetImage(char));
-    if (hasSheet) {
-      refHeaderLines.push(
-        `Reference ${refCounter} = ${char.name} turnaround sheet (AUTHORITATIVE ground truth for face, left/right markings, colors, and proportions)`
-      );
-      charBlocks.push(formatCharacterContinuityBlock(char, refCounter, page));
-      refCounter += 1;
-    } else {
-      charBlocks.push(formatCharacterContinuityBlock(char, undefined, page));
-    }
-  }
-
-  const relativeScale = buildRelativeScaleBlock(linkedChars);
+  const { referenceLabels, orderedCharacters, charRefIndexMap } = references;
+  const charBlocks = orderedCharacters.map((char) => formatCharacterContinuityBlock(char, charRefIndexMap.get(char.id), page));
+  const relativeScale = buildRelativeScaleBlock(orderedCharacters);
 
   const parts = [
     'TARGETED CHARACTER CONSISTENCY FIX (IMAGE-TO-IMAGE EDIT ON EXISTING STORYBOOK PAGE).',
-    `ORDERED REFERENCE IMAGE MAP:\n${refHeaderLines.join('\n')}`,
+    `ORDERED REFERENCE IMAGE MAP:\n${referenceLabels.join('\n')}`,
     `SPECIFIC FIX REQUESTED BY AUTHOR: ${fixInstruction.trim()}`,
     `LOCKED GLOBAL ART STYLE: ${config.artStylePrompt}`,
     charBlocks.length > 0
@@ -494,7 +493,7 @@ export function composeFixCharacterPrompt(
     relativeScale,
     `ORIGINAL SCENE CONTEXT: ${page.illustrationPrompt}`,
     'STRICT EDIT & ANTI-ARTIFACT RULES:',
-    '- Edit Reference 1 in place: keep the exact setting, perspective, lighting, background colors, and open negative space intact while fixing the character(s) to match their turnaround sheet(s) and the author fix request.',
+    '- Edit Reference 1 in place: keep the exact setting, perspective, lighting, background colors, and open negative space intact while fixing the character(s) to match the supplied identity references, active outfits and the author fix request.',
     '- NEVER render a split-screen panel, character sheet grid, multiple views of the same character, turnaround poses, borders, or white studio background.',
     '- ZERO text, ZERO letters, ZERO words, ZERO speech bubbles, ZERO labels, and ZERO watermarks anywhere inside the artwork.',
   ].filter(Boolean);

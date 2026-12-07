@@ -1536,31 +1536,34 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
                     `- ID: "${c.id}" | Name: ${c.name} (${c.role}) | Locked Visuals: ${c.visualDescriptor}`
                 )
                 .join("\n")}`
-            : "No pre-defined character bible entries were provided; invent consistent recurring visual details (clothing, colors, hair/fur) and repeat them faithfully in every illustrationPrompt.";
+            : "No pre-defined character bible entries were provided; derive the recurring cast from the story and source material.";
 
         let promptText = `You are an award-winning children's picture book author and art director.
 Transform the provided source materials into a complete, print-ready page-by-page Children's Book Storyboard.
 
 TARGET FORMAT & PAGE MATH:
 - Target Total Book Length: ${targetPageCount} pages (including 4 front/back matter pages: Title Page, Copyright/Dedication, and Closing End Page).
-- Generate EXACTLY ${targetEntries} story ${isFacingDefault ? "spreads (each using layout \"facing-text-left-art-right\", which spans 2 interior pages so " + targetEntries + " × 2 + 4 = " + targetPageCount + " pages)" : "fully illustrated pages (EVERY SINGLE STORY PAGE MUST HAVE ITS OWN FULL-COLOR ARTWORK using \"full-bleed-text-bottom\", \"full-bleed-text-top\", or \"framed-vignette\", so " + targetEntries + " + 4 = " + targetPageCount + " pages)"}.
+- Generate EXACTLY ${targetEntries} story ${isFacingDefault ? "spreads (each using layout \"facing-text-left-art-right\", which spans 2 interior pages so " + targetEntries + " × 2 + 4 = " + targetPageCount + " pages)" : "fully illustrated pages (EVERY SINGLE STORY PAGE MUST HAVE ITS OWN FULL-COLOR ARTWORK using \"full-bleed-text-bottom\" or \"full-bleed-text-top\", so " + targetEntries + " + 4 = " + targetPageCount + " pages)"}.
 - Age Group: ${ageGuidance[ageGroup] || ageGuidance["3-5"]}
 - Storytelling Style: ${storyStyleGuidance[storyStyle] || storyStyleGuidance["rhyming"]}
 - Locked Global Art Style: ${artStylePrompt}
 
 ${characterBibleText}
 
+List each additional recurring character in "newCharacters" once with a unique ID, name, role and a short visualDescriptor specifying stable silhouette, features, colors, markings, clothing and relative size. Use provided characters and their IDs whenever applicable. Return [] if no additions are needed. Tag every appearance with the corresponding characterIds, including later reappearances.
+
 STRICT RULES FOR EVERY PAGE:
 1. "storyText": Clean, joyful read-aloud story text formatted with line breaks where natural for reading aloud.
 2. "illustrationPrompt": Concise, vivid 2-3 sentence visual art brief describing character poses/expressions (keeping locked visual details of present characters consistent), setting, lighting, framing, and open negative space for text. MUST end with: "No text, letters, words, logos, or watermarks inside the illustration."
-3. "characterIds": Array of matching IDs from the Character Bible above who appear in that scene (use [] if none from the list appear).
-4. "layout": ${isFacingDefault ? 'Use "facing-text-left-art-right" on every spread so the book lands cleanly on ' + targetPageCount + " interior pages." : 'Every single page MUST be illustrated with art: choose ONLY from "full-bleed-text-bottom", "full-bleed-text-top", or "framed-vignette" (NEVER use "facing-text-left-art-right") so every page has full artwork and the book lands cleanly on ' + targetPageCount + " pages."}
+3. "characterIds": IDs of all visible characters from the provided bible and newCharacters. Use [] for a scene without any of them.
+4. "layout": ${isFacingDefault ? 'Use "facing-text-left-art-right" on every spread so the book lands cleanly on ' + targetPageCount + " interior pages." : 'Every single page MUST be illustrated with art: choose "full-bleed-text-bottom" or "full-bleed-text-top". Describe scenery continuing to all four edges, including behind the lettering. Exclude white footers, blank panels, frames and fades to paper so every page has full artwork and the book lands cleanly on ' + targetPageCount + " pages."}
 
 Return ONLY valid JSON matching this exact schema (no markdown fences, no commentary):
 {
   "title": "Enchanting children's book title",
   "description": "Warm 2-3 sentence back-cover synopsis",
   "dedication": "A sweet 1-sentence dedication (e.g., For every little dreamer who looks up at the stars.)",
+  "newCharacters": [],
   "pages": [
     {
       "pageNumber": 1,
@@ -1590,6 +1593,18 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
                   title: { type: "string" },
                   description: { type: "string" },
                   dedication: { type: "string" },
+                  newCharacters: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string" }, name: { type: "string" },
+                        role: { type: "string" }, visualDescriptor: { type: "string" },
+                      },
+                      required: ["id", "name", "role", "visualDescriptor"],
+                      additionalProperties: false,
+                    },
+                  },
                   pages: {
                     type: "array",
                     items: {
@@ -1604,12 +1619,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
                         },
                         layout: {
                           type: "string",
-                          enum: [
-                            "full-bleed-text-bottom",
-                            "full-bleed-text-top",
-                            "facing-text-left-art-right",
-                            "framed-vignette",
-                          ],
+                          enum: isFacingDefault ? ["facing-text-left-art-right"] : ["full-bleed-text-bottom", "full-bleed-text-top"],
                         },
                       },
                       required: [
@@ -1623,7 +1633,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
                     },
                   },
                 },
-                required: ["title", "description", "dedication", "pages"],
+                required: ["title", "description", "dedication", "newCharacters", "pages"],
                 additionalProperties: false,
               },
             },
@@ -1642,25 +1652,22 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
         }
 
         const parsed = parseJsonResponse(rawText);
-        const allowedLayouts = new Set([
-          "full-bleed-text-bottom",
-          "full-bleed-text-top",
-          "facing-text-left-art-right",
-          "framed-vignette",
-        ]);
+        const newCharacters: { id: string; name: string; role: string; visualDescriptor: string }[] = [];
+        const newIds = new Map<string, string>();
+        for (const entry of Array.isArray(parsed?.newCharacters) ? parsed.newCharacters : []) {
+          const key = String(entry?.id || "").trim();
+          const name = String(entry?.name || "").trim();
+          const visualDescriptor = String(entry?.visualDescriptor || "").trim();
+          if (!key || !name || !visualDescriptor || validCharIds.has(key) || newIds.has(key)) continue;
+          const id = crypto.randomUUID();
+          newIds.set(key, id);
+          newCharacters.push({ id, name, role: String(entry.role || "Character"), visualDescriptor });
+        }
 
         const pages = Array.isArray(parsed?.pages)
           ? parsed.pages.map((p: any, idx: number) => {
-              const rawLayout = String(p?.layout || "").trim();
-              let safeLayout = allowedLayouts.has(rawLayout)
-                ? rawLayout
-                : isFacingDefault
-                  ? "facing-text-left-art-right"
-                  : "full-bleed-text-bottom";
-              // Guarantee every page is illustrated with art when full-bleed mode is selected
-              if (!isFacingDefault && safeLayout === "facing-text-left-art-right") {
-                safeLayout = "full-bleed-text-bottom";
-              }
+              const safeLayout = isFacingDefault ? "facing-text-left-art-right"
+                : p?.layout === "full-bleed-text-top" ? "full-bleed-text-top" : "full-bleed-text-bottom";
               const rawPrompt = String(p?.illustrationPrompt || "").trim();
               const hasNoTextClause = /no text|no letters|no words/i.test(rawPrompt);
               const illustrationPrompt = hasNoTextClause
@@ -1673,8 +1680,9 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
                 illustrationPrompt,
                 characterIds: Array.isArray(p?.characterIds)
                   ? p.characterIds
-                      .map((id: any) => String(id))
-                      .filter((id: string) => validCharIds.has(id))
+                      .map((id: unknown) => String(id).trim())
+                      .filter((id: string) => validCharIds.has(id) || newIds.has(id))
+                      .map((id: string) => newIds.get(id) ?? id)
                   : [],
                 layout: safeLayout,
               };
@@ -1688,6 +1696,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences, no commen
             dedication: String(
               parsed?.dedication || childrensConfig?.dedication || ""
             ).trim(),
+            newCharacters,
             pages,
           },
           usage: extractUsage(data, usedModel),
@@ -1812,6 +1821,12 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
       const preset = resolveAllowedModel("image", model);
       const safeRefs = sanitizeReferenceImages(referenceImages, 6);
       const safeLabels = sanitizeReferenceLabels(referenceLabels, safeRefs.length);
+      const storyArt = safeMode === "childrens-illustration" || safeMode === "fix-character";
+      if (storyArt && (!Array.isArray(referenceImages) || safeRefs.length !== referenceImages.length)) {
+        res.status(400).json({ error: "An illustration reference could not be read. Check the reference artwork and retry." });
+        return;
+      }
+      const keepReferences = storyArt && safeRefs.length > 0;
 
       let finalPrompt = prompt.trim().slice(0, 14000);
       const hasExplicitRefMap = /ORDERED REFERENCE IMAGE MAP|Reference 1\s*=/i.test(finalPrompt);
@@ -1825,11 +1840,11 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
       } else if (safeMode === "tweak-sheet" && safeRefs.length > 0) {
         finalPrompt = `Edit the attached 3-view character turnaround model sheet (Reference 1). Preserve the exact Front / 3/4 / Back horizontal layout, plain solid white (#FFFFFF) background, character identity, proportions, and locked art style while applying ONLY the requested tweak across all three views. ZERO text, ZERO labels, ZERO letters, and ZERO watermarks.\n\n${refHeaderPrefix}${finalPrompt}`;
       } else if (safeMode === "fix-character" && safeRefs.length > 0) {
-        finalPrompt = `Targeted image-to-image character consistency edit. Reference 1 is the current storybook page illustration whose background, lighting, framing, scenery, and open text space MUST be preserved. Any subsequent reference image(s) are authoritative character turnaround sheets—match their exact faces, left/right markings, colors, outfits, and proportions. Render ONE continuous storybook scene with ZERO split-screen grids, ZERO turnaround poses, and ZERO text/letters.\n\n${refHeaderPrefix}${finalPrompt}`;
+        finalPrompt = `Edit the current illustration in Reference 1. Preserve its background, framing, lighting and lettering space. Follow the reference labels for character identity and style, and the specified active outfits. Render one continuous scene without grids, turnaround poses or text.\n\n${refHeaderPrefix}${finalPrompt}`;
       } else if (safeMode === "character-sheet" && safeRefs.length > 0) {
         finalPrompt = `Transform the real person, dog, or pet in the attached reference photo into an adorable, expressive illustrated children's book cartoon character that unmistakably resembles them—preserving exact fur markings, breed, ears, and collar (for pets) or hair color/style, skin tone, facial features, glasses, and outfit (for people)—rendered fully as a hand-illustrated storybook cartoon (NOT a photograph).\n\n${refHeaderPrefix}${finalPrompt}`;
       } else if (safeMode === "childrens-illustration" && safeRefs.length > 0) {
-        finalPrompt = `STRICT MULTI-REFERENCE CHARACTER CONSISTENCY: Use the attached ordered turnaround reference image(s) to preserve exact character faces, left/right markings, proportions, colors, and active outfits in ONE unified storybook scene. NEVER draw a split-screen grid, turnaround lineup, or baked-in text.\n\n${refHeaderPrefix}${finalPrompt}`;
+        finalPrompt = `Follow the ordered reference labels. Character sheets and photos establish identity. Match returning characters in prior scene or cover artwork while drawing the new scene. Follow this page's active outfits. Ignore lettering, framing and poses from references.\n\n${refHeaderPrefix}${finalPrompt}`;
       } else if (safeMode === "cover" && safeRefs.length > 0) {
         finalPrompt = `STRICT MULTI-REFERENCE CHARACTER CONSISTENCY: Use the attached ordered turnaround reference image(s) to preserve exact character faces, left/right markings, proportions, colors, and outfits on this single flat 2D front cover scene. NEVER draw a split-screen grid or turnaround pose lineup.\n\n${refHeaderPrefix}${finalPrompt}`;
       } else if (safeMode === "back-cover" && safeRefs.length > 0) {
@@ -1879,6 +1894,7 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
       // Build graceful descending reference-count schedule so models with lower reference caps
       // step down smoothly (e.g. 5 -> 3 -> 1 -> 0) instead of failing outright.
       const buildRefSchedule = (totalRefs: number): number[] => {
+        if (keepReferences) return [totalRefs];
         if (totalRefs <= 0) return [0];
         const steps = new Set<number>([totalRefs]);
         if (totalRefs > 3) steps.add(3);
@@ -1925,14 +1941,22 @@ Return ONLY valid JSON matching this exact structure (no Markdown fences, no com
         const remFinal = attemptDeadline - Date.now();
         if (lastParamErr && remFinal >= 6000) {
           warning =
-            safeRefs.length > 0
+            safeRefs.length > 0 && !keepReferences
               ? "Model fell back to default aspect ratio and text descriptors for this preset."
               : "Model fell back to default aspect ratio for this preset.";
-          return await openRouterPostJson(
-            "/chat/completions",
-            buildPayload(targetModelId, 0, false),
-            remFinal
-          );
+          try {
+            return await openRouterPostJson(
+              "/chat/completions",
+              buildPayload(targetModelId, keepReferences ? safeRefs.length : 0, false),
+              remFinal
+            );
+          } catch (error) {
+            if (keepReferences && error instanceof OpenRouterError && [400, 422].includes(error.status)
+                && error.code !== 'content_filtered') {
+              throw new OpenRouterError(502, "The image provider rejected the referenced illustration request. Try another image model.", undefined, "reference_request_rejected");
+            }
+            throw error;
+          }
         }
 
         throw lastParamErr || new Error("Image model rejected request parameters.");

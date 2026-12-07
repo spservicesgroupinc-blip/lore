@@ -1065,6 +1065,7 @@ ${originalProject.outline?.chapters.map(c => `Chapter ${c.chapterNumber}: ${c.ti
               })),
             },
             picturePages: pages,
+            characterBible: [...(latest.characterBible ?? []), ...(storyboard.newCharacters ?? [])],
             childrensConfig: {
               ...latestConfig,
               dedication:

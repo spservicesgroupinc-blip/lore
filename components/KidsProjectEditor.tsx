@@ -241,6 +241,7 @@ export const KidsProjectEditor: React.FC<KidsProjectEditorProps> = ({
             })),
           },
           picturePages: newPages,
+          characterBible: [...(latest.characterBible ?? []), ...(result.newCharacters ?? [])],
           childrensConfig: {
             ...latestConfig,
             dedication: latestConfig.dedication === config.dedication
