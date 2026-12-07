@@ -38,12 +38,13 @@ export function PictureBookBuildProgress({ project, queued, onBack, onRetry, onE
                 {page.imageBase64 ? <img src={toDataUri(page.imageBase64)} alt="" loading="lazy" /> : page.imageStatus === 'error' ? <AlertCircle size={16} aria-hidden="true" /> : page.pageNumber}
               </span>
             ))}
+            {project.outline?.backCoverImage && <span><img src={toDataUri(project.outline.backCoverImage)} alt="Back cover" /></span>}
           </div>
         )}
         {!running && (
           <div className="picture-build-errors" role="alert">
             {build?.error && <p>{build.error}</p>}
-            {build?.coverError && build.coverError !== build.error && <p>Front cover: {build.coverError}</p>}
+            {build?.coverError && build.coverError !== build.error && <p>{build.coverError}</p>}
             {!!failed.length && <p>{failed.length === 1 ? `Page ${failed[0].pageNumber} needs another try.` : `Pages ${failed.map((page) => page.pageNumber).join(', ')} need another try.`}</p>}
           </div>
         )}

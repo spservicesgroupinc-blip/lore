@@ -12,7 +12,7 @@ import {
   PicturePageLayout,
 } from '../types';
 
-export type ImageAspectRatio = '1:1' | '3:4' | '4:5' | '4:3' | '16:9' | '9:16';
+export type ImageAspectRatio = '1:1' | '2:3' | '3:4' | '4:5' | '4:3' | '16:9' | '9:16';
 
 export interface TrimSizeSpec {
   id: ChildrensTrimSize;
@@ -372,7 +372,7 @@ export function composePageIllustrationPrompt(
   charRefIndexMap?: Map<string, number>
 ): string {
   const assignedCharacters = characterBible.filter((c) =>
-    page.characterIds.includes(c.id)
+    page.characterIds?.includes(c.id)
   );
 
   const refMapBlock =
@@ -433,7 +433,7 @@ export function composePageIllustrationPrompt(
 
   const characterLines =
     assignedCharacters.length > 0
-      ? `LOCKED CHARACTER VISUAL DNA & OUTFITS (stay 100% visually faithful to the mapped turnaround sheet reference(s) and rules below):\n${assignedCharacters
+      ? `LOCKED CHARACTER VISUAL DNA & OUTFITS (stay 100% visually faithful to the mapped identity references and rules below. Use the specified active outfit for this page):\n${assignedCharacters
           .map(formatCharBlock)
           .join('\n')}`
       : 'Keep characters and world visually consistent with the storybook art style.';
@@ -455,7 +455,7 @@ export function composePageIllustrationPrompt(
   const trim = getTrimSpec(config.trimSize);
   const { placement, reserve } = getPicturePageTextPlacement(page, config.typography.fontSize, trim.widthIn / trim.heightIn);
   const negativeSpaceHint = placement === 'top' || placement === 'bottom'
-    ? `Reserve the ${placement} ${reserve}% across the entire printed page for large, app-typeset story lettering. Keep that continuous band softly lit, low-detail, and even in brightness, including near the page corners. Put every face, hand, important prop, and the main action completely outside that band. Use only quiet sky, open ground, or a softly blended background in the lettering area.`
+    ? `Paint continuous scenery edge-to-edge, including all four corners. Carry the scene's colors and textures through the ${placement} ${reserve}% where Lore will overlay lettering. Keep detail low there. No white footer, blank caption panel, border, or fade to paper, even if the scene brief suggests one. Put faces, hands, important props and the main action outside the lettering area.`
     : placement === 'framed'
       ? 'Compose a self-contained illustration with the scene and faces away from the outer edges. Lore will place the story lettering in the paper area beneath the framed image.'
       : 'Compose an edge-to-edge illustration for the facing artwork page. Lore will typeset the story separately on the facing text page.';
@@ -466,6 +466,7 @@ export function composePageIllustrationPrompt(
     `PRINT LAYOUT REQUIREMENT: ${negativeSpaceHint}`,
     `LOCKED GLOBAL ART STYLE: ${config.artStylePrompt}`,
     characterLines,
+    "Match each returning character’s face, silhouette, coloring, markings and relative size across illustrations. Draw only characters called for in this scene; vary their pose, expression and camera angle to tell this moment.",
     relativeScaleBlock,
     `SCENE DESCRIPTION: ${page.illustrationPrompt}`,
     `STORY MOMENT CONTEXT (do NOT write these words in the art): "${page.storyText}"`,

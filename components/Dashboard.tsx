@@ -74,7 +74,7 @@ interface DashboardProps {
   onImportProject?: (project: BookProject) => void;
   onSelectProject: (project: BookProject) => void;
   onPreviewPictureBook: (project: BookProject) => void;
-  onPhoneExport?: (project: BookProject) => void;
+  onOpenExport?: (project: BookProject) => void;
   onRenameProject: (id: string, title: string) => void;
   onDeleteProject: (id: string) => Promise<boolean>;
   driveRemovalFeedback?: (restoreFocus: () => void) => React.ReactNode;
@@ -152,7 +152,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onImportProject,
   onSelectProject,
   onPreviewPictureBook,
-  onPhoneExport,
+  onOpenExport,
   onRenameProject,
   onDeleteProject,
   driveRemovalFeedback,
@@ -1011,7 +1011,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <LibraryAction icon={<Eye size={20} />} onClick={() => setProjectDialog({ id: projectActions.id, view: 'preview' })}>Preview book</LibraryAction>
                   )}
                   <LibraryAction icon={<FileDown size={20} />} onClick={() => {
-                    if (onPhoneExport) { setProjectDialog(null); onPhoneExport(projectActions); }
+                    if (onOpenExport) { setProjectDialog(null); onOpenExport(projectActions); }
                     else setProjectDialog({ id: projectActions.id, view: 'export' });
                   }}>Export book</LibraryAction>
                 </>

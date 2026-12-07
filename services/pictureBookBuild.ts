@@ -1,8 +1,9 @@
 import type { BookProject, PictureBookBuild, PicturePage } from '../types';
 import { SourceType } from '../types';
 import { generateChildrensStoryboard, generateImageWithMeta, shouldPauseAiBatch } from './ai';
-import { collectOrderedReferencesForCover, collectOrderedReferencesForPage } from './characterVault';
-import { composeChildrensCoverPrompt, composePageIllustrationPrompt, compressImageBase64, createDefaultChildrensConfig, getTrimSpec } from './kidsPresets';
+import { collectOrderedReferencesForPage } from './characterVault';
+import { generateBookCovers } from './covers';
+import { composePageIllustrationPrompt, compressImageBase64, createDefaultChildrensConfig, getTrimSpec } from './kidsPresets';
 
 export function isPictureBookBuilding(build?: PictureBookBuild): boolean {
   return build?.phase === 'writing' || build?.phase === 'cover' || build?.phase === 'illustrating';
@@ -14,7 +15,8 @@ export function canPreviewPictureBook(project: BookProject): boolean {
 }
 
 export function getStoryPageTarget(project: BookProject): number {
-  return createDefaultChildrensConfig(project.childrensConfig).targetPageCount - 4;
+  const slots = createDefaultChildrensConfig(project.childrensConfig).targetPageCount - 4;
+  return project.pictureBookLayoutMode === 'facing' ? Math.max(2, Math.floor(slots / 2)) : slots;
 }
 
 export function getPictureBookBuildProgress(project: BookProject) {
@@ -22,14 +24,15 @@ export function getPictureBookBuildProgress(project: BookProject) {
   const pages = project.picturePages ?? [];
   const illustrated = pages.filter((page) => Boolean(page.imageBase64)).length;
   const target = pages.length || getStoryPageTarget(project);
-  const completed = (pages.length ? 1 : 0) + (project.outline?.coverImage ? 1 : 0) + illustrated;
+  const completed = (pages.length ? 1 : 0) + Number(Boolean(project.outline?.coverImage))
+    + Number(Boolean(project.outline?.backCoverImage)) + illustrated;
   const label = build?.phase === 'writing' ? 'Writing story…'
-    : build?.phase === 'cover' ? 'Illustrating the front cover…'
+    : build?.phase === 'cover' ? 'Illustrating the covers…'
     : build?.phase === 'illustrating' && build.pageNumber ? `Illustrating page ${build.pageNumber} of ${target}`
     : build?.phase === 'illustrating' ? 'Preparing page illustrations…'
     : build?.phase === 'ready' ? 'Your book is ready!'
     : 'Some parts need another try';
-  return { label, illustrated, target, completed, total: target + 2 };
+  return { label, illustrated, target, completed, total: target + 3 };
 }
 
 export function preparePictureBookRetry(project: BookProject): BookProject {
@@ -39,7 +42,8 @@ export function preparePictureBookRetry(project: BookProject): BookProject {
     picturePages: pages.map((page) => page.imageStatus === 'error' || page.imageStatus === 'generating'
       ? { ...page, imageStatus: page.imageBase64 ? 'done' : 'idle', errorMessage: undefined }
       : page),
-    pictureBookBuild: { phase: !pages.length ? 'writing' : project.outline?.coverImage ? 'illustrating' : 'cover' },
+    pictureBookBuild: { phase: !pages.length ? 'writing'
+      : project.outline?.coverImage && project.outline.backCoverImage ? 'illustrating' : 'cover' },
   };
 }
 
@@ -99,6 +103,7 @@ export async function runPictureBookBuild(
     }
     const pages: PicturePage[] = result.pages.map((page, index) => ({
       ...page, id: crypto.randomUUID(), pageNumber: index + 1, imageStatus: 'idle',
+      layoutOverride: preferredLayoutMode === 'facing' || undefined,
     }));
     const title = result.title || initial.title;
     await save({
@@ -110,32 +115,37 @@ export async function runPictureBookBuild(
       },
       childrensConfig: { ...config, dedication: config.dedication || result.dedication },
       picturePages: pages,
+      characterBible: [...characters, ...(result.newCharacters ?? [])],
       pictureBookBuild: { phase: 'cover' },
     });
   }
 
   if (!isActive() || !current.outline) return current;
   let coverError = current.pictureBookBuild?.coverError;
-  const generateArt = async (prompt: string, mode: 'cover' | 'childrens-illustration', references: {
+  const generateArt = async (prompt: string, references: {
     referenceImages: string[];
     referenceLabels: string[];
   }) => retryOnce(async () => {
     const { image } = await generateImageWithMeta(prompt, aspectRatio, {
-      mode, referenceImages: references.referenceImages, referenceLabels: references.referenceLabels,
+      mode: 'childrens-illustration', referenceImages: references.referenceImages, referenceLabels: references.referenceLabels,
     });
     if (!image) throw new Error('The illustration model returned no artwork.');
     return compressImageBase64(image, 1800, 0.92);
   }, isActive);
 
-  if (!current.outline.coverImage && !coverError) {
+  if ((!current.outline.coverImage || !current.outline.backCoverImage) && !coverError) {
     const outline = current.outline;
     await save({ pictureBookBuild: { phase: 'cover' } });
-    const references = collectOrderedReferencesForCover(characters);
-    const prompt = composeChildrensCoverPrompt(outline.title, outline.description, current.authorName || '', config,
-      characters, references.referenceLabels, references.charRefIndexMap);
     try {
-      const image = await generateArt(prompt, 'cover', references);
-      await save({ outline: { ...outline, coverImage: image }, pictureBookBuild: { phase: 'illustrating' } });
+      const covers = await generateBookCovers(current, {
+        backOnly: Boolean(outline.coverImage),
+        onFrontReady: (coverImage) => save({ outline: { ...outline, coverImage } }),
+        generate: (...args) => retryOnce(() => {
+          if (!isActive()) throw new Error('Book generation stopped.');
+          return generateImageWithMeta(...args);
+        }, isActive),
+      });
+      await save({ outline: { ...outline, ...covers }, pictureBookBuild: { phase: 'illustrating' } });
     } catch (error) {
       coverError = errorMessage(error);
       if (shouldPauseAiBatch(error)) {
@@ -155,11 +165,12 @@ export async function runPictureBookBuild(
       picturePages: updatePage(page.id, { imageStatus: 'generating' }),
       pictureBookBuild: { phase: 'illustrating', pageNumber: page.pageNumber, coverError },
     });
-    const references = collectOrderedReferencesForPage(page, characters, sources);
-    const prompt = composePageIllustrationPrompt(page, config, characters, undefined, references.referenceLabels, references.charRefIndexMap);
+    const cast = current.characterBible ?? [];
+    const references = collectOrderedReferencesForPage(page, cast, sources, current);
+    const prompt = composePageIllustrationPrompt(page, config, cast, undefined, references.referenceLabels, references.charRefIndexMap);
     let artwork: string;
     try {
-      artwork = await generateArt(prompt, 'childrens-illustration', references);
+      artwork = await generateArt(prompt, references);
     } catch (error) {
       await save({ picturePages: updatePage(page.id, { imageStatus: 'error', errorMessage: errorMessage(error) }) });
       if (shouldPauseAiBatch(error)) {
@@ -171,7 +182,7 @@ export async function runPictureBookBuild(
     await save({ picturePages: updatePage(page.id, { imageBase64: artwork, imageStatus: 'done', errorMessage: undefined }) });
   }
 
-  const ready = Boolean(current.outline?.coverImage) && Boolean(current.picturePages?.length) &&
+  const ready = Boolean(current.outline?.coverImage && current.outline.backCoverImage) && Boolean(current.picturePages?.length) &&
     (current.picturePages ?? []).every((page) => Boolean(page.imageBase64));
   await save({ currentStep: 2, pictureBookBuild: ready ? { phase: 'ready' } : { phase: 'needs-attention', coverError } });
   return current;

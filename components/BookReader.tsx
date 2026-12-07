@@ -1,18 +1,15 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { ChapterContent, BookOutline, CloudExportRecord, User } from '../types';
-import { ChevronLeft, ChevronRight, Loader2, Download, PenLine, Save, Play, Square, FileText, FileDown, Film, Image as ImageIcon, Wand2, Menu, ChevronDown, Ellipsis, Settings, X } from 'lucide-react';
+import { ChapterContent, BookOutline } from '../types';
+import { ChevronLeft, ChevronRight, Loader2, Download, PenLine, Save, Play, Square, Film, Image as ImageIcon, Wand2, Menu, Ellipsis, Settings, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { generateSpeech, generateImage, refineChapterText, reviewChapter } from '../services/ai';
 import { Notification } from './Notification';
-import { CloudService, isSafeDriveUrl } from '../services/cloud';
 import {
-  exportBookToPdf,
   stripChapterPrefix,
   stripLeadingDuplicateHeading,
 } from '../services/pdfExporter';
-import { exportBookToDocx } from '../services/docxExporter';
-import { getChapterGenerationError, getManuscriptExportOutline, getManuscriptReadiness, hasUsableChapterText } from '../services/manuscript';
+import { getChapterGenerationError, getManuscriptReadiness, hasUsableChapterText } from '../services/manuscript';
 import type { ManuscriptWritingProject } from '../services/manuscript';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { isPhoneLayout, usePhoneLayout } from '../hooks/usePhoneLayout';
@@ -22,6 +19,7 @@ import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/
 import { ManuscriptChapters } from './ManuscriptChapters';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { ChapterReviewResults, type ChapterReviewStatus } from './ChapterReviewResults';
+import type { GenerateCoverAction } from './CoverArtwork';
 
 interface BookReaderProps {
   projectId?: string;
@@ -32,17 +30,17 @@ interface BookReaderProps {
   onChapterUpdate: (chapterNumber: number, updates: Partial<ChapterContent>, expectedTitle?: string) => void;
   selectedVoice?: string;
   onVoiceChange?: (voice: string) => void;
-  onUpdateCover: (image: string, previousImage?: string) => void;
+  onGenerateCover: GenerateCoverAction;
+  isCoverGenerating: boolean;
   onRetry: (chapterNumber?: number) => void;
   isWriting: boolean;
   isGenerationBusy: boolean;
   navigationGuard: React.RefObject<((proceed: () => void, stay?: () => void) => void) | null>;
-  user?: User;
   authorName?: string;
   onAuthorNameChange?: (name: string) => void;
-  onExportSaved?: (record: CloudExportRecord) => void;
   onOpenModels?: () => void;
   onOpenSalesReel: () => void;
+  onOpenExport: () => void;
   phoneChapterPositions?: Map<string, number>;
 }
 
@@ -64,17 +62,17 @@ export const BookReader: React.FC<BookReaderProps> = ({
   onChapterUpdate, 
   selectedVoice, 
   onVoiceChange,
-  onUpdateCover,
+  onGenerateCover,
+  isCoverGenerating,
   onRetry,
   isWriting,
   isGenerationBusy,
   navigationGuard,
-  user,
   authorName = '',
   onAuthorNameChange,
-  onExportSaved,
   onOpenModels,
   onOpenSalesReel,
+  onOpenExport,
   phoneChapterPositions
 }) => {
   const isMobileViewport = usePhoneLayout();
@@ -95,7 +93,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
-  const [isExportingDocs, setIsExportingDocs] = useState(false);
   const [draft, setDraft] = useState<ChapterDraft | null>(null);
   const [leaveConfirmation, setLeaveConfirmation] = useState<{ proceed: () => void; stay?: () => void } | null>(null);
   const [polishInstruction, setPolishInstruction] = useState('');
@@ -106,21 +103,14 @@ export const BookReader: React.FC<BookReaderProps> = ({
     result: ChapterReviewStatus;
   } | null>(null);
   const reviewRequestRef = useRef<AbortController | null>(null);
-  const [isCoverGenerating, setIsCoverGenerating] = useState(false);
   const [isChapterImageGenerating, setIsChapterImageGenerating] = useState(false);
   const [notification, setNotification] = useState<{message: string, type: 'error' | 'success'} | null>(null);
   
-  // Manuscript document exports
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const [isExportingDocx, setIsExportingDocx] = useState(false);
-  const [showExportSheet, setShowExportSheet] = useState(false);
-
   const { contextRef: audioContextRef, prepareNarration, finishNarration } = useNarrationAudio();
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const speechRequestRef = useRef(0);
 
   const readerContentRef = useRef<HTMLDivElement>(null);
-  const exportMenuRef = useRef<HTMLDetailsElement>(null);
   const currentChapter = chapters[Math.min(currentChapterIndex, Math.max(0, chapters.length - 1))];
   const currentError = currentChapter ? getChapterGenerationError(currentChapter) : undefined;
   const isChapterWriting = Boolean(currentChapter?.isGenerating && isWriting);
@@ -175,50 +165,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
       window.removeEventListener('beforeunload', beforeUnload);
     };
   }, [hasUnsavedDraft, navigationGuard]);
-
-  const handleDownloadPdf = async () => {
-    if (isExportingPdf || isExportingDocx || !readiness.chapters.length) return;
-    setIsExportingPdf(true);
-    try {
-      const { driveExport } = await exportBookToPdf(exportOutline, readiness.chapters, authorName, {
-        user,
-        projectId,
-      });
-      if (driveExport) {
-        onExportSaved?.(driveExport);
-        showNotification(`${readiness.ready ? 'PDF' : 'Draft PDF'} downloaded and backed up to Drive.`);
-      } else {
-        showNotification(`${readiness.ready ? 'PDF' : 'Draft PDF'} downloaded.`);
-      }
-    } catch (e: any) {
-      console.error("PDF generation failed:", e);
-      showNotification(e?.message || "PDF Generation Error", 'error');
-    } finally {
-      setIsExportingPdf(false);
-    }
-  };
-
-  const handleDownloadDocx = async () => {
-    if (isExportingDocx || isExportingPdf || !readiness.chapters.length) return;
-    setIsExportingDocx(true);
-    try {
-      const { driveExport } = await exportBookToDocx(exportOutline, readiness.chapters, authorName, {
-        user,
-        projectId,
-      });
-      if (driveExport) {
-        onExportSaved?.(driveExport);
-        showNotification(`${readiness.ready ? 'DOCX' : 'Draft DOCX'} downloaded and backed up to Drive.`);
-      } else {
-        showNotification(`${readiness.ready ? 'DOCX' : 'Draft DOCX'} downloaded.`);
-      }
-    } catch (e: any) {
-      console.error("DOCX generation failed:", e);
-      showNotification(e?.message || "DOCX Generation Error", 'error');
-    } finally {
-      setIsExportingDocx(false);
-    }
-  };
 
   const showNotification = (message: string, type: 'error' | 'success' = 'success') => {
     setNotification({ message, type });
@@ -286,42 +232,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
     audioSourceRef.current = source;
     source.start(0);
     setIsPlaying(true);
-  };
-
-  const handleExportDocs = async () => {
-    if (isExportingDocs || !readiness.chapters.length) return;
-    if (!user) {
-        showNotification("Please log in to export to Google Docs.", 'error');
-        return;
-    }
-    setIsExportingDocs(true);
-    try {
-      const { url, exportRecord } = await CloudService.exportToDocWithRecord(
-        user,
-        exportOutline.title,
-        exportOutline.description,
-        readiness.chapters.map(c => ({
-            chapterNumber: c.chapterNumber,
-            title: c.title,
-            content: c.content
-        })),
-        authorName,
-        projectId
-      );
-      if (exportRecord) onExportSaved?.(exportRecord);
-      showNotification("Exported to Google Docs & saved in Drive!");
-      if (isSafeDriveUrl(url)) {
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.target = '_blank';
-        anchor.rel = 'noopener noreferrer';
-        anchor.click();
-      }
-    } catch (e: any) {
-      showNotification("Docs export failed: " + e.message, 'error');
-    } finally {
-      setIsExportingDocs(false);
-    }
   };
 
   const startEditing = () => {
@@ -399,31 +309,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
     }
   };
 
-  const handleGenerateBookCover = async () => {
-    if (isCoverGenerating) return;
-    setIsCoverGenerating(true);
-    try {
-      const trimmedAuthor = authorName.trim();
-      const authorInstruction = trimmedAuthor
-        ? `Author / Writer Credit: Place the author's name "${trimmedAuthor}" cleanly at the bottom center of the cover (e.g., "BY ${trimmedAuthor.toUpperCase()}" or "${trimmedAuthor}") in legible, balanced typography matching the cover style. Spell "${trimmedAuthor}" with exact accuracy.`
-        : `Do NOT invent or add any placeholder author name.`;
-
-      const prompt = `Create a flat 2D front cover design for a book titled "${outline.title}". 
-      Description: ${outline.description}. 
-      Style: Minimalist, modern, striking typography, best-selling aesthetic.
-      ${authorInstruction}
-      IMPORTANT: This must be a flat, rectangular 2D image suitable for printing. Do NOT render a 3D book object, do NOT show a book spine, and do NOT place the book on a table or background surface. Just the artwork itself.`;
-      
-      const base64Image = await generateImage(prompt, '3:4'); 
-      onUpdateCover(base64Image, outline.coverImage);
-      showNotification("Cover Generated!");
-    } catch (e: any) {
-      showNotification("Failed to generate cover.", 'error');
-    } finally {
-      setIsCoverGenerating(false);
-    }
-  };
-
   const handleGenerateChapterImage = async () => {
     if (!currentChapter || isChapterImageGenerating) return;
     setIsChapterImageGenerating(true);
@@ -453,11 +338,11 @@ export const BookReader: React.FC<BookReaderProps> = ({
       selectedIndex={currentChapterIndex}
       onSelect={selectChapter}
       isWriting={isWriting}
-      coverImage={outline.coverImage}
+      outline={outline}
       authorName={authorName}
       onAuthorNameChange={onAuthorNameChange}
       isCoverGenerating={isCoverGenerating}
-      onGenerateCover={handleGenerateBookCover}
+      onGenerateCover={onGenerateCover}
     />
   );
 
@@ -522,33 +407,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
           )}
         </LibraryDialog>
       )}
-      {isMobileViewport && showExportSheet && (
-        <LibraryDialog title="Export Manuscript" onClose={() => setShowExportSheet(false)}>
-          {(dismiss) => (
-            <div className="library-action-list">
-              <LibraryAction icon={<Download size={18} />} disabled={isExportingPdf || isExportingDocx || !readiness.chapters.length}
-                onClick={() => dismiss(() => handleDownloadPdf())}>
-                {readiness.ready ? 'Download PDF' : 'Download draft PDF'}
-              </LibraryAction>
-              <LibraryAction icon={<FileDown size={18} />} disabled={isExportingDocx || isExportingPdf || !readiness.chapters.length}
-                onClick={() => dismiss(() => handleDownloadDocx())}>
-                {readiness.ready ? 'Download DOCX' : 'Download draft DOCX'}
-              </LibraryAction>
-              <LibraryAction icon={<FileText size={18} />} disabled={isExportingDocs || !readiness.chapters.length}
-                onClick={() => dismiss(() => handleExportDocs())}>
-                {isExportingDocs ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} aria-hidden="true" />}
-                {readiness.ready ? 'Export to Google Docs' : 'Export draft to Google Docs'}
-              </LibraryAction>
-              {readiness.chapters.length > 0 && (
-                <LibraryAction icon={<Film size={18} />}
-                  onClick={() => { dismiss(); stopAudio(); onOpenSalesReel(); }}>
-                  Create sales reel
-                </LibraryAction>
-              )}
-            </div>
-          )}
-        </LibraryDialog>
-      )}
       {notification && !(isMobileViewport && isEditing) && (
         <Notification message={notification.message} type={notification.type} onClose={() => setNotification(null)} />
       )}
@@ -556,20 +414,6 @@ export const BookReader: React.FC<BookReaderProps> = ({
       {leaveConfirmation && (
         <UnsavedChangesDialog title="Save chapter changes?" onKeepEditing={closeLeaveConfirmation}
           onDiscard={() => finishNavigation(false)} onSave={() => finishNavigation(true)} />
-      )}
-
-      {(isExportingPdf || isExportingDocx) && (
-        <div className="fixed inset-0 z-[9999] bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center px-6 text-center">
-          <Loader2 size={48} className="animate-spin text-blue-600 mb-4" />
-          <h2 className="text-2xl font-serif font-bold text-slate-800 mb-1">
-            {isExportingDocx ? 'Preparing DOCX Manuscript' : 'Typesetting PDF'}
-          </h2>
-          <p className="text-slate-500 text-sm">
-            {isExportingDocx
-              ? 'Formatting chapters with Heading 1 splits for Reedsy & Word...'
-              : 'Formatting chapters, cover art, and table of contents...'}
-          </p>
-        </div>
       )}
 
       <div className="editor-reader flex flex-col md:flex-row relative md:overflow-hidden md:rounded-xl md:border md:border-slate-200">
@@ -602,42 +446,11 @@ export const BookReader: React.FC<BookReaderProps> = ({
                     >
                       <PenLine size={17} aria-hidden="true" /> <span>{isEditing ? 'Close edit' : 'Edit'}</span>
                     </button>}
-                    <details
-                      className="editor-export-menu"
-                      ref={exportMenuRef}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          exportMenuRef.current?.removeAttribute('open');
-                          exportMenuRef.current?.querySelector('summary')?.focus();
-                        }
-                      }}
-                    >
-                      <summary className="editor-tool-button">
-                        <Download size={16} aria-hidden="true" /> <span>Export</span> <ChevronDown size={13} aria-hidden="true" />
-                      </summary>
-                      <div className="editor-export-actions">
-                        {!readiness.ready && (
-                          <p className="px-2 py-1 text-sm text-slate-600">
-                            {readiness.missingCount} {readiness.missingCount === 1 ? 'chapter is' : 'chapters are'} unfinished.
-                            {readiness.chapters.length > 0 ? ' Exports include completed chapters only.' : ' Write a chapter to export a draft.'}
-                          </p>
-                        )}
-                        {!outline.coverImage && <p className="px-2 py-1 text-sm text-slate-600">No cover artwork is attached.</p>}
-                        <button type="button" onClick={handleDownloadPdf} disabled={isExportingPdf || isExportingDocx || !readiness.chapters.length}>
-                          <Download size={16} aria-hidden="true" /> {readiness.ready ? 'Download PDF' : 'Download draft PDF'}
-                        </button>
-                        <button type="button" onClick={handleDownloadDocx} disabled={isExportingDocx || isExportingPdf || !readiness.chapters.length}>
-                          <FileDown size={16} aria-hidden="true" /> {readiness.ready ? 'Download DOCX' : 'Download draft DOCX'}
-                        </button>
-                        <button type="button" onClick={handleExportDocs} disabled={isExportingDocs || !readiness.chapters.length}>
-                          {isExportingDocs ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} aria-hidden="true" />}
-                          {readiness.ready ? 'Export to Google Docs' : 'Export draft to Google Docs'}
-                        </button>
-                      </div>
-                    </details>
+                    <button type="button" className="editor-tool-button" aria-haspopup="dialog" onClick={onOpenExport}>
+                      <Download size={16} aria-hidden="true" /> <span>Export</span>
+                    </button>
                     {readiness.chapters.length > 0 && (
                       <button type="button" className="editor-tool-button" aria-haspopup="dialog" onClick={() => {
-                        exportMenuRef.current?.removeAttribute('open');
                         requestChapterNavigation(() => {
                           stopAudio();
                           onOpenSalesReel();

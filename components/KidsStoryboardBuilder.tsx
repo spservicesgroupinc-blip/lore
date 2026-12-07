@@ -8,7 +8,6 @@ import {
 } from '../types';
 import {
   calculateKdpInteriorPages,
-  getTrimSpec,
   PICTURE_PAGE_LAYOUTS,
   toDataUri,
 } from '../services/kidsPresets';
@@ -32,6 +31,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { EditorOptions } from './EditorChrome';
+import { CoverArtwork, coverActionLabel, RegenerateCoverPair, type GenerateCoverAction } from './CoverArtwork';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { PicturePagesDialog } from './PicturePagesDialog';
 import { useConfirmation } from './ActionConfirmation';
@@ -48,7 +48,7 @@ interface KidsStoryboardBuilderProps {
   onUpdatePages: (pages: PicturePage[]) => void;
   onRegenerateStoryboard: React.MouseEventHandler<HTMLButtonElement>;
   isRegenerating: boolean;
-  onGenerateCover: () => void;
+  onGenerateCover: GenerateCoverAction;
   isGeneratingCover: boolean;
   onContinueToStudio: () => void;
 }
@@ -86,7 +86,6 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
   const selectedPageIndex = Math.max(0, pages.findIndex((page) => page.id === selectedPageId));
   const page = pages[selectedPageIndex];
   const kdpSummary = calculateKdpInteriorPages(pages);
-  const trim = getTrimSpec(config.trimSize);
 
   useEffect(() => {
     if (!focusAfterDelete.current) return;
@@ -392,38 +391,13 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
       <EditorOptions title="Book details & cover">
       <div className="min-w-0">
         <div className="flex flex-col-reverse md:flex-row gap-5 md:gap-8 items-start">
-          {/* Cover Preview */}
           <div className="w-full md:w-56 shrink-0 flex flex-col items-center">
-            <div
-              className="w-36 max-w-full md:w-56 rounded-xl overflow-hidden border-2 border-slate-200 bg-slate-50 shadow-md flex items-center justify-center relative"
-              style={{ aspectRatio: `${trim.widthIn} / ${trim.heightIn}` }}
-            >
-              {outline.coverImage ? (
-                <img
-                  src={toDataUri(outline.coverImage)}
-                  alt="Children's Book Cover"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="text-center p-4 text-slate-500">
-                  <ImageIcon size={32} className="mx-auto mb-2" aria-hidden="true" />
-                  <p className="text-xs font-semibold">
-                    No front cover
-                  </p>
-                </div>
-              )}
-              {isGeneratingCover && (
-                <div className="absolute inset-0 bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center text-blue-600">
-                  <Loader2 size={28} className="animate-spin mb-2" />
-                  <span className="text-xs font-bold">Generating cover…</span>
-                </div>
-              )}
-            </div>
-
+            <CoverArtwork outline={outline} className="w-full max-w-[24rem]" />
             <button
               type="button"
-              onClick={onGenerateCover}
+              onClick={() => onGenerateCover()}
               disabled={isGeneratingCover}
+              aria-busy={isGeneratingCover}
               className="editor-tool-button mt-3 w-full"
             >
               {isGeneratingCover ? (
@@ -431,8 +405,9 @@ export const KidsStoryboardBuilder: React.FC<KidsStoryboardBuilderProps> = ({
               ) : (
                 <Wand2 size={14} />
               )}
-              {outline.coverImage ? 'Regenerate cover' : 'Generate cover art'}
+              {coverActionLabel(outline, isGeneratingCover)}
             </button>
+            <RegenerateCoverPair outline={outline} disabled={isGeneratingCover} onGenerate={onGenerateCover} />
           </div>
 
           {/* Book Metadata Fields */}

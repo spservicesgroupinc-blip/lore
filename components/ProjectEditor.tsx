@@ -30,9 +30,8 @@ interface ProjectEditorProps {
   user?: User;
   onOpenModels?: () => void;
   onOpenSalesReel: () => void;
-  onPhoneExport?: () => void;
+  onOpenExport: () => void;
   phoneChapterPositions?: Map<string, number>;
-  onExportSaved?: (record: CloudExportRecord) => void;
 }
 
 const STEPS = [
@@ -61,9 +60,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   user,
   onOpenModels,
   onOpenSalesReel,
-  onPhoneExport,
+  onOpenExport,
   phoneChapterPositions,
-  onExportSaved
 }) => {
   const phone = usePhoneLayout();
   const confirm = useConfirmation();
@@ -157,37 +155,19 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
     updateProject({ authorName: name });
   };
 
-  const handleGenerateCover = async () => {
+  const handleGenerateCover = async (regenerateBoth = false) => {
     if (!project.outline || pendingActionRef.current) return;
     pendingActionRef.current = true;
     setPendingAction('cover');
     setError(null);
     try {
-      const trimmedAuthor = (effectiveAuthorName || '').trim();
-      const authorInstruction = trimmedAuthor
-        ? `Author / Writer Credit: Place the author's name "${trimmedAuthor}" cleanly at the bottom center of the cover (e.g., "BY ${trimmedAuthor.toUpperCase()}" or "${trimmedAuthor}") in legible, balanced typography matching the cover style. Spell "${trimmedAuthor}" with exact accuracy.`
-        : `Do NOT invent or add any placeholder author name.`;
-
-      const prompt = `Create a flat 2D front cover design for a book titled "${project.outline.title}". 
-      Description: ${project.outline.description}. 
-      Style: Minimalist, modern, striking typography, best-selling aesthetic.
-      ${authorInstruction}
-      IMPORTANT: This must be a flat, rectangular 2D image suitable for printing. Do NOT render a 3D book object, do NOT show a book spine, and do NOT place the book on a table or background surface. Just the artwork itself.`;
-      
-      handleCoverImage(await generateImage(prompt, '3:4'), project.outline.coverImage);
-    } catch (e: any) {
-      console.error("Cover generation failed", e);
-      setError("Failed to generate cover image. " + e.message);
+      await updateBookCoverArtwork(project, effectiveAuthorName, update => onPatchProject(project.id, update), regenerateBoth);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not generate the covers. Try again.');
     } finally {
       pendingActionRef.current = false;
       setPendingAction(null);
     }
-  };
-
-  const handleCoverImage = (image: string, previousImage?: string) => {
-    onPatchProject(project.id, latest => latest.outline && latest.outline.coverImage === previousImage ? {
-      ...latest, outline: { ...latest.outline, coverImage: image },
-    } : latest);
   };
 
   const handleSaveDetails = (title: string, description: string, authorName: string) => {
@@ -258,7 +238,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
         onTitleBlur={handleTitleBlur}
         onBack={() => requestNavigation(onBack)}
         onOpenModels={onOpenModels}
-        onOpenExport={project.currentStep === 2 ? onPhoneExport : undefined}
+        onOpenExport={project.currentStep === 1 || (project.currentStep === 2 && (phone || !project.chapters.length)) ? onOpenExport : undefined}
         modelName={activeWritingPreset.name}
         stages={STEPS}
         currentStage={project.currentStep}
@@ -419,18 +399,18 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
             selectedVoice={project.audioVoice || 'Kore'}
             onVoiceChange={(voice) => updateProject({ audioVoice: voice })}
             onChapterUpdate={handleChapterUpdate}
-            onUpdateCover={handleCoverImage}
+            onGenerateCover={handleGenerateCover}
+            isCoverGenerating={pendingAction === 'cover'}
             onRetry={(chapterNumber) => onStartGeneration(selectedStyle, chapterNumber)}
             isWriting={isGeneratingGlobal}
             isGenerationBusy={isGenerationBusy || pendingAction === 'outline'}
             navigationGuard={navigationGuard}
             onOpenModels={onOpenModels}
             onOpenSalesReel={onOpenSalesReel}
+            onOpenExport={onOpenExport}
             phoneChapterPositions={phoneChapterPositions}
-            user={user}
             authorName={effectiveAuthorName}
             onAuthorNameChange={handleAuthorNameChange}
-            onExportSaved={onExportSaved}
           />
         )}
 

@@ -22,7 +22,6 @@ import {
 import {
   collectOrderedReferencesForPage,
   composeFixCharacterPrompt,
-  getCharacterSheetImage,
 } from '../services/characterVault';
 import {
   generateImageWithMeta,
@@ -30,15 +29,6 @@ import {
   refineChapterText,
   shouldPauseAiBatch,
 } from '../services/ai';
-import {
-  exportKidsBookToDocx,
-  exportKidsBookToGoogleDocs,
-  exportKidsBookToKdpPdf,
-  exportKidsCoverPdf,
-  exportKidsCoverPng,
-  getKdpReadinessSummary,
-  getKidsExportReadiness,
-} from '../services/kidsExport';
 import {
   getPicturePageLayout, getPicturePageTextPlacement, getReadableStoryColor, getStoryFontSize, getStoryTextBackdrop,
   MAX_STORY_SIZE, MIN_STORY_SIZE,
@@ -48,6 +38,7 @@ import { Notification } from './Notification';
 import { CartoonMovieStudio } from './CartoonMovieStudio';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
 import { EditorOptions } from './EditorChrome';
+import { CoverArtwork, coverActionLabel, RegenerateCoverPair, type GenerateCoverAction } from './CoverArtwork';
 import { PicturePagesDialog } from './PicturePagesDialog';
 import { MobilePicturePageEditor } from './MobilePicturePageEditor';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
@@ -56,9 +47,6 @@ import {
   BookOpen,
   ChevronDown,
   Columns2,
-  Download,
-  FileDown,
-  FileText,
   Film,
   Ellipsis,
   Pencil,
@@ -89,8 +77,6 @@ interface KidsBookStudioProps {
   onSelectPage: (id: string) => void;
   editPageRequest?: { pageId: string };
   onEditRequestHandled: () => void;
-  showExportModal: boolean;
-  onCloseExport: () => void;
   onOpenBookSettings: () => void;
   onOpenModels?: () => void;
   onPreviewBook?: () => void;
@@ -98,7 +84,7 @@ interface KidsBookStudioProps {
   onUpdateProject: (updates: Partial<BookProject>) => void;
   onUpdateConfig: (updates: Partial<ChildrensConfig>) => void;
   onPatchPage: (pageId: string, getUpdates: (page: PicturePage) => Partial<PicturePage>) => void;
-  onGenerateCover: () => void;
+  onGenerateCover: GenerateCoverAction;
   isGeneratingCover: boolean;
   onExportSaved?: (record: CloudExportRecord) => void;
 }
@@ -114,8 +100,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   onSelectPage,
   editPageRequest,
   onEditRequestHandled,
-  showExportModal,
-  onCloseExport,
   onOpenBookSettings,
   onOpenModels,
   onPreviewBook,
@@ -151,7 +135,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   const [isFixingCharacter, setIsFixingCharacter] = useState(false);
 
   // Export states
-  const [exportingKind, setExportingKind] = useState<string | null>(null);
   const [notification, setNotification] = useState<{
     message: string;
     type: 'error' | 'success';
@@ -178,12 +161,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   const activePage = pages[safeIndex];
   const editingPage = pages.find(({ id }) => id === editingPageId);
   const trim = getTrimSpec(config.trimSize);
-  const kdpSummary = getKdpReadinessSummary(project);
-  const readiness = getKidsExportReadiness(project);
-  const interiorLabel = !readiness.isInteriorComplete
-    ? 'Draft interior PDF'
-    : kdpSummary.needsPadding ? 'Short-edition interior PDF' : 'Print-ready interior PDF';
-  const hasNoPages = pages.length === 0;
   const illustratedCount = pages.filter((p) => Boolean(p.imageBase64)).length;
   const missingCount = pages.length - illustratedCount;
 
@@ -268,7 +245,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     updatePageById(page.id, { imageStatus: 'generating', errorMessage: undefined });
 
     const { referenceImages, referenceLabels, charRefIndexMap } =
-      collectOrderedReferencesForPage(page, characterBible, project.sources);
+      collectOrderedReferencesForPage(page, characterBible, project.sources, { ...project, picturePages: pagesRef.current });
 
     const prompt = composePageIllustrationPrompt(
       page,
@@ -286,6 +263,8 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         referenceLabels,
       });
       const compressed = await compressImageBase64(res.image, 1800, 0.92);
+      // The next batch request can begin before React commits this page's artwork.
+      pagesRef.current = pagesRef.current.map((item) => item.id === page.id ? { ...item, imageBase64: compressed } : item);
       onPatchPage(page.id, (latest) => ({
         previousImageBase64: latest.imageBase64 || latest.previousImageBase64,
         imageBase64: compressed,
@@ -371,11 +350,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     }
   };
 
-  const getLinkedFixCharacters = (page: PicturePage): CharacterBibleEntry[] => {
-    const assigned = characterBible.filter((c) => page.characterIds.includes(c.id));
-    if (assigned.length > 0) return assigned;
-    return characterBible.filter((c) => Boolean(getCharacterSheetImage(c))).slice(0, 4);
-  };
+  const fixReferences = (page: PicturePage) => collectOrderedReferencesForPage(
+    page, characterBible, project.sources, { ...project, picturePages: pagesRef.current }, true,
+  );
 
   const handleFixCharacter = async () => {
     if (
@@ -396,28 +373,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
     });
 
     try {
-      const linkedChars = getLinkedFixCharacters(activePage);
-      const referenceImages: string[] = [toDataUri(activePage.imageBase64)];
-      const referenceLabels: string[] = [
-        'Reference 1 = Current book page illustration to edit in place',
-      ];
-
-      for (const char of linkedChars) {
-        const sheet = getCharacterSheetImage(char);
-        if (sheet && referenceImages.length < 6) {
-          referenceImages.push(toDataUri(sheet));
-          referenceLabels.push(
-            `Reference ${referenceImages.length} = ${char.name || 'Character'} turnaround sheet`
-          );
-        }
-      }
-
-      const prompt = composeFixCharacterPrompt(
-        activePage,
-        config,
-        linkedChars,
-        fixInstruction.trim()
-      );
+      const references = fixReferences(activePage);
+      const { referenceImages, referenceLabels } = references;
+      const prompt = composeFixCharacterPrompt(activePage, config, references, fixInstruction.trim());
 
       const res = await generateImageWithMeta(prompt, trim.aspectRatio, {
         mode: 'fix-character',
@@ -552,102 +510,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
   };
 
   // --- Export Handlers ---
-  const handleExportKdpPdf = async (autoPadTo24: boolean) => {
-    setExportingKind('KDP Interior PDF');
-    try {
-      const { totalPages, driveExport } = await exportKidsBookToKdpPdf(project, {
-        autoPadTo24,
-        user,
-      });
-      if (driveExport) onExportSaved?.(driveExport);
-      onCloseExport();
-      showNotice(
-        driveExport
-          ? `KDP Interior PDF (${totalPages} pages) downloaded & backed up to Google Drive!`
-          : `KDP Interior PDF downloaded (${totalPages} single pages)!`
-      );
-    } catch (e: any) {
-      showNotice(e?.message || 'PDF export failed.', 'error');
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
-  const handleExportCoverPng = async () => {
-    setExportingKind('Front Cover PNG');
-    try {
-      const { driveExport } = await exportKidsCoverPng(project, user);
-      if (driveExport) onExportSaved?.(driveExport);
-      showNotice(
-        driveExport
-          ? 'High-res Front Cover PNG downloaded & backed up to Google Drive!'
-          : 'High-res Front Cover PNG downloaded!'
-      );
-    } catch (e: any) {
-      showNotice(e?.message || 'Cover PNG export failed.', 'error');
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
-  const handleExportCoverPdf = async () => {
-    setExportingKind('Front Cover PDF');
-    try {
-      const { driveExport } = await exportKidsCoverPdf(project, user);
-      if (driveExport) onExportSaved?.(driveExport);
-      showNotice(
-        driveExport
-          ? 'Print Front Cover PDF downloaded & backed up to Google Drive!'
-          : 'Print Front Cover PDF downloaded!'
-      );
-    } catch (e: any) {
-      showNotice(e?.message || 'Cover PDF export failed.', 'error');
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
-  const handleExportDocx = async () => {
-    setExportingKind('Illustrated DOCX');
-    try {
-      const { driveExport } = await exportKidsBookToDocx(project, user);
-      if (driveExport) onExportSaved?.(driveExport);
-      showNotice(
-        driveExport
-          ? 'Illustrated DOCX downloaded & backed up to Google Drive!'
-          : 'Illustrated DOCX downloaded — ready for Word or Reedsy!'
-      );
-    } catch (e: any) {
-      showNotice(e?.message || 'DOCX export failed.', 'error');
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
-  const handleExportGoogleDocs = async () => {
-    if (!user) {
-      showNotice('Please log in to export to Google Docs.', 'error');
-      return;
-    }
-    setExportingKind('Google Docs');
-    try {
-      const { url, exportRecord } = await exportKidsBookToGoogleDocs(user, project);
-      if (exportRecord) onExportSaved?.(exportRecord);
-      showNotice('Exported to Google Docs & saved in your Drive folder!');
-      if (url && /^https?:\/\//i.test(url)) {
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.target = '_blank';
-        anchor.rel = 'noopener noreferrer';
-        anchor.click();
-      }
-    } catch (e: any) {
-      showNotice(e?.message || 'Google Docs export failed.', 'error');
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
   // --- Visual Page Renderer (matches exact trim aspect ratio & KDP guides) ---
   const fontClass = getTypographyFontClass(config.typography.fontFamily);
 
@@ -849,7 +711,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
 
   return (
     <>
-      {notification && !showExportModal && (
+      {notification && (
         <Notification
           message={notification.message}
           type={notification.type}
@@ -871,74 +733,6 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         />
       )}
 
-      {exportingKind && !showExportModal && (
-        <div className="fixed inset-0 z-[9999] bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center px-6 text-center">
-          <Loader2 size={44} className="animate-spin text-blue-600 mb-4" />
-          <h2 className="text-2xl font-serif font-bold text-slate-800 mb-1">
-            Exporting {exportingKind}
-          </h2>
-          <p className="text-slate-500 text-sm">
-            Formatting artwork, safe margins, and print typography...
-          </p>
-        </div>
-      )}
-
-      {showExportModal && (
-        <LibraryDialog title="Export picture book" onClose={onCloseExport}>
-          <div className="space-y-4">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-              <p className="font-semibold text-slate-900">
-                {readiness.isInteriorComplete ? 'Interior complete' : 'Draft interior'}
-              </p>
-              <ul className="mt-1 list-inside list-disc space-y-1">
-                {hasNoPages && <li>Add story pages before exporting.</li>}
-                {readiness.missingArtwork > 0 && (
-                  <li>Missing artwork on {readiness.missingArtwork} {readiness.missingArtwork === 1 ? 'page' : 'pages'}.</li>
-                )}
-                {readiness.missingStoryText > 0 && (
-                  <li>Missing story text on {readiness.missingStoryText} {readiness.missingStoryText === 1 ? 'page' : 'pages'}.</li>
-                )}
-                {!readiness.hasCover && <li>Front cover missing. Generate one to export a cover file.</li>}
-                {!hasNoPages && kdpSummary.needsPadding && (
-                  <li>The exact-length interior is under 24 pages. A padded PDF is available for KDP paperback.</li>
-                )}
-              </ul>
-            </div>
-            {exportingKind && <p role="status" className="text-sm text-slate-700">Exporting {exportingKind}…</p>}
-            {notification && (
-              <p role={notification.type === 'error' ? 'alert' : 'status'} className="text-sm text-slate-800">
-                {notification.message}
-              </p>
-            )}
-            <div className="library-action-list" aria-busy={Boolean(exportingKind)}>
-              <LibraryAction icon={<Download size={18} />} onClick={() => handleExportKdpPdf(false)}
-                disabled={hasNoPages || Boolean(exportingKind)}
-                description={kdpSummary.rawTotalPages + ' pages, ' + (config.includeBleed ? 'with bleed' : 'no bleed')}>
-                {interiorLabel}
-              </LibraryAction>
-              {!hasNoPages && kdpSummary.needsPadding && (
-                <LibraryAction icon={<Download size={18} />} onClick={() => handleExportKdpPdf(true)}
-                  disabled={Boolean(exportingKind)} description="Adds endpapers to meet the KDP paperback page minimum.">
-                  {readiness.isInteriorComplete ? 'Interior PDF with 24 pages' : 'Draft interior PDF with 24 pages'}
-                </LibraryAction>
-              )}
-              <LibraryAction icon={<FileDown size={18} />} onClick={handleExportDocx}
-                disabled={hasNoPages || Boolean(exportingKind)} description="Story text and available artwork in Word format.">
-                {readiness.isInteriorComplete ? 'Download DOCX' : 'Download draft DOCX'}
-              </LibraryAction>
-              <LibraryAction icon={<FileText size={18} />} onClick={handleExportGoogleDocs}
-                disabled={hasNoPages || !user || Boolean(exportingKind)} description="Story text and illustration briefs in Google Drive.">
-                {readiness.missingStoryText > 0 ? 'Export draft to Google Docs' : 'Export to Google Docs'}
-              </LibraryAction>
-              <LibraryAction icon={<ImageIcon size={18} />} onClick={handleExportCoverPng}
-                disabled={!readiness.hasCover || Boolean(exportingKind)}>Front cover PNG</LibraryAction>
-              <LibraryAction icon={<FileDown size={18} />} onClick={handleExportCoverPdf}
-                disabled={!readiness.hasCover || Boolean(exportingKind)}>Front cover PDF</LibraryAction>
-            </div>
-          </div>
-        </LibraryDialog>
-      )}
-
       {showPages && (
         <PicturePagesDialog
           pages={pages}
@@ -955,11 +749,11 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
       {editingPage && <MobilePicturePageEditor key={editingPage.id} page={editingPage}
         onSave={(updates) => { updatePageById(editingPage.id, updates); showNotice('Page saved.'); }} onClose={() => setEditingPageId(null)} />}
       {editCover && (
-        <LibraryDialog title="Edit cover" onClose={() => setEditCover(false)}>
+        <LibraryDialog title="Edit covers" onClose={() => setEditCover(false)}>
           {(dismiss) => (
             <div className="library-action-list">
               <LibraryAction icon={<Wand2 size={18} />} disabled={isGeneratingCover || !project.outline} onClick={() => dismiss(onGenerateCover)}>
-                {project.outline?.coverImage ? 'Regenerate cover' : 'Generate cover'}
+                {coverActionLabel(project.outline, isGeneratingCover)}
               </LibraryAction>
               <LibraryAction icon={<Settings size={18} />} onClick={() => dismiss(onOpenBookSettings)}>Book settings</LibraryAction>
             </div>
@@ -982,7 +776,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                   </LibraryAction>
                 )}
                 {selectedCover && project.outline?.coverImage && (
-                  <LibraryAction icon={<RefreshCw size={17} />} disabled={isGeneratingCover} onClick={() => dismiss(onGenerateCover)}>Regenerate cover</LibraryAction>
+                  <LibraryAction icon={<RefreshCw size={17} />} disabled={isGeneratingCover} onClick={() => dismiss(onGenerateCover)}>
+                    {coverActionLabel(project.outline, isGeneratingCover)}
+                  </LibraryAction>
                 )}
                 <LibraryAction icon={<Settings size={18} />} onClick={() => dismiss(onOpenBookSettings)}>Book settings</LibraryAction>
                 {onOpenModels && <LibraryAction icon={<Sliders size={18} />} onClick={() => dismiss(onOpenModels)}>AI models</LibraryAction>}
@@ -1239,7 +1035,7 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                           Targeted Character Fix (Image-to-Image)
                         </div>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Sends this exact page artwork alongside linked turnaround sheet(s) to fix only the character while keeping the scene intact.
+                          Uses this page and the available character references to correct the character while keeping the scene intact.
                         </p>
                       </div>
                       <button
@@ -1252,36 +1048,9 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
                       </button>
                     </div>
 
-                    {(() => {
-                      const linked = getLinkedFixCharacters(activePage);
-                      const withSheets = linked.filter((c) =>
-                        Boolean(getCharacterSheetImage(c))
-                      );
-                      return (
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                          <span className="font-semibold text-slate-700">
-                            References sent:
-                          </span>
-                          <span>Current Page {activePage.pageNumber}</span>
-                          {withSheets.map((c) => (
-                            <React.Fragment key={c.id}>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-medium text-blue-700">
-                                {c.name || 'Character'} turnaround sheet
-                              </span>
-                            </React.Fragment>
-                          ))}
-                          {withSheets.length === 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-amber-700">
-                                No turnaround sheet attached (uses Visual DNA text only)
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    <ul className="text-[11px] text-slate-600" aria-label="Illustration references">
+                      {fixReferences(activePage).referenceLabels.map((label) => <li key={label}>{label}</li>)}
+                    </ul>
 
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
@@ -1434,13 +1203,14 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
         <div className="picture-studio-canvas">
           {selectedCover ? (
             <div className="picture-cover-preview">
-              {project.outline?.coverImage && <img src={toDataUri(project.outline.coverImage)} alt="Front cover" />}
-              {(!project.outline?.coverImage || isGeneratingCover) && (
+              <CoverArtwork outline={project.outline} className="w-full p-3" />
+              {(!project.outline?.backCoverImage || !project.outline?.coverImage || isGeneratingCover) && (
                 <div className="picture-art-action">
-                  <button type="button" className="editor-primary" disabled={isGeneratingCover || !project.outline} aria-busy={isGeneratingCover} onClick={onGenerateCover}>
+                  <button type="button" className="editor-primary" disabled={isGeneratingCover || !project.outline} aria-busy={isGeneratingCover} onClick={() => onGenerateCover()}>
                     {isGeneratingCover ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <Wand2 size={17} aria-hidden="true" />}
-                    {isGeneratingCover ? 'Generating cover…' : 'Generate cover'}
+                    {coverActionLabel(project.outline, isGeneratingCover)}
                   </button>
+                  <RegenerateCoverPair outline={project.outline} disabled={isGeneratingCover} onGenerate={onGenerateCover} />
                 </div>
               )}
             </div>
@@ -1468,8 +1238,8 @@ export const KidsBookStudio: React.FC<KidsBookStudioProps> = ({
           </nav>
         ) : <div className="picture-studio-dock" role="group" aria-label="Studio controls">
           <div>
-            <button type="button" className="picture-pager" onClick={() => setShowPages(true)} aria-haspopup="dialog" aria-label={selectedCover ? 'Pages, front cover selected' : `Pages, page ${activePage?.pageNumber ?? 0} of ${pages.length}`}>
-              <Menu size={16} aria-hidden="true" /> {selectedCover ? 'Cover' : `Page ${activePage?.pageNumber ?? 0} / ${pages.length}`}
+            <button type="button" className="picture-pager" onClick={() => setShowPages(true)} aria-haspopup="dialog" aria-label={selectedCover ? 'Pages, covers selected' : `Pages, page ${activePage?.pageNumber ?? 0} of ${pages.length}`}>
+              <Menu size={16} aria-hidden="true" /> {selectedCover ? 'Covers' : `Page ${activePage?.pageNumber ?? 0} / ${pages.length}`}
               <ChevronDown size={14} aria-hidden="true" />
             </button>
             {onPreviewBook && (

@@ -58,15 +58,17 @@ export function EditorChrome({ title, kind = 'manuscript', onTitleChange, onTitl
             </div>
             {!phone && (
               <>
-                {onOpenExport ? (
+                {onOpenExport && (
                   <button type="button" className="picture-header-export" onClick={onOpenExport} aria-haspopup="dialog">
                     <Download size={16} aria-hidden="true" /> Export
                   </button>
-                ) : isPicture ? (
+                )}
+                {isPicture && (
                   <button type="button" className="editor-top-button" aria-label="Book options" aria-haspopup="dialog" onClick={() => setShowOptions(true)}>
                     <Ellipsis size={21} aria-hidden="true" />
                   </button>
-                ) : onOpenModels && (
+                )}
+                {!isPicture && onOpenModels && (
                   <button type="button" className="editor-top-button" aria-label="AI model settings" aria-haspopup="dialog" title={`AI model settings · ${modelName}`} onClick={onOpenModels}>
                     <Settings size={19} aria-hidden="true" />
                   </button>

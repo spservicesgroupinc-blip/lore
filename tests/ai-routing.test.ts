@@ -311,12 +311,63 @@ test('AI routes recover from retired models and incomplete responses', async (t)
     assert.deepEqual(requests.splice(0).map(({ model }) => model), [imagePrimary, imageBackup]);
   });
 
+  await t.test('back cover requests keep the front artwork as the visual reference at manuscript aspect ratio', async () => {
+    reply = () => Response.json({ choices: [{ message: { images: [{ b64_json: 'YWJj' }] } }] });
+    const frontCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j294AAAAASUVORK5CYII=';
+    const response = await post('image', {
+      prompt: 'Create a matching back cover.', model: imagePrimary, mode: 'back-cover', aspectRatio: '2:3',
+      referenceImages: [frontCover], referenceLabels: ['Reference 1 = finished front cover'],
+    });
+    assert.equal(response.status, 200);
+    const [request] = requests.splice(0);
+    assert.equal(request.image_config.aspect_ratio, '2:3');
+    assert.equal(request.messages[0].content[0].image_url.url, frontCover);
+    assert.match(request.messages[0].content[1].text, /^Create one flat 2D back cover/);
+  });
+
   await t.test('content-filtered artwork does not fall through to another model', async () => {
     reply = () => Response.json({ choices: [{ finish_reason: 'content_filter' }] });
     const response = await post('image', { prompt: 'Illustrate a garden.', model: imagePrimary });
     assert.equal(response.status, 422);
     assert.equal((await response.json()).code, 'content_filtered');
     assert.deepEqual(requests.splice(0).map(({ model }) => model), [imagePrimary]);
+  });
+
+  await t.test('illustration retries retain every identity reference across parameter and model fallbacks', async () => {
+    const references = ['data:image/png;base64,YQ==', 'data:image/png;base64,Yg=='];
+    reply = (body) => body.model === imagePrimary
+      ? Response.json({ error: { message: 'Unsupported image parameters' } }, { status: 400 })
+      : Response.json({ choices: [{ message: { images: [{ b64_json: 'YWJj' }] } }] });
+    const response = await post('image', { prompt: 'Draw Pip.', mode: 'childrens-illustration',
+      model: imagePrimary, referenceImages: references });
+    assert.equal(response.status, 200);
+    const attempts = requests.splice(0);
+    assert.deepEqual(attempts.map(({ model }) => model), [imagePrimary, imagePrimary, imageBackup]);
+    for (const request of attempts) {
+      assert.deepEqual(request.messages[0].content.slice(0, -1).map((part: any) => part.image_url.url), references);
+    }
+  });
+
+  await t.test('the storyboard keeps character identities and disallows automatic framed pages', async () => {
+    reply = () => Response.json({ choices: [{ message: { content: JSON.stringify({
+      title: 'Pip', description: 'A forest adventure.', dedication: '',
+      newCharacters: [{ id: 'fox', name: 'Pip', role: 'Fox', visualDescriptor: 'One white ear.' }],
+      pages: ['full-bleed-text-bottom', 'full-bleed-text-top', 'framed-vignette'].map((layout) => ({
+        layout, storyText: 'Pip smiled.', illustrationPrompt: 'A forest.', characterIds: ['fox', 'author-id', 'unknown'],
+      })),
+    }) }, finish_reason: 'stop' }] });
+    const response = await post('outline', { mode: 'childrens-storyboard', preferredLayoutMode: 'full-bleed',
+      characterBible: [{ id: 'author-id', name: 'Owl' }], sources: [] });
+    assert.equal(response.status, 200);
+    const { storyboard } = await response.json();
+    const [pip] = storyboard.newCharacters;
+    assert.ok(pip.id);
+    for (const page of storyboard.pages) assert.deepEqual(page.characterIds, [pip.id, 'author-id']);
+    assert.deepEqual(storyboard.pages.map((page: any) => page.layout),
+      ['full-bleed-text-bottom', 'full-bleed-text-top', 'full-bleed-text-bottom']);
+    const [request] = requests.splice(0);
+    assert.deepEqual(request.response_format.json_schema.schema.properties.pages.items.properties.layout.enum,
+      ['full-bleed-text-bottom', 'full-bleed-text-top']);
   });
 
   await t.test('truncated completions cannot overwrite a chapter', async () => {

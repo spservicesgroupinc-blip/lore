@@ -1,21 +1,22 @@
 import { Image as ImageIcon, Loader2, RefreshCw } from 'lucide-react';
-import type { ChapterContent } from '../types';
+import type { BookOutline, ChapterContent } from '../types';
 import { getChapterGenerationError, hasUsableChapterText } from '../services/manuscript';
+import { CoverArtwork, coverActionLabel, RegenerateCoverPair, type GenerateCoverAction } from './CoverArtwork';
 
 interface ManuscriptChaptersProps {
   chapters: ChapterContent[];
   selectedIndex: number;
   onSelect: (index: number) => void;
   isWriting: boolean;
-  coverImage?: string;
+  outline: BookOutline;
   authorName: string;
   onAuthorNameChange?: (name: string) => void;
   isCoverGenerating: boolean;
-  onGenerateCover: () => void;
+  onGenerateCover: GenerateCoverAction;
 }
 
 export function ManuscriptChapters({
-  chapters, selectedIndex, onSelect, isWriting, coverImage, authorName, onAuthorNameChange, isCoverGenerating, onGenerateCover,
+  chapters, selectedIndex, onSelect, isWriting, outline, authorName, onAuthorNameChange, isCoverGenerating, onGenerateCover,
 }: ManuscriptChaptersProps) {
   return (
     <>
@@ -45,7 +46,7 @@ export function ManuscriptChapters({
         })}
       </div>
       <details className="shrink-0 border-t border-slate-200 bg-white px-4">
-        <summary className="min-h-11 py-3 text-sm font-semibold text-slate-700">Book cover</summary>
+        <summary className="min-h-11 py-3 text-sm font-semibold text-slate-700">Book covers</summary>
         <div className="space-y-3 pb-4">
           {onAuthorNameChange && (
             <div>
@@ -59,12 +60,13 @@ export function ManuscriptChapters({
               />
             </div>
           )}
-          {coverImage && <img src={`data:image/jpeg;base64,${coverImage}`} alt="Book cover" className="max-w-32 rounded-md border border-slate-200" />}
-          <button type="button" onClick={onGenerateCover} disabled={isCoverGenerating} className="editor-tool-button">
+          <CoverArtwork outline={outline} className="max-w-64" />
+          <button type="button" onClick={() => onGenerateCover()} disabled={isCoverGenerating} aria-busy={isCoverGenerating} className="editor-tool-button">
             {isCoverGenerating ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />
-              : coverImage ? <RefreshCw size={16} aria-hidden="true" /> : <ImageIcon size={16} aria-hidden="true" />}
-            {isCoverGenerating ? 'Creating cover…' : coverImage ? 'Regenerate cover' : 'Create cover art'}
+              : outline.backCoverImage ? <RefreshCw size={16} aria-hidden="true" /> : <ImageIcon size={16} aria-hidden="true" />}
+            {coverActionLabel(outline, isCoverGenerating)}
           </button>
+          <RegenerateCoverPair outline={outline} disabled={isCoverGenerating} onGenerate={onGenerateCover} />
         </div>
       </details>
     </>

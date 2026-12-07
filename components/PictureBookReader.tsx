@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Film, Maximize2, Minimize2, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
-import type { BookProject, CloudExportRecord, User } from '../types';
+import { ChevronLeft, ChevronRight, Download, Maximize2, Minimize2, Pencil, RotateCcw, Volume2, X } from 'lucide-react';
+import type { BookProject, User } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useNarrationAudio } from '../hooks/useNarrationAudio';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
@@ -10,17 +10,15 @@ import type { preparePictureBookProof } from '../services/pictureBookProof';
 import { PictureBookProofPage } from './PictureBookProofPage';
 import { generateSpeech } from '../services/ai';
 import { decodeAudioBuffer, decodeBase64Bytes, resolveVoice } from '../services/pictureBookAudio';
-import { LibraryAction, LibraryDialog } from './LibraryChrome';
-import { CartoonMovieStudio } from './CartoonMovieStudio';
+import { LibraryDialog } from './LibraryChrome';
 import './picture-reader.css';
 
-export function PictureBookReader({ project, user, onClose, onEdit, onExportSaved, onPhoneExport }: {
+export function PictureBookReader({ project, user, onClose, onEdit, onOpenExport }: {
   project: BookProject;
   user?: User;
   onClose: () => void;
   onEdit: (pageId?: string) => void;
-  onPhoneExport?: (downloadProof: DownloadProof) => void;
-  onExportSaved?: (record: CloudExportRecord) => void;
+  onOpenExport: (downloadProof?: DownloadProof) => void;
 }) {
   const dialog = useModalDialog();
   const phone = usePhoneLayout();
@@ -32,9 +30,6 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const [hud, setHud] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [movieOpen, setMovieOpen] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [readAloud, setReadAloud] = useState(false);
   const [preparingAudio, setPreparingAudio] = useState(false);
   const [message, setMessage] = useState('');
@@ -160,23 +155,8 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
 
   const openExport = () => {
     setReadAloud(false);
-    if (onPhoneExport && proof) onPhoneExport(() => downloadKidsKdpPdfDocument(project, proof.interior, user));
-    else setExportOpen(true);
-  };
-
-  const downloadPdf = async () => {
-    if (!proof || isExporting) return;
-    setIsExporting(true);
-    setMessage('');
-    try {
-      const { driveExport } = await downloadKidsKdpPdfDocument(project, proof.interior, user);
-      if (driveExport) onExportSaved?.(driveExport);
-      setMessage('PDF downloaded.');
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'The PDF could not be exported.');
-    } finally {
-      setIsExporting(false);
-    }
+    const interior = proof?.interior;
+    onOpenExport(interior ? () => downloadKidsKdpPdfDocument(project, interior, user) : undefined);
   };
 
   return (
@@ -239,6 +219,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
                   <>
                     <p role="alert">{proofError}</p>
                     <button type="button" onClick={() => setRetryProof((count) => count + 1)}>Retry preview</button>
+                    <button type="button" onClick={openExport}>Export book</button>
                     <button type="button" onClick={onClose}>Exit preview</button>
                   </>
                 ) : <p role="status">Preparing print preview…</p>}
@@ -248,7 +229,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
                 <h1>Finished reading</h1>
                 <button type="button" onClick={() => navigate(0)}><RotateCcw size={17} aria-hidden="true" /> Read Again</button>
                 <button type="button" onClick={() => onEdit()}><Pencil size={17} aria-hidden="true" /> Edit Book</button>
-                <button type="button" onClick={openExport}><Download size={17} aria-hidden="true" /> Export PDF / Video</button>
+                <button type="button" onClick={openExport}><Download size={17} aria-hidden="true" /> Export book</button>
               </div>
             ) : page && <PictureBookProofPage key={page.label + page.pageNumber} page={page} />}
           </div>
@@ -265,7 +246,7 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
           <div className="reader-scrubber" aria-label="Jump to a page">
             {pages.map((item, number) => (
               <button type="button" key={number} aria-current={number === index ? 'page' : undefined} aria-label={`${item.label}, preview page ${number + 1}`} onClick={() => navigate(number)}>
-                {item.label === 'Front cover' ? 'Cover' : item.pageNumber}
+                {item.label === 'Front cover' ? 'Front' : item.label === 'Back cover' ? 'Back' : item.pageNumber}
               </button>
             ))}
             {proof && <button type="button" aria-current={index === last ? 'page' : undefined} onClick={() => navigate(last)}>Finish</button>}
@@ -308,18 +289,6 @@ export function PictureBookReader({ project, user, onClose, onEdit, onExportSave
           )}
         </LibraryDialog>
       )}
-      {exportOpen && (
-        <LibraryDialog title="Export book" onClose={() => setExportOpen(false)}>
-          {(dismiss) => (
-            <div className="library-action-list">
-              <LibraryAction icon={<Download size={18} />} disabled={!proof || isExporting} onClick={() => void downloadPdf()}>{isExporting ? 'Preparing PDF…' : 'Download PDF'}</LibraryAction>
-              {message && <p role="status" className="text-sm">{message}</p>}
-              <LibraryAction icon={<Film size={18} />} onClick={() => dismiss(() => setMovieOpen(true))}>Export video</LibraryAction>
-            </div>
-          )}
-        </LibraryDialog>
-      )}
-      {movieOpen && <CartoonMovieStudio project={project} user={user} onExportSaved={onExportSaved} onClose={() => setMovieOpen(false)} />}
     </>
   );
 }

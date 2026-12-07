@@ -2,12 +2,14 @@ import { useRef, useState } from 'react';
 import { Download, FileDown, FileText, Film, Image as ImageIcon, Loader2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { BookProject, CloudExportRecord, User } from '../types';
-import { CloudService, isSafeDriveUrl } from '../services/cloud';
+import { CloudService, getUserDefaultAuthorName, isSafeDriveUrl } from '../services/cloud';
+import { BOOK_COVER_SIDES, describeCoverPanel, downloadCover } from '../services/coverExport';
+import { getBookCover } from '../services/covers';
 import { exportBookToDocx } from '../services/docxExporter';
 import { exportBookToPdf } from '../services/pdfExporter';
 import {
   exportKidsBookToDocx, exportKidsBookToGoogleDocs, exportKidsBookToKdpPdf,
-  exportKidsCoverPdf, exportKidsCoverPng, getKdpReadinessSummary, getKidsExportReadiness,
+  getKdpReadinessSummary, getKidsExportReadiness,
 } from '../services/kidsExport';
 import { getManuscriptExportOutline, getManuscriptReadiness } from '../services/manuscript';
 import { LibraryAction, LibraryDialog } from './LibraryChrome';
@@ -26,7 +28,7 @@ interface Format {
 
 function pictureBookFormats(project: BookProject, user?: User, downloadProof?: DownloadProof) {
   const pages = project.picturePages ?? [];
-  const { hasCover, isInteriorComplete, missingArtwork, missingStoryText } = getKidsExportReadiness(project);
+  const { isInteriorComplete, missingArtwork, missingStoryText } = getKidsExportReadiness(project);
   const { needsPadding, rawTotalPages } = getKdpReadinessSummary(project);
   const disabled = !pages.length;
   const formats: Format[] = [{
@@ -44,12 +46,6 @@ function pictureBookFormats(project: BookProject, user?: User, downloadProof?: D
   formats.push({
     id: 'docx', label: isInteriorComplete ? 'Download DOCX' : 'Download draft DOCX', icon: FileDown,
     disabled, description: 'Story text and available artwork', download: () => exportKidsBookToDocx(project, user),
-  }, {
-    id: 'cover-png', label: 'Front cover PNG', icon: ImageIcon, disabled: !hasCover,
-    download: () => exportKidsCoverPng(project, user),
-  }, {
-    id: 'cover-pdf', label: 'Front cover PDF', icon: FileDown, disabled: !hasCover,
-    download: () => exportKidsCoverPdf(project, user),
   });
   return {
     formats, canExport: !disabled, ready: isInteriorComplete,
@@ -57,28 +53,26 @@ function pictureBookFormats(project: BookProject, user?: User, downloadProof?: D
       disabled ? 'Add story pages to download the interior.' : '',
       missingArtwork ? `Pages missing artwork: ${missingArtwork}.` : '',
       missingStoryText ? `Pages missing story text: ${missingStoryText}.` : '',
-      hasCover ? '' : 'Add a front cover to download cover files.',
     ].filter(Boolean),
   };
 }
 
-function manuscriptFormats(project: BookProject, user?: User) {
+function manuscriptFormats(project: BookProject, authorName: string, user?: User) {
   const { chapters, missingCount, ready } = getManuscriptReadiness(project);
   const outline = project.outline ? getManuscriptExportOutline(project.outline, ready) : null;
   const canExport = Boolean(outline && chapters.length);
   const options = { user, projectId: project.id };
   const formats: Format[] = [
     { id: 'pdf', label: ready ? 'Download PDF' : 'Download draft PDF', icon: Download, disabled: !canExport,
-      download: () => exportBookToPdf(outline!, chapters, project.authorName ?? '', options) },
+      download: () => exportBookToPdf(outline!, chapters, authorName, options) },
     { id: 'docx', label: ready ? 'Download DOCX' : 'Download draft DOCX', icon: FileDown, disabled: !canExport,
-      download: () => exportBookToDocx(outline!, chapters, project.authorName ?? '', options) },
+      download: () => exportBookToDocx(outline!, chapters, authorName, options) },
   ];
   return {
     formats, canExport, ready,
     problems: [
       !canExport ? 'Write a chapter to download a draft.' : '',
       missingCount && canExport ? `Unfinished chapters: ${missingCount}. Draft exports include completed chapters.` : '',
-      project.outline?.coverImage ? '' : 'No cover artwork is attached.',
     ].filter(Boolean),
   };
 }
@@ -96,9 +90,23 @@ export function BookExportSheet({ project, user, downloadProof, onClose, onVideo
   const [result, setResult] = useState<{ id: string; phase: 'running' | 'success' | 'error'; message: string; url?: string }>();
   const running = useRef(false);
   const picture = project.bookType === 'childrens';
+  const authorName = project.authorName ?? getUserDefaultAuthorName(user);
   const { formats, canExport, ready, problems } = picture
     ? pictureBookFormats(project, user, downloadProof)
-    : manuscriptFormats(project, user);
+    : manuscriptFormats(project, authorName, user);
+  const coverFormats: Format[] = BOOK_COVER_SIDES.flatMap((side) => {
+    const label = side === 'front' ? 'Front cover' : 'Back cover';
+    const disabled = !getBookCover(project, side);
+    const pdf: Format = {
+      id: `${side}-cover-pdf`, label: `${label} PDF`, icon: FileDown, disabled,
+      description: disabled ? `Generate the ${side} cover to download it` : describeCoverPanel(project),
+      download: () => downloadCover(project, side, 'pdf', user),
+    };
+    return picture ? [pdf, {
+      id: `${side}-cover-png`, label: `${label} PNG`, icon: ImageIcon, disabled,
+      download: () => downloadCover(project, side, 'png', user),
+    }] : [pdf];
+  });
 
   const run = async (id: string, download?: Format['download']) => {
     if (running.current) return;
@@ -114,7 +122,7 @@ export function BookExportSheet({ project, user, downloadProof, onClose, onVideo
         const outline = project.outline && getManuscriptExportOutline(project.outline, ready);
         const { url, exportRecord } = picture
           ? await exportKidsBookToGoogleDocs(user, project)
-          : await CloudService.exportToDocWithRecord(user, outline!.title, outline!.description, chapters, project.authorName ?? '', project.id);
+          : await CloudService.exportToDocWithRecord(user, outline!.title, outline!.description, chapters, authorName, project.id);
         if (exportRecord) onExportSaved(exportRecord);
         setResult({ id, phase: 'success', message: 'Saved to Google Drive.', url: isSafeDriveUrl(url) ? url : undefined });
       }
@@ -132,6 +140,15 @@ export function BookExportSheet({ project, user, downloadProof, onClose, onVideo
     </div>
   );
   const busy = result?.phase === 'running';
+  const renderFormat = ({ id, label, icon: Icon, description, disabled, download }: Format) => (
+    <div key={id}>
+      <LibraryAction icon={busy && result?.id === id ? <Loader2 size={18} className="animate-spin" /> : <Icon size={18} />}
+        description={description} disabled={disabled || busy} onClick={() => void run(id, download)}>
+        {result?.id === id && result.phase === 'error' ? `Retry ${label.toLowerCase()}` : label}
+      </LibraryAction>
+      {feedback(id)}
+    </div>
+  );
 
   return (
     <LibraryDialog title="Export book" onClose={onClose}>
@@ -140,15 +157,12 @@ export function BookExportSheet({ project, user, downloadProof, onClose, onVideo
         {!!problems.length && <ul>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>}
       </div>
       <div className="library-action-list">
-        {formats.map(({ id, label, icon: Icon, description, disabled, download }) => (
-          <div key={id}>
-            <LibraryAction icon={busy && result?.id === id ? <Loader2 size={18} className="animate-spin" /> : <Icon size={18} />}
-              description={description} disabled={disabled || busy} onClick={() => void run(id, download)}>
-              {result?.id === id && result.phase === 'error' ? `Retry ${label.toLowerCase()}` : label}
-            </LibraryAction>
-            {feedback(id)}
-          </div>
-        ))}
+        {formats.map(renderFormat)}
+        <section className="library-action-list" aria-labelledby="cover-export-heading">
+          <h3 id="cover-export-heading" className="text-sm font-semibold">Cover panels</h3>
+          <p className="text-sm text-slate-600">Download each side separately. KDP paperback covers need a single wraparound PDF with the spine.</p>
+          {coverFormats.map(renderFormat)}
+        </section>
         <div>
           <LibraryAction icon={<FileText size={18} />} disabled={!user || !canExport || busy} onClick={() => void run('docs')}>
             {ready ? 'Export to Google Docs' : 'Export draft to Google Docs'}
