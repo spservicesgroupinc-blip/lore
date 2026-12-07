@@ -468,7 +468,7 @@ export const CloudService = {
 
     if (cleanBase64.length > MAX_UPLOAD_BASE64_CHARS) {
       console.warn(
-        `Export "${input.fileName}" exceeds 45 MB Drive sync cap; kept locally only.`
+        `Export "${input.fileName}" exceeds the 28 MB Drive sync cap; kept locally only.`
       );
       return null;
     }
